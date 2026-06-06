@@ -25,3 +25,11 @@ outputs/
 .DS_Store
 .idea/
 .vscode/
+
+# Build and coverage
+.coverage
+coverage.xml
+htmlcov/
+build/
+dist/
+*.egg-info/
