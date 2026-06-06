@@ -123,6 +123,18 @@ tests/
   fixtures/
 ```
 
+## Domínio geoespacial inicial
+
+O pacote `dtm_sr.domain` contém os primeiros value objects puros do domínio:
+
+- `RasterSpec`: metadados de raster validados sem abrir datasets externos.
+- `GridSpec`: CRS, transform, dimensões e resolução da grade.
+- `AreaOfInterest`: bounds e área derivada para a AOI.
+- `NodataPolicy`: valor nodata, proporção detectada e convenção de máscara.
+
+Esses objetos não importam FastAPI, Rasterio, PyTorch, SQLAlchemy ou bibliotecas de IO.
+Eles validam invariantes no construtor e lançam `DomainError` com `DomainErrorCode` estável.
+
 ## Checkpoint do modelo
 
 O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:
