@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Model weights and artifacts
+models/*.ckpt
+models/*.pt
+models/*.ipynb
+models/*.pth
+models/*.onnx
+artifacts/
+outputs/
+/docs_iniciais/
+
+# OS/editor
+.DS_Store
+.idea/
+.vscode/

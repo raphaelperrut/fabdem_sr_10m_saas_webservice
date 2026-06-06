@@ -1,2 +1,102 @@
-# fabdem_sr_10m_saas_webservice
-SaaS Web Service para aplicar Super Resolução no MDT do Fabdem (30m), gerando MDT SR 10m com objetivo central de extração de hidrografia compatível com escalas 1:25.000 e 1:50.000
+# DTM-SR SaaS Web Service
+
+## Objetivo
+
+Desenvolver um SaaS Web Service para gerar um **MDT-SR 10 m derivado** a partir de um MDT FABDEM 30 m e dados auxiliares Sentinel-2. O fluxo previsto recebe um GeoTIFF/COG de entrada, valida seus metadados geoespaciais, obtém composição Sentinel-2 RGB/NIR para a mesma área, calcula NDVI, constrói um stack de 7 canais compatível com o modelo DeepDEM adaptado, executa inferência assíncrona e entrega artefatos auditáveis.
+
+O produto gerado deve ser tratado como dado derivado e experimental. Ele não substitui LiDAR, aerolevantamento, MDT oficial de alta precisão ou validação local em decisões críticas.
+
+## Escopo do MVP
+
+O MVP deve entregar:
+
+1. Criação de job de super-resolução por upload ou referência de FABDEM 30 m.
+2. Validação geoespacial de CRS, transform, resolução, área, nodata e estatísticas básicas.
+3. Extração automática de AOI pelo raster de entrada.
+4. Aquisição ou simulação de Sentinel-2 RGB/NIR para a AOI.
+5. Cálculo de NDVI e stack 10 m com 7 canais versionados.
+6. Inferência por worker assíncrono.
+7. Exportação de `fabdem_sr_10m.tif` como GeoTIFF/COG.
+8. Geração de `metadata.json` e `qa_report.json`.
+9. API REST versionada para criar job, consultar status e listar artefatos.
+10. CI mínimo para documentação, links internos e checks de governança.
+
+## Fora do MVP
+
+- Treinamento de modelo via UI.
+- Edição manual de drenagem.
+- Análise hidrológica completa.
+- Controle financeiro e billing completo.
+- Suporte multi-tenant avançado.
+- Kubernetes ou orquestração distribuída complexa.
+- Promessa de equivalência a LiDAR ou a MDTs oficiais de maior precisão.
+- Uso comercial sem revisão de licenças de dados, checkpoint, código e provedores.
+
+## Decisões arquiteturais iniciais
+
+A arquitetura aceita para o início do projeto é um **monólito modular orientado a domínio com worker assíncrono**. Essa decisão evita microserviços prematuros e mantém fronteiras explícitas entre domínio, aplicação, infraestrutura, interfaces HTTP, ML e workers.
+
+Leia: [ADR-0001 — Monólito modular com worker assíncrono](docs/adr/ADR-0001-monolito-modular-com-worker-assincrono.md).
+
+## Estrutura planejada do repositório
+
+```text
+src/dtm_sr/
+  domain/              # entidades, value objects, invariantes e erros de domínio
+  application/         # casos de uso, portas e orquestração
+  infrastructure/      # adapters de storage, banco, fila e providers externos
+  interfaces/          # API HTTP, schemas e tradução de erros
+  ml/                  # pré-processamento, inferência, tiling e validação numérica
+workers/               # entrypoints de execução assíncrona
+docs/                  # documentação técnica e governança
+scripts/               # checks locais e scripts de validação
+models/                # checkpoint local não versionado no Git
+tests/                 # unit, integration, contract, e2e e fixtures
+```
+
+## Ordem de leitura
+
+1. [Índice de documentação](docs/INDEX.md)
+2. [Sumário executivo](docs/00_SUMARIO_EXECUTIVO.md)
+3. [Premissas críticas e escopo](docs/01_PREMISSAS_CRITICAS_E_ESCOPO.md)
+4. [Arquitetura DDD e Clean Architecture](docs/02_ARQUITETURA_DDD_CLEAN.md)
+5. [ADR-0001](docs/adr/ADR-0001-monolito-modular-com-worker-assincrono.md)
+6. [Pipeline geoespacial e ML](docs/04_PIPELINE_GEOESPACIAL_ML.md)
+7. [Model card v0](docs/model_cards/deepdem-fabdem-s2-v0.md)
+8. [Matriz de riscos e go/no-go](docs/risks/RISK_MATRIX.md)
+9. [Plano de implementação por sprints](docs/10_PLANO_IMPLEMENTACAO_SPRINTS.md)
+10. [Issues Sprint 00](docs/github_issues/S00-I01-normalizar-estrutura-documental-e-remover-escopo-indevido.md)
+
+## Glossário mínimo
+
+Veja [Glossário](docs/GLOSSARY.md).
+
+## Checkpoint do modelo
+
+O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:
+
+```bash
+models/deepdem_model.ckpt
+```
+
+Calcule e valide o hash com:
+
+```bash
+python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
+```
+
+Enquanto o hash esperado estiver pendente no metadata, o script imprime o SHA256 calculado para registro. Depois que o checkpoint for aceito, atualize `sha256_expected` em `docs/model_cards/deepdem-fabdem-s2-v0.json` e rode o comando novamente.
+
+## Checks locais de documentação
+
+```bash
+python scripts/check_markdown_style.py
+python scripts/check_markdown_links.py
+```
+
+## Quality gates documentais
+
+- Todo documento principal deve ser navegável a partir do README ou do índice.
+- Links internos em Markdown devem resolver para arquivos existentes.
+- Mudanças de escopo, riscos ou modelo devem atualizar README, ADR, model card ou matriz de riscos quando aplicável.
+- Release candidata deve revisar riscos P0 abertos conforme [checklist](docs/release/RELEASE_CHECKLIST.md).
