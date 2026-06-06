@@ -1,0 +1,34 @@
+# Índice de documentação
+
+## Leitura essencial
+
+1. [README](../README.md)
+2. [Sumário executivo](00_SUMARIO_EXECUTIVO.md)
+3. [Premissas críticas, escopo e antissuposições](01_PREMISSAS_CRITICAS_E_ESCOPO.md)
+4. [Arquitetura DDD, Clean Architecture e desenho modular](02_ARQUITETURA_DDD_CLEAN.md)
+5. [ADR-0001 — Monólito modular com worker assíncrono](adr/ADR-0001-monolito-modular-com-worker-assincrono.md)
+6. [Spec-domain development](03_SPEC_DOMAIN_DEVELOPMENT.md)
+7. [Pipeline geoespacial e ML](04_PIPELINE_GEOESPACIAL_ML.md)
+8. [Contratos de API REST](05_API_CONTRACTS.md)
+9. [Testes, qualidade e CI/CD](07_TESTES_CI_CD.md)
+10. [Segurança, riscos e hardening](08_SEGURANCA_RISCOS_HARDENING.md)
+11. [Model card v0](model_cards/deepdem-fabdem-s2-v0.md)
+12. [Matriz de riscos e go/no-go](risks/RISK_MATRIX.md)
+13. [Plano de implementação por sprints](10_PLANO_IMPLEMENTACAO_SPRINTS.md)
+14. [Backlog priorizado](12_BACKLOG_PRIORIZADO.md)
+15. [Licenças, dados e compliance](15_LICENCAS_DADOS_E_COMPLIANCE.md)
+
+## Referência de produto e operação
+
+- [UI/UX do SaaS](06_UI_UX.md)
+- [Docker e reprodutibilidade](09_DOCKER_REPRODUTIBILIDADE.md)
+- [Referências científicas e técnicas](11_REFERENCIAS_CIENTIFICAS_E_TECNICAS.md)
+- [Auditoria crítica do POC](13_AUDITORIA_POC_NOTEBOOK_MODELO.md)
+- [Checklist de release](release/RELEASE_CHECKLIST.md)
+
+## Issues Sprint 00
+
+- [S00-I01 — Normalizar estrutura documental e remover escopo indevido](github_issues/S00-I01-normalizar-estrutura-documental-e-remover-escopo-indevido.md)
+- [S00-I02 — Registrar ADR do monólito modular com worker assíncrono](github_issues/S00-I02-registrar-adr-do-monolito-modular-com-worker-assincrono.md)
+- [S00-I03 — Criar model card inicial e estratégia de versionamento do checkpoint](github_issues/S00-I03-criar-model-card-inicial-e-estrategia-de-versionamento-do-checkpoint.md)
+- [S00-I04 — Criar matriz de riscos e gates go/no-go](github_issues/S00-I04-criar-matriz-de-riscos-e-gates-go-no-go.md)

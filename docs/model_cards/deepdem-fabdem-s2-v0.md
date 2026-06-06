@@ -1,0 +1,100 @@
+# Model Card: deepdem-fabdem-s2-v0
+
+## Status
+
+Experimental. Não aprovado para produção plena sem benchmark regional, validação de licenças, smoke test reproduzível e QA geoespacial mínimo.
+
+## Versão
+
+- `model_id`: `deepdem-fabdem-s2-v0`
+- `model_version`: `0.1.0-experimental`
+- `pipeline_compatibility`: Sprint 00 define governança; execução real entra em sprints posteriores.
+
+## Uso pretendido
+
+Gerar um **MDT-SR 10 m derivado** de FABDEM 30 m e Sentinel-2 RGB/NIR/NDVI para apoio exploratório a análises geoespaciais e, após validação, extração de drenagens.
+
+## Uso não pretendido
+
+- Substituir LiDAR, aerolevantamento ou MDT oficial de alta precisão.
+- Produzir curvas de nível oficiais.
+- Apoiar obras de engenharia sem validação local.
+- Fazer alegações comerciais ou científicas sem benchmark contra baselines.
+- Operar em domínios geomorfológicos sem evidência mínima.
+- Apoiar decisões críticas sem QA e validação independente.
+
+## Arquitetura esperada
+
+- U-Net com encoder ResNet34.
+- 7 canais de entrada.
+- 1 canal de saída residual.
+- Saída combinada com tendência/DEM base conforme implementação versionada.
+
+## Checkpoint
+
+| Campo | Valor |
+|---|---|
+| Nome esperado | `deepdem_model.ckpt` |
+| Caminho local esperado | `models/deepdem_model.ckpt` |
+| Formato esperado | PyTorch Lightning checkpoint |
+| Tamanho aproximado observado na auditoria do POC | 281 MB |
+| SHA256 esperado | Pendente de cálculo local |
+| Política de versionamento | Peso grande não deve ser commitado no repositório principal |
+
+O hash real deve ser calculado localmente com:
+
+```bash
+python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
+```
+
+Após aceite do checkpoint, registrar o hash em `docs/model_cards/deepdem-fabdem-s2-v0.json` no campo `checkpoint.sha256_expected`.
+
+## Assinatura de entrada
+
+A fonte da verdade inicial é [`deepdem-fabdem-s2-v0.input_schema.json`](deepdem-fabdem-s2-v0.input_schema.json).
+
+| Índice | Canal | Fonte | Resolução alvo | Observação |
+|---:|---|---|---:|---|
+| 1 | `dem_base` | FABDEM reamostrado ou tendência | 10 m | Declarar se é valor reamostrado ou tendência suavizada. |
+| 2 | `red` | Sentinel-2 B04 | 10 m | Ordem deve permanecer explícita. |
+| 3 | `green` | Sentinel-2 B03 | 10 m | Ordem deve permanecer explícita. |
+| 4 | `blue` | Sentinel-2 B02 | 10 m | Evitar troca RGB/BGR. |
+| 5 | `nir` | Sentinel-2 B08 | 10 m | Usado também no NDVI. |
+| 6 | `ndvi` | Calculado de NIR e Red | 10 m | Calcular com epsilon e máscara. |
+| 7 | `nodata_mask` | Máscaras combinadas | 10 m | Semântica inicial: `0=inválido`, `1=válido`. |
+
+## Fallback para CI
+
+O CI padrão deve usar `FakeSuperResolutionModel` determinístico, sem checkpoint real e sem GPU. O smoke real do checkpoint deve rodar apenas por workflow manual, com arquivo disponível no ambiente controlado.
+
+## Riscos conhecidos
+
+- Generalização não comprovada para o Brasil.
+- Transferência espúria de textura óptica para relevo.
+- Falha em áreas planas, úmidas ou com baixa textura topográfica.
+- Sensibilidade à normalização e ordem de canais.
+- Resultado visualmente plausível, mas cientificamente incorreto.
+- Licença ou proveniência do checkpoint incompatível com uso pretendido.
+
+## Avaliação mínima exigida
+
+- Comparação contra bilinear e bicubic.
+- Métricas altimétricas onde houver referência.
+- Métricas de declividade, curvatura e rugosidade.
+- Métricas hidrológicas ou downstream quando houver referência adequada.
+- Ablation com e sem Sentinel-2.
+- Segmentação por domínio geomorfológico.
+
+## Metadata obrigatório por execução
+
+- `model_id`
+- `model_version`
+- `checkpoint_sha256`
+- `architecture_version`
+- `input_schema_version`
+- `channel_order`
+- `normalization_version`
+- `input_stack_stats`
+- `output_crs`, `output_transform`, `output_resolution`
+- `sentinel_provider`, `scene_dates`, `cloud_policy`
+- `warnings` e `quality_gate_status`

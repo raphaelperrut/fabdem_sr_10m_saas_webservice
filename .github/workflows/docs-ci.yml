@@ -1,0 +1,19 @@
+name: docs-ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Markdown style check
+        run: python scripts/check_markdown_style.py
+      - name: Markdown internal link check
+        run: python scripts/check_markdown_links.py

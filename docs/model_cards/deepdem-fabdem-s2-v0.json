@@ -1,0 +1,16 @@
+{
+  "model_id": "deepdem-fabdem-s2-v0",
+  "model_version": "0.1.0-experimental",
+  "status": "experimental",
+  "checkpoint": {
+    "filename": "deepdem_model.ckpt",
+    "expected_local_path": "models/deepdem_model.ckpt",
+    "format": "PyTorch Lightning checkpoint",
+    "approx_size_mb_from_poc_audit": 281,
+    "sha256_expected": null,
+    "sha256_status": "pending_local_calculation"
+  },
+  "input_schema": "deepdem-fabdem-s2-v0.input_schema.json",
+  "large_weight_policy": "Do not commit large model weights to the main repository. Store them in a controlled model registry, release artifact, object storage, or local mounted volume.",
+  "ci_fallback": "Use FakeSuperResolutionModel for normal CI; run real checkpoint smoke only in manual workflow."
+}
