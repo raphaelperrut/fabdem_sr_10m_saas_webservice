@@ -71,6 +71,58 @@ tests/                 # unit, integration, contract, e2e e fixtures
 
 Veja [Glossário](docs/GLOSSARY.md).
 
+
+## Ambiente Python e comandos de qualidade
+
+A base Python do Sprint 01 usa layout `src/` e empacotamento via `pyproject.toml`. As dependências pesadas de API, geoprocessamento e ML ficam em extras opcionais para preservar o domínio livre de frameworks e bibliotecas externas.
+
+Instalação de desenvolvimento:
+
+```bash
+python -m pip install -e ".[dev]"
+```
+
+Comandos locais:
+
+```bash
+make lint
+make format-check
+make typecheck
+make test
+make docs-check
+```
+
+Comando agregado:
+
+```bash
+make qa
+```
+
+Extras opcionais planejados:
+
+```bash
+python -m pip install -e ".[api]"
+python -m pip install -e ".[geo]"
+python -m pip install -e ".[ml]"
+```
+
+A estrutura inicial de pacotes é:
+
+```text
+src/dtm_sr/
+  domain/
+  application/
+  infrastructure/
+  interfaces/
+  ml/
+tests/
+  unit/
+  integration/
+  contract/
+  e2e/
+  fixtures/
+```
+
 ## Checkpoint do modelo
 
 O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:
