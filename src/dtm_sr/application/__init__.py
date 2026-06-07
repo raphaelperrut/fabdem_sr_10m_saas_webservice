@@ -31,16 +31,21 @@ from dtm_sr.application.processing import (
     DEFAULT_ALIGNMENT_TOLERANCE_M,
     DEFAULT_NDVI_EPSILON,
     DEFAULT_TARGET_RESOLUTION_M,
+    AlignedBandData,
     GridAlignmentPlan,
     GridAlignmentPolicy,
     GridAlignmentReport,
     GridAlignmentService,
     GridAlignmentViolation,
+    InputStack,
     NDVICalculator,
     NDVIResult,
     NDVIStatistics,
     RasterDataKind,
     ResamplingMethod,
+    StackBuilder,
+    StackBuilderRequest,
+    StackChannel,
     TargetGrid,
 )
 from dtm_sr.application.use_cases import (
@@ -70,6 +75,11 @@ from dtm_sr.application.workers import (
 )
 
 __all__ = [
+    "StackChannel",
+    "StackBuilderRequest",
+    "StackBuilder",
+    "InputStack",
+    "AlignedBandData",
     "ApplicationError",
     "ArtifactDTO",
     "ArtifactMetadata",

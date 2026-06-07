@@ -571,3 +571,30 @@ Regras de reamostragem iniciais:
 | Máscara/nodata/cloud | `nearest` |
 
 O serviço não executa reprojeção, recorte ou reamostragem diretamente. Ele apenas constrói a grade alvo, valida compatibilidade de CRS/transform/resolução/dimensões e produz um plano de alinhamento para adapters geoespaciais posteriores. Desalinhamento acima da tolerância gera `INVALID_GRID_ALIGNMENT` antes de construir stack ou executar inferência.
+
+## StackBuilder multibanda
+
+O `StackBuilder` compõe o input stack do modelo a partir de canais já alinhados à grade alvo de 10 m. Ele não baixa imagens, não lê storage e não carrega checkpoint; sua responsabilidade é orquestrar valores em memória de acordo com o `input_schema.json`.
+
+Entradas esperadas:
+
+- `RasterSpec` do FABDEM original para rastreabilidade.
+- `GridSpec` da grade alvo de 10 m.
+- canal `dem_base` já reamostrado/alinhado.
+- bandas Sentinel-2 `B04`, `B03`, `B02` e `B08` já alinhadas.
+- `NDVIResult` já calculado.
+- máscaras opcionais de invalidade por canal.
+
+Saída:
+
+```text
+[channels, height, width]
+```
+
+A ordem física dos canais vem exclusivamente de `docs/model_cards/deepdem-fabdem-s2-v0.input_schema.json`:
+
+```text
+dem_base, red, green, blue, nir, ndvi, nodata_mask
+```
+
+O canal `nodata_mask` usa `1.0` para pixels válidos e `0.0` para pixels inválidos. Valores `NaN` ou `Inf` fora da máscara geram `INVALID_INPUT_STACK` antes da inferência. Valores mascarados são preenchidos com `0.0` nos canais contínuos para manter o stack finito.
