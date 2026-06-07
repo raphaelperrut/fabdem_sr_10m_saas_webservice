@@ -2,14 +2,34 @@ name: model-smoke-manual
 
 on:
   workflow_dispatch:
+    inputs:
+      checkpoint_path:
+        description: 'Path to the local or mounted checkpoint file'
+        required: false
+        default: 'models/deepdem_model.ckpt'
+      device:
+        description: 'PyTorch device for checkpoint inspection'
+        required: false
+        default: 'cpu'
 
 jobs:
-  checkpoint-hash:
+  checkpoint-smoke:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+          cache: 'pip'
+      - name: Install ML dependencies
+        run: python -m pip install -e '.[dev,ml]'
       - name: Validate local checkpoint metadata
-        run: python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
+        run: >-
+          python scripts/check_model_checkpoint.py
+          --path "${{ inputs.checkpoint_path }}"
+          --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
+      - name: Inspect PyTorch checkpoint
+        run: >-
+          python scripts/smoke_pytorch_model_runner.py
+          --checkpoint "${{ inputs.checkpoint_path }}"
+          --device "${{ inputs.device }}"

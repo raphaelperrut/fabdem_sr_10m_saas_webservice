@@ -12,5 +12,20 @@
   },
   "input_schema": "deepdem-fabdem-s2-v0.input_schema.json",
   "large_weight_policy": "Do not commit large model weights to the main repository. Store them in a controlled model registry, release artifact, object storage, or local mounted volume.",
-  "ci_fallback": "Use FakeSuperResolutionModel for normal CI; run real checkpoint smoke only in manual workflow."
+  "ci_fallback": "Use FakeSuperResolutionModel for normal CI; run real checkpoint smoke only in manual workflow.",
+  "runner": {
+    "implementation": "dtm_sr.ml.PyTorchModelRunner",
+    "default_device": "cpu",
+    "manual_smoke_workflow": "model-smoke-manual",
+    "metadata_fields": [
+      "model_id",
+      "model_version",
+      "architecture_version",
+      "checkpoint_sha256",
+      "checkpoint_size_bytes",
+      "device",
+      "input_schema_version",
+      "channel_order"
+    ]
+  }
 }
