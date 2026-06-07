@@ -69,6 +69,20 @@ O schema é validado por `ModelInputSchema` na camada de aplicação. Qualquer t
 
 O CI padrão deve usar `FakeSuperResolutionModel` determinístico, sem checkpoint real e sem GPU. O smoke real do checkpoint deve rodar apenas por workflow manual, com arquivo disponível no ambiente controlado.
 
+## Runner PyTorch real
+
+O adapter `PyTorchModelRunner` é o boundary real de inferência para este model card. Ele deve registrar por execução:
+
+- `model_id` e `model_version`;
+- `architecture_version`;
+- `checkpoint_sha256`;
+- `checkpoint_size_bytes`;
+- `device`;
+- `input_schema_version`;
+- `channel_order`.
+
+O runner carrega o checkpoint via path configurável, usa modo de avaliação e executa inferência sem gradientes. Se o checkpoint não contiver um módulo executável, a inspeção manual ainda registra metadados, mas a inferência deve falhar com erro claro até que a arquitetura/factory compatível seja adicionada.
+
 ## Riscos conhecidos
 
 - Generalização não comprovada para o Brasil.

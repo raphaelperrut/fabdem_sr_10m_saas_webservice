@@ -124,6 +124,7 @@ addopts = [
 ]
 markers = [
   "slow: tests that are intentionally not part of the default fast suite",
+  "manual: tests that require local assets or explicit manual execution",
   "integration: tests that exercise adapters or IO boundaries",
   "contract: tests that validate public contracts"
 ]

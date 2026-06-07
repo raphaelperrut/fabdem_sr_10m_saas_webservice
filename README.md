@@ -634,3 +634,18 @@ Falhas usam o código estável `INVALID_MODEL_INPUT`.
 O `FakeSuperResolutionModel` fica em `dtm_sr.ml` e é determinístico. Ele permite CI e testes
 E2E sem checkpoint, sem GPU e sem dependências de ML pesadas. O modelo real de PyTorch será
 introduzido atrás da mesma porta em sprint posterior.
+
+## Runner PyTorch real
+
+O runner real fica isolado em `dtm_sr.ml.PyTorchModelRunner` e implementa a porta `SuperResolutionModel` sem acoplar API, fila, banco ou storage. Ele carrega o checkpoint por path configurável, calcula SHA256, registra device e versão do modelo nos metadados de saída e usa `torch.inference_mode()` durante a inferência.
+
+Uso local para inspeção do checkpoint:
+
+```bash
+python -m pip install -e ".[dev,ml]"
+python scripts/smoke_pytorch_model_runner.py --checkpoint models/deepdem_model.ckpt --device cpu
+```
+
+O checkpoint real não é versionado no Git. Quando `models/deepdem_model.ckpt` estiver ausente, o runner falha com `MODEL_NOT_FOUND`. O workflow `model-smoke-manual` é manual e não roda em PR comum.
+
+O checkpoint POC pode conter apenas `state_dict`; nesse caso, a inspeção do arquivo funciona, mas a inferência real exige uma arquitetura/factory compatível antes de executar o forward pass. O CI comum continua usando `FakeSuperResolutionModel`.
