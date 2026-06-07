@@ -20,6 +20,12 @@ from dtm_sr.application.ports import (
     SceneMetadata,
     SceneQuery,
 )
+from dtm_sr.application.processing import (
+    DEFAULT_NDVI_EPSILON,
+    NDVICalculator,
+    NDVIResult,
+    NDVIStatistics,
+)
 from dtm_sr.application.use_cases import (
     CreateJob,
     CreateJobCommand,
@@ -63,6 +69,7 @@ __all__ = [
     "CreateRasterJobCommand",
     "ApplicationErrorCode",
     "DEFAULT_FAKE_WORKER_STEPS",
+    "DEFAULT_NDVI_EPSILON",
     "FabdemInputValidator",
     "FakeJobWorker",
     "FailureReasonDTO",
@@ -80,6 +87,9 @@ __all__ = [
     "JobRepository",
     "ListArtifacts",
     "ListArtifactsQuery",
+    "NDVICalculator",
+    "NDVIResult",
+    "NDVIStatistics",
     "ValidationIssueDTO",
     "WorkerEventSink",
     "WorkerLogEvent",

@@ -487,3 +487,20 @@ As quatro bandas usam CRS, transform, dimensão e resolução conhecidos e alinh
 - banda ausente, emitindo `MISSING_REQUIRED_BANDS`.
 
 Esse adapter é apenas harness de engenharia. Providers reais continuam fora do CI padrão e devem entrar atrás da porta `SatelliteImageryProvider`.
+
+## Cálculo NDVI robusto
+
+O cálculo de NDVI é encapsulado em `NDVICalculator`, na camada de aplicação. Ele recebe grades Red/B04 e NIR/B08 já alinhadas e retorna:
+
+- grade NDVI com valores finitos;
+- máscara final com `true` para pixels inválidos;
+- estatísticas para QA: mínimo, máximo, média, pixels válidos, mascarados e total.
+
+A máscara final é a união de:
+
+- máscara nodata da banda Red/B04;
+- máscara nodata da banda NIR/B08;
+- máscara de nuvem/sombra quando disponível;
+- células com entrada não finita, como `NaN` ou `Inf`.
+
+O denominador usa epsilon para evitar divisão por zero e o resultado final é limitado ao intervalo `[-1, 1]`. Pixels mascarados são preenchidos com `0.0` na grade de valores e devem sempre ser interpretados junto com a máscara.
