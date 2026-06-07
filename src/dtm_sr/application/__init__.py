@@ -30,11 +30,18 @@ from dtm_sr.application.ports import (
     InputStackExportResult,
     JobQueue,
     JobRepository,
+    ModelGrid,
+    ModelGridInput,
+    ModelInput,
+    ModelOutput,
+    ModelTensor,
+    ModelTensorInput,
     ProviderError,
     ProviderErrorCode,
     SatelliteImageryProvider,
     SceneMetadata,
     SceneQuery,
+    SuperResolutionModel,
 )
 from dtm_sr.application.processing import (
     DEFAULT_ALIGNMENT_TOLERANCE_M,
@@ -66,6 +73,8 @@ from dtm_sr.application.use_cases import (
     GetJobQuery,
     ListArtifacts,
     ListArtifactsQuery,
+    RunSuperResolution,
+    RunSuperResolutionCommand,
 )
 from dtm_sr.application.validation import (
     FabdemInputValidator,
@@ -84,6 +93,15 @@ from dtm_sr.application.workers import (
 )
 
 __all__ = [
+    "RunSuperResolutionCommand",
+    "RunSuperResolution",
+    "SuperResolutionModel",
+    "ModelTensorInput",
+    "ModelTensor",
+    "ModelOutput",
+    "ModelInput",
+    "ModelGridInput",
+    "ModelGrid",
     "ExportInputStackArtifact",
     "ExportInputStackArtifactCommand",
     "InputStackArtifactExportDTO",

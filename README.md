@@ -619,3 +619,18 @@ src/dtm_sr/infrastructure/raster/input_stack_geotiff_exporter.py
 ```
 
 A camada de aplicação depende apenas da porta `InputStackExporter`, mantendo o domínio e os casos de uso independentes de Rasterio/GDAL.
+
+### Porta de modelo de super-resolução e fake model
+
+A inferência de super-resolução é acessada pela porta `SuperResolutionModel`, definida na
+camada de aplicação. A aplicação trafega `ModelInput` e `ModelOutput`; nenhum caso de uso
+precisa importar PyTorch, carregar checkpoint ou conhecer GPU.
+
+O `ModelInput` é criado a partir do `InputStack` já validado e mantém o layout
+`[channels,height,width]` definido por `input_schema.json`. Antes de executar o modelo,
+o fake runner valida quantidade e ordem dos canais contra o contrato versionado de 7 canais.
+Falhas usam o código estável `INVALID_MODEL_INPUT`.
+
+O `FakeSuperResolutionModel` fica em `dtm_sr.ml` e é determinístico. Ele permite CI e testes
+E2E sem checkpoint, sem GPU e sem dependências de ML pesadas. O modelo real de PyTorch será
+introduzido atrás da mesma porta em sprint posterior.
