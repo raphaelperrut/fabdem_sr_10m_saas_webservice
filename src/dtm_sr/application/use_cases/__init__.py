@@ -10,8 +10,14 @@ from dtm_sr.application.use_cases.jobs import (
     ListArtifacts,
     ListArtifactsQuery,
 )
+from dtm_sr.application.use_cases.super_resolution import (
+    RunSuperResolution,
+    RunSuperResolutionCommand,
+)
 
 __all__ = [
+    "RunSuperResolutionCommand",
+    "RunSuperResolution",
     "CreateJob",
     "CreateJobCommand",
     "CreateRasterJob",

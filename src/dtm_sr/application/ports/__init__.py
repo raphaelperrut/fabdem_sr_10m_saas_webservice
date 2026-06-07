@@ -21,8 +21,24 @@ from dtm_sr.application.ports.satellite_imagery import (
     SceneMetadata,
     SceneQuery,
 )
+from dtm_sr.application.ports.super_resolution_model import (
+    ModelGrid,
+    ModelGridInput,
+    ModelInput,
+    ModelOutput,
+    ModelTensor,
+    ModelTensorInput,
+    SuperResolutionModel,
+)
 
 __all__ = [
+    "SuperResolutionModel",
+    "ModelTensorInput",
+    "ModelTensor",
+    "ModelOutput",
+    "ModelInput",
+    "ModelGridInput",
+    "ModelGrid",
     "BandAsset",
     "ProviderError",
     "ProviderErrorCode",
