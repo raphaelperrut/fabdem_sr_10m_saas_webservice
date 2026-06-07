@@ -551,3 +551,23 @@ Esse arquivo é a fonte única da verdade para ordem física dos canais, dtype, 
 | 7 | `nodata_mask` | Máscara combinada de nodata, nuvem e pixels inválidos | `uint8` | `0=inválido`, `1=válido`; reamostragem por nearest |
 
 Alterações nesse contrato devem quebrar teste de contrato até que model card, README, schema e código de validação sejam atualizados em conjunto.
+
+## Alinhamento de grade alvo 10 m
+
+O `GridAlignmentService` define uma grade alvo determinística de 10 m a partir da AOI do FABDEM de entrada. A regra inicial preserva CRS e origem superior esquerda do raster fonte, usa resolução alvo de 10 m e calcula `width`/`height` por teto para cobrir toda a área de interesse.
+
+A política `GridAlignmentPolicy` registra:
+
+- resolução alvo padrão de 10 m;
+- tolerância de alinhamento;
+- método de reamostragem para variáveis contínuas;
+- método de reamostragem para máscaras.
+
+Regras de reamostragem iniciais:
+
+| Tipo de dado | Método padrão |
+|---|---|
+| Variável contínua | `bilinear` |
+| Máscara/nodata/cloud | `nearest` |
+
+O serviço não executa reprojeção, recorte ou reamostragem diretamente. Ele apenas constrói a grade alvo, valida compatibilidade de CRS/transform/resolução/dimensões e produz um plano de alinhamento para adapters geoespaciais posteriores. Desalinhamento acima da tolerância gera `INVALID_GRID_ALIGNMENT` antes de construir stack ou executar inferência.
