@@ -8,8 +8,22 @@ from dtm_sr.application.ports.raster_inspector import (
     RasterInspection,
     RasterInspector,
 )
+from dtm_sr.application.ports.satellite_imagery import (
+    BandAsset,
+    ProviderError,
+    ProviderErrorCode,
+    SatelliteImageryProvider,
+    SceneMetadata,
+    SceneQuery,
+)
 
 __all__ = [
+    "BandAsset",
+    "ProviderError",
+    "ProviderErrorCode",
+    "SatelliteImageryProvider",
+    "SceneMetadata",
+    "SceneQuery",
     "ArtifactMetadata",
     "ArtifactStorage",
     "JobQueue",
