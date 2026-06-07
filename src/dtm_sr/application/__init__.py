@@ -8,7 +8,7 @@ from dtm_sr.application.dtos import (
     ValidationIssueDTO,
 )
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
-from dtm_sr.application.ports import ArtifactMetadata, ArtifactStorage, JobRepository
+from dtm_sr.application.ports import ArtifactMetadata, ArtifactStorage, JobQueue, JobRepository
 from dtm_sr.application.use_cases import (
     CreateJob,
     CreateJobCommand,
@@ -28,6 +28,12 @@ from dtm_sr.application.validation import (
     InputValidationReport,
     InputValidationSeverity,
 )
+from dtm_sr.application.workers import (
+    DEFAULT_FAKE_WORKER_STEPS,
+    FakeJobWorker,
+    WorkerEventSink,
+    WorkerLogEvent,
+)
 
 __all__ = [
     "ApplicationError",
@@ -39,7 +45,9 @@ __all__ = [
     "CreateRasterJob",
     "CreateRasterJobCommand",
     "ApplicationErrorCode",
+    "DEFAULT_FAKE_WORKER_STEPS",
     "FabdemInputValidator",
+    "FakeJobWorker",
     "FailureReasonDTO",
     "GetJob",
     "GetJobQuery",
@@ -51,8 +59,11 @@ __all__ = [
     "InputRasterValidator",
     "JobCreationDTO",
     "JobDTO",
+    "JobQueue",
     "JobRepository",
     "ListArtifacts",
     "ListArtifactsQuery",
     "ValidationIssueDTO",
+    "WorkerEventSink",
+    "WorkerLogEvent",
 ]

@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Annotated
 
 from fastapi import Depends, Request
 
-from dtm_sr.application.ports import ArtifactStorage, JobRepository
+from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
 from dtm_sr.application.validation import (
     FabdemInputValidator,
     InputRasterValidator,
     InputValidationPolicy,
 )
+from dtm_sr.infrastructure.queue import InMemoryJobQueue
 from dtm_sr.infrastructure.raster import RasterioRasterInspector
 from dtm_sr.infrastructure.repositories import InMemoryJobRepository
 from dtm_sr.infrastructure.storage import LocalArtifactStorage
@@ -27,6 +28,7 @@ class AppContainer:
     job_repository: JobRepository
     artifact_storage: ArtifactStorage
     input_validator: InputRasterValidator
+    job_queue: JobQueue = field(default_factory=InMemoryJobQueue)
 
 
 def build_container(settings: AppSettings | None = None) -> AppContainer:
@@ -47,6 +49,7 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
             RasterioRasterInspector(),
             validation_policy,
         ),
+        job_queue=InMemoryJobQueue(),
     )
 
 
