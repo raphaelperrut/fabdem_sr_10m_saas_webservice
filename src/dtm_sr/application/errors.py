@@ -11,6 +11,7 @@ from typing import Any
 class ApplicationErrorCode(StrEnum):
     """Stable error codes emitted by the application layer."""
 
+    INVALID_REQUEST = "INVALID_REQUEST"
     JOB_NOT_FOUND = "JOB_NOT_FOUND"
     INVALID_ARTIFACT_REFERENCE = "INVALID_ARTIFACT_REFERENCE"
     INVALID_RASTER = "INVALID_RASTER"
