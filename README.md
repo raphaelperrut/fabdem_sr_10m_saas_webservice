@@ -236,6 +236,32 @@ payload = storage.load_bytes(job_id="job_123", artifact_id=metadata.artifact_id)
 
 Referências inseguras, como nomes de arquivo com `../`, são rejeitadas com erro estruturado `INVALID_ARTIFACT_REFERENCE`.
 
+## Repositório de jobs em memória
+
+A camada `application.ports` define a porta `JobRepository` para persistir snapshots de `Job` e metadados de artefatos associados. A implementação inicial `InMemoryJobRepository` fica em `dtm_sr.infrastructure.repositories` e existe para testes, desenvolvimento local e composição inicial dos casos de uso sem banco de dados.
+
+Casos de uso disponíveis em `dtm_sr.application.use_cases`:
+
+- `CreateJob`: cria um `Job` em estado `created` e persiste o snapshot inicial.
+- `GetJob`: recupera um job por `job_id` e retorna um DTO de aplicação.
+- `ListArtifacts`: lista metadados de artefatos registrados para um job.
+
+Esses casos de uso não conhecem FastAPI, fila, banco, storage concreto ou DTOs HTTP. Jobs inexistentes retornam `ApplicationError` com código estável `JOB_NOT_FOUND`.
+
+Exemplo de uso em teste ou composição local:
+
+```python
+from dtm_sr.application.use_cases import CreateJob, CreateJobCommand, GetJob, GetJobQuery
+from dtm_sr.infrastructure.repositories import InMemoryJobRepository
+
+repository = InMemoryJobRepository()
+created = CreateJob(repository).execute(CreateJobCommand(job_id="job_demo"))
+loaded = GetJob(repository).execute(GetJobQuery(job_id=created.job_id))
+```
+
+O repositório em memória clona aggregates ao salvar e recuperar para evitar mutação acidental do estado interno. O adaptador persistente em Postgres deve implementar a mesma porta em sprint posterior.
+
+
 ## Checkpoint do modelo
 
 O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:
