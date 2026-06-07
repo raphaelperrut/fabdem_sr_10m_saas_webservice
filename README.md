@@ -649,3 +649,19 @@ python scripts/smoke_pytorch_model_runner.py --checkpoint models/deepdem_model.c
 O checkpoint real não é versionado no Git. Quando `models/deepdem_model.ckpt` estiver ausente, o runner falha com `MODEL_NOT_FOUND`. O workflow `model-smoke-manual` é manual e não roda em PR comum.
 
 O checkpoint POC pode conter apenas `state_dict`; nesse caso, a inspeção do arquivo funciona, mas a inferência real exige uma arquitetura/factory compatível antes de executar o forward pass. O CI comum continua usando `FakeSuperResolutionModel`.
+
+## Inferência por tiles
+
+A inferência de super-resolução pode ser executada por tiles para evitar carregar o raster inteiro em memória. O componente `TilePlanner` calcula janelas determinísticas a partir do shape `[channels,height,width]` do `ModelInput` e o `TiledSuperResolutionRunner` executa qualquer implementação da porta `SuperResolutionModel` sobre cada tile.
+
+Configuração padrão:
+
+- `tile_size=128` para o núcleo útil de cada tile;
+- `overlap=16` para reduzir artefatos de borda;
+- `merge_strategy="crop_overlap"`, descartando a borda sobreposta de cada tile no merge;
+- `max_tile_memory_mb=256.0` como limite defensivo por tile;
+- `bytes_per_value=4` para estimativa de memória de `float32`.
+
+O planner trata bordas com tiles menores quando a dimensão final não é múltipla de `tile_size`. O merge preserva exatamente a dimensão final do `ModelOutput`, e cada tile emite logs estruturados com `tile_index`, janela de entrada, memória estimada, `job_id` e `correlation_id` quando informados.
+
+A estratégia `average` também está disponível para cenários em que se deseja média simples nas regiões sobrepostas. A configuração padrão permanece `crop_overlap`, porque ela evita usar pixels de borda interna quando há overlap suficiente.
