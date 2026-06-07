@@ -464,3 +464,26 @@ para rastrear provider, cena/composição, bandas e escala radiométrica. Falhas
 provider usam `ProviderError` com código estável e flag `retryable`, permitindo
 tratamento previsível antes de integrar providers reais.
 
+
+## Fake Sentinel-2 provider e fixtures
+
+O harness de Sentinel-2 possui `FakeSentinelProvider` em infraestrutura para CI e desenvolvimento local sem internet, credenciais ou provider externo.
+
+Fixtures versionadas:
+
+```text
+ tests/fixtures/sentinel2_fake/
+   B02.json
+   B03.json
+   B04.json
+   B08.json
+   README.md
+```
+
+As quatro bandas usam CRS, transform, dimensão e resolução conhecidos e alinhados. O provider fake pode operar em cenários determinísticos:
+
+- sucesso com todas as bandas obrigatórias;
+- nenhuma cena válida, emitindo `NO_VALID_SENTINEL_SCENE`;
+- banda ausente, emitindo `MISSING_REQUIRED_BANDS`.
+
+Esse adapter é apenas harness de engenharia. Providers reais continuam fora do CI padrão e devem entrar atrás da porta `SatelliteImageryProvider`.
