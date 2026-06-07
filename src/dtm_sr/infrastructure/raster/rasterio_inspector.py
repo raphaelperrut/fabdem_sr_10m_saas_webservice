@@ -53,6 +53,7 @@ class RasterDataset(Protocol):
     nodata: float | int | None
     dtypes: tuple[str, ...] | list[str]
     count: int
+    driver: str
 
     def read(self, indexes: int, *, masked: bool = True) -> Any:
         """Read one band as an array-like object."""
@@ -110,6 +111,7 @@ def _inspect_dataset(dataset: RasterDataset) -> RasterInspection:
     bounds = dataset.bounds
     crs = dataset.crs.to_string() if dataset.crs is not None else ""
     dtype = str(dataset.dtypes[0]) if dataset.dtypes else "unknown"
+    driver = str(getattr(dataset, "driver", ""))
 
     spec = RasterSpec(
         crs=crs,
@@ -141,6 +143,7 @@ def _inspect_dataset(dataset: RasterDataset) -> RasterInspection:
         dtype=dtype,
         band_count=int(dataset.count),
         statistics=statistics,
+        driver=driver,
     )
 
 

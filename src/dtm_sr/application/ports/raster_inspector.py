@@ -30,6 +30,7 @@ class RasterInspection:
     dtype: str
     band_count: int
     statistics: RasterBandStatistics
+    driver: str = ""
 
 
 class RasterInspector(Protocol):

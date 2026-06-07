@@ -160,6 +160,43 @@ python -m pip install -e ".[dev,geo]"
 
 O domínio continua recebendo apenas value objects e erros estáveis; datasets abertos nunca atravessam a fronteira de infraestrutura.
 
+
+
+## Validação de entrada FABDEM
+
+A camada `application.validation` contém `FabdemInputValidator`, que valida entradas antes de qualquer job caro ser enfileirado. A validação usa a porta `RasterInspector` e gera um `InputValidationReport` com erros bloqueantes e warnings persistíveis para QA.
+
+A política configurável `InputValidationPolicy` cobre:
+
+- extensões permitidas: `.tif` e `.tiff` por padrão;
+- formatos raster aceitos, como `GTiff` e `COG`;
+- tamanho máximo do arquivo;
+- área máxima calculada a partir dos bounds;
+- resolução esperada aproximada do FABDEM 30 m;
+- tolerância de resolução;
+- proporção máxima de nodata.
+
+Exemplo de uso em código de aplicação:
+
+```python
+from pathlib import Path
+
+from dtm_sr.application.validation import FabdemInputValidator, InputValidationPolicy
+from dtm_sr.infrastructure.raster import RasterioRasterInspector
+
+validator = FabdemInputValidator(
+    RasterioRasterInspector(),
+    InputValidationPolicy(max_area_square_units=100_000_000.0),
+)
+report = validator.validate(Path("input/fabdem.tif"))
+
+if not report.accepted:
+    # Não enfileirar o job. Mapear report.errors para resposta de interface.
+    ...
+```
+
+Warnings, como resolução fora da tolerância ou ausência de nodata declarado, não bloqueiam automaticamente o processamento. Eles devem ser preservados para o `qa_report.json` em sprint posterior.
+
 ## Checkpoint do modelo
 
 O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:
