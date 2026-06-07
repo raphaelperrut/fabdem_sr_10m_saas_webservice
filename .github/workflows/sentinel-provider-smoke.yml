@@ -1,0 +1,60 @@
+name: sentinel-provider-smoke
+
+on:
+  workflow_dispatch:
+    inputs:
+      stac_api_url:
+        description: "STAC API root URL, without trailing /search"
+        required: true
+        type: string
+      stac_collection_id:
+        description: "STAC collection id for Sentinel-2 L2A assets"
+        required: false
+        default: "sentinel-2-l2a"
+        type: string
+      bbox:
+        description: "WGS84 bbox: min_lon,min_lat,max_lon,max_lat"
+        required: false
+        default: "-47.95,-15.90,-47.90,-15.85"
+        type: string
+      temporal_start:
+        description: "Start date YYYY-MM-DD"
+        required: false
+        default: "2024-08-01"
+        type: string
+      temporal_end:
+        description: "End date YYYY-MM-DD"
+        required: false
+        default: "2024-08-31"
+        type: string
+      max_cloud_cover:
+        description: "Maximum cloud cover percent"
+        required: false
+        default: "30"
+        type: string
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+      - name: Install project
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev,api]'
+      - name: Run STAC Sentinel-2 smoke
+        env:
+          ENABLE_REAL_SENTINEL_PROVIDER: "true"
+          SENTINEL_PROVIDER: "stac"
+          STAC_API_URL: ${{ inputs.stac_api_url }}
+          STAC_COLLECTION_ID: ${{ inputs.stac_collection_id }}
+          STAC_AUTH_TOKEN: ${{ secrets.STAC_AUTH_TOKEN }}
+          STAC_SMOKE_BBOX: ${{ inputs.bbox }}
+          STAC_SMOKE_START: ${{ inputs.temporal_start }}
+          STAC_SMOKE_END: ${{ inputs.temporal_end }}
+          STAC_SMOKE_MAX_CLOUD: ${{ inputs.max_cloud_cover }}
+        run: python scripts/smoke_stac_sentinel.py
