@@ -8,6 +8,13 @@ from dtm_sr.application.dtos import (
     ValidationIssueDTO,
 )
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
+from dtm_sr.application.model_contracts import (
+    DEFAULT_INPUT_SCHEMA_PATH,
+    EXPECTED_DEEPDEM_FABDEM_S2_V0_CHANNEL_ORDER,
+    InputChannelSpec,
+    ModelInputSchema,
+    load_default_input_schema,
+)
 from dtm_sr.application.ports import (
     ArtifactMetadata,
     ArtifactStorage,
@@ -75,6 +82,11 @@ __all__ = [
     "FailureReasonDTO",
     "GetJob",
     "GetJobQuery",
+    "DEFAULT_INPUT_SCHEMA_PATH",
+    "EXPECTED_DEEPDEM_FABDEM_S2_V0_CHANNEL_ORDER",
+    "InputChannelSpec",
+    "ModelInputSchema",
+    "load_default_input_schema",
     "InputValidationIssue",
     "InputValidationIssueCode",
     "InputValidationPolicy",
