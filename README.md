@@ -145,6 +145,21 @@ Aggregate de jobs:
 Esses objetos não importam FastAPI, Rasterio, PyTorch, SQLAlchemy ou bibliotecas de IO.
 Eles validam invariantes no construtor e lançam `DomainError` com `DomainErrorCode` estável.
 
+
+## Porta de inspeção raster
+
+A camada `application` define a porta `RasterInspector` em `dtm_sr.application.ports`.
+Ela retorna um `RasterInspection` com `RasterSpec`, tipo de dado, quantidade de bandas e estatísticas básicas da banda principal.
+
+A implementação `RasterioRasterInspector` fica em `dtm_sr.infrastructure.raster` e isola o uso de Rasterio fora do domínio.
+Para executar testes reais de GeoTIFF/COG localmente, instale também o extra geoespacial:
+
+```bash
+python -m pip install -e ".[dev,geo]"
+```
+
+O domínio continua recebendo apenas value objects e erros estáveis; datasets abertos nunca atravessam a fronteira de infraestrutura.
+
 ## Checkpoint do modelo
 
 O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:

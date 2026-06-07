@@ -1,1 +1,1 @@
-"""infrastructure package boundary for the DTM-SR modular monolith."""
+"""Infrastructure adapter package boundary."""

@@ -1,0 +1,41 @@
+"""Application-level errors for use cases and ports."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from enum import StrEnum
+from types import MappingProxyType
+from typing import Any
+
+
+class ApplicationErrorCode(StrEnum):
+    """Stable error codes emitted by the application layer."""
+
+    INVALID_RASTER = "INVALID_RASTER"
+
+
+class ApplicationError(RuntimeError):
+    """Base exception for application-layer failures with stable codes."""
+
+    def __init__(
+        self,
+        code: ApplicationErrorCode,
+        message: str,
+        details: Mapping[str, Any] | None = None,
+        *,
+        retryable: bool = False,
+    ) -> None:
+        self.code = code
+        self.message = message
+        self.details = MappingProxyType(dict(details or {}))
+        self.retryable = retryable
+        super().__init__(f"{code.value}: {message}")
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a serializable representation for later interface mapping."""
+        return {
+            "code": self.code.value,
+            "message": self.message,
+            "details": dict(self.details),
+            "retryable": self.retryable,
+        }

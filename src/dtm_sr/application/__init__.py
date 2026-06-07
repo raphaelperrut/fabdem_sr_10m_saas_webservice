@@ -1,1 +1,8 @@
-"""application package boundary for the DTM-SR modular monolith."""
+"""Application layer package boundary."""
+
+from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
+
+__all__ = [
+    "ApplicationError",
+    "ApplicationErrorCode",
+]
