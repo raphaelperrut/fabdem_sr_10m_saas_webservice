@@ -161,6 +161,21 @@ python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --meta
 
 Enquanto o hash esperado estiver pendente no metadata, o script imprime o SHA256 calculado para registro. Depois que o checkpoint for aceito, atualize `sha256_expected` em `docs/model_cards/deepdem-fabdem-s2-v0.json` e rode o comando novamente.
 
+## CI/CD mínimo
+
+O workflow `.github/workflows/pull-request.yml` roda em `pull_request` e em `push` para `main`.
+Ele usa os mesmos comandos documentados para desenvolvimento local:
+
+```bash
+make lint
+make format-check
+make typecheck
+make test
+make docs-check
+```
+
+O job instala o projeto com `python -m pip install -e ".[dev]"`, cacheia dependências Python via `actions/setup-python` e publica `coverage.xml` como artifact quando disponível.
+
 ## Checks locais de documentação
 
 ```bash
