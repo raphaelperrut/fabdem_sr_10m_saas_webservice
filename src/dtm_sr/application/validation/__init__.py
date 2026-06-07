@@ -2,6 +2,7 @@
 
 from dtm_sr.application.validation.input_raster import (
     FabdemInputValidator,
+    InputRasterValidator,
     InputValidationIssue,
     InputValidationIssueCode,
     InputValidationPolicy,
@@ -16,4 +17,5 @@ __all__ = [
     "InputValidationPolicy",
     "InputValidationReport",
     "InputValidationSeverity",
+    "InputRasterValidator",
 ]

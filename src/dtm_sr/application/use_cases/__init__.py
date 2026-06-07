@@ -3,6 +3,8 @@
 from dtm_sr.application.use_cases.jobs import (
     CreateJob,
     CreateJobCommand,
+    CreateRasterJob,
+    CreateRasterJobCommand,
     GetJob,
     GetJobQuery,
     ListArtifacts,
@@ -12,6 +14,8 @@ from dtm_sr.application.use_cases.jobs import (
 __all__ = [
     "CreateJob",
     "CreateJobCommand",
+    "CreateRasterJob",
+    "CreateRasterJobCommand",
     "GetJob",
     "GetJobQuery",
     "ListArtifacts",

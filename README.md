@@ -331,3 +331,37 @@ GET /api/v1/health
 ```
 
 O healthcheck usa apenas settings já carregadas e não acessa providers externos, storage remoto, modelo ML ou banco de dados.
+
+## Criação inicial de jobs via API
+
+O endpoint inicial de criação de jobs aceita upload multipart de um GeoTIFF/COG FABDEM, valida a entrada pela camada de aplicação e retorna `202 Accepted` quando o job é aceito para processamento assíncrono.
+
+```text
+POST /api/v1/jobs
+```
+
+Exemplo local:
+
+```bash
+curl -X POST \
+  -F "file=@examples/fabdem_small.tif;type=image/tiff" \
+  http://localhost:8000/api/v1/jobs
+```
+
+Resposta esperada:
+
+```json
+{
+  "job_id": "job_...",
+  "status": "queued",
+  "status_url": "/api/v1/jobs/job_...",
+  "warnings": [],
+  "links": {
+    "self": "/api/v1/jobs/job_...",
+    "status": "/api/v1/jobs/job_...",
+    "artifacts": "/api/v1/jobs/job_.../artifacts"
+  }
+}
+```
+
+A requisição não executa aquisição Sentinel-2, construção de stack ou inferência. Ela apenas valida o raster, persiste o job e registra o artefato de entrada para o worker futuro.

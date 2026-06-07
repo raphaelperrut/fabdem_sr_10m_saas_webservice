@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from dtm_sr.application.ports import ArtifactMetadata
+from dtm_sr.application.validation import InputValidationIssue
 from dtm_sr.domain import FailureReason, Job, JobStatus, ProcessingStep
 
 
@@ -88,3 +89,32 @@ class ArtifactDTO:
             checksum_sha256=metadata.checksum_sha256,
             uri=metadata.uri,
         )
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationIssueDTO:
+    """Application representation of an input validation warning or error."""
+
+    code: str
+    severity: str
+    message: str
+    details: dict[str, Any]
+
+    @classmethod
+    def from_validation_issue(cls, issue: InputValidationIssue) -> ValidationIssueDTO:
+        """Build an immutable DTO from a validation issue."""
+        return cls(
+            code=issue.code.value,
+            severity=issue.severity.value,
+            message=issue.message,
+            details=dict(issue.details),
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class JobCreationDTO:
+    """Application result returned when a job is accepted for processing."""
+
+    job: JobDTO
+    warnings: tuple[ValidationIssueDTO, ...]
+    input_artifact: ArtifactDTO

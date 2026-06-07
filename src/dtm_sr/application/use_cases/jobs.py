@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
-from dtm_sr.application.dtos import ArtifactDTO, JobDTO
-from dtm_sr.application.ports import JobRepository
+from dtm_sr.application.dtos import ArtifactDTO, JobCreationDTO, JobDTO, ValidationIssueDTO
+from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
+from dtm_sr.application.ports import ArtifactStorage, JobRepository
+from dtm_sr.application.validation import InputRasterValidator
 from dtm_sr.domain import Job, JobId
 
 
@@ -33,6 +36,69 @@ class CreateJob:
         job = Job.create(job_id)
         self._repository.save(job)
         return JobDTO.from_domain(job)
+
+
+@dataclass(frozen=True, slots=True)
+class CreateRasterJobCommand:
+    """Command for validating and creating a raster processing job."""
+
+    input_path: Path
+    original_filename: str
+    content_type: str
+
+
+class CreateRasterJob:
+    """Validate an uploaded raster, persist its input artifact and enqueue a job.
+
+    This use case deliberately stops at the queue boundary. It does not acquire
+    Sentinel-2 data, build stacks or run inference inside the HTTP request path.
+    """
+
+    def __init__(
+        self,
+        repository: JobRepository,
+        artifact_storage: ArtifactStorage,
+        validator: InputRasterValidator,
+    ) -> None:
+        self._repository = repository
+        self._artifact_storage = artifact_storage
+        self._validator = validator
+
+    def execute(self, command: CreateRasterJobCommand) -> JobCreationDTO:
+        """Create a queued job from a validated raster upload."""
+        validation_report = self._validator.validate(command.input_path)
+        warnings = tuple(
+            ValidationIssueDTO.from_validation_issue(issue) for issue in validation_report.warnings
+        )
+        if not validation_report.accepted:
+            raise ApplicationError(
+                ApplicationErrorCode.INVALID_RASTER,
+                "Input raster failed validation.",
+                {
+                    "errors": [issue.as_dict() for issue in validation_report.errors],
+                    "warnings": [issue.as_dict() for issue in validation_report.warnings],
+                },
+                retryable=False,
+            )
+
+        job = Job.create()
+        job.mark_validating()
+        input_artifact = self._artifact_storage.save_bytes(
+            job_id=str(job.job_id),
+            artifact_type="input_raster",
+            filename=_display_filename(command.original_filename),
+            content=command.input_path.read_bytes(),
+            content_type=command.content_type or "application/octet-stream",
+        )
+        job.enqueue()
+        self._repository.save(job)
+        self._repository.add_artifact(job.job_id, input_artifact)
+
+        return JobCreationDTO(
+            job=JobDTO.from_domain(job),
+            warnings=warnings,
+            input_artifact=ArtifactDTO.from_metadata(input_artifact),
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,3 +137,8 @@ class ListArtifacts:
         """Return immutable artifact DTOs or raise a stable application error."""
         artifacts = self._repository.list_artifacts(JobId(query.job_id))
         return tuple(ArtifactDTO.from_metadata(artifact) for artifact in artifacts)
+
+
+def _display_filename(filename: str) -> str:
+    normalized = Path(filename).name.strip()
+    return normalized or "input.tif"
