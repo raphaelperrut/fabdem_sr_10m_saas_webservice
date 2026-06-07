@@ -429,3 +429,16 @@ Erros de aplicação e validação usam envelope único:
   }
 }
 ```
+
+## Worker fake e lifecycle observável
+
+O projeto possui uma porta `JobQueue` na camada de aplicação e adapters iniciais em memória para provar o lifecycle assíncrono antes de integrar Redis, RQ, Celery ou outro mecanismo real de fila.
+
+Componentes iniciais:
+
+- `JobQueue`: porta de enfileiramento usada pelos casos de uso.
+- `InMemoryJobQueue`: registra mensagens sem executar o job, útil para API local e testes de contrato.
+- `InlineJobQueue`: executa o worker fake imediatamente, útil para testes determinísticos.
+- `FakeJobWorker`: simula etapas do pipeline sem Sentinel-2, Rasterio ou PyTorch.
+
+O worker fake emite eventos estruturados com `job_id`, `correlation_id`, `status`, `step`, mensagem e timestamp. Esse formato prepara o caminho para logs observáveis em workers reais sem acoplar o domínio a logging, HTTP, banco, fila ou ML.

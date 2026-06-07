@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dtm_sr.application.dtos import ArtifactDTO, JobCreationDTO, JobDTO, ValidationIssueDTO
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
-from dtm_sr.application.ports import ArtifactStorage, JobRepository
+from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
 from dtm_sr.application.validation import InputRasterValidator
 from dtm_sr.domain import Job, JobId
 
@@ -45,6 +45,7 @@ class CreateRasterJobCommand:
     input_path: Path
     original_filename: str
     content_type: str
+    correlation_id: str | None = None
 
 
 class CreateRasterJob:
@@ -59,10 +60,12 @@ class CreateRasterJob:
         repository: JobRepository,
         artifact_storage: ArtifactStorage,
         validator: InputRasterValidator,
+        job_queue: JobQueue | None = None,
     ) -> None:
         self._repository = repository
         self._artifact_storage = artifact_storage
         self._validator = validator
+        self._job_queue = job_queue
 
     def execute(self, command: CreateRasterJobCommand) -> JobCreationDTO:
         """Create a queued job from a validated raster upload."""
@@ -93,6 +96,11 @@ class CreateRasterJob:
         job.enqueue()
         self._repository.save(job)
         self._repository.add_artifact(job.job_id, input_artifact)
+        if self._job_queue is not None:
+            self._job_queue.enqueue(
+                job.job_id,
+                correlation_id=command.correlation_id or str(job.job_id),
+            )
 
         return JobCreationDTO(
             job=JobDTO.from_domain(job),

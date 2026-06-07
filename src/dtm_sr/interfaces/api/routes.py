@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, UploadFile, status
 
 from dtm_sr.application import (
     CreateRasterJob,
@@ -55,6 +55,7 @@ def healthcheck(settings: Annotated[AppSettings, Depends(get_settings)]) -> Heal
 def create_job(
     file: Annotated[UploadFile, File(description="FABDEM GeoTIFF/COG input raster.")],
     container: Annotated[AppContainer, Depends(get_container)],
+    x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
 ) -> JobCreateResponse:
     """Validate an uploaded raster and create a queued processing job."""
     suffix = Path(file.filename or "input.tif").suffix or ".tif"
@@ -68,12 +69,14 @@ def create_job(
             container.job_repository,
             container.artifact_storage,
             container.input_validator,
+            container.job_queue,
         )
         result = use_case.execute(
             CreateRasterJobCommand(
                 input_path=temporary_path,
                 original_filename=file.filename or "input.tif",
                 content_type=file.content_type or "application/octet-stream",
+                correlation_id=x_correlation_id,
             )
         )
     return JobCreateResponse.from_dto(result, api_prefix=container.settings.api_prefix)
