@@ -8,7 +8,18 @@ from dtm_sr.application.dtos import (
     ValidationIssueDTO,
 )
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
-from dtm_sr.application.ports import ArtifactMetadata, ArtifactStorage, JobQueue, JobRepository
+from dtm_sr.application.ports import (
+    ArtifactMetadata,
+    ArtifactStorage,
+    BandAsset,
+    JobQueue,
+    JobRepository,
+    ProviderError,
+    ProviderErrorCode,
+    SatelliteImageryProvider,
+    SceneMetadata,
+    SceneQuery,
+)
 from dtm_sr.application.use_cases import (
     CreateJob,
     CreateJobCommand,
@@ -40,6 +51,12 @@ __all__ = [
     "ArtifactDTO",
     "ArtifactMetadata",
     "ArtifactStorage",
+    "BandAsset",
+    "ProviderError",
+    "ProviderErrorCode",
+    "SatelliteImageryProvider",
+    "SceneMetadata",
+    "SceneQuery",
     "CreateJob",
     "CreateJobCommand",
     "CreateRasterJob",

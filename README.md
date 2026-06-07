@@ -442,3 +442,25 @@ Componentes iniciais:
 - `FakeJobWorker`: simula etapas do pipeline sem Sentinel-2, Rasterio ou PyTorch.
 
 O worker fake emite eventos estruturados com `job_id`, `correlation_id`, `status`, `step`, mensagem e timestamp. Esse formato prepara o caminho para logs observáveis em workers reais sem acoplar o domínio a logging, HTTP, banco, fila ou ML.
+
+## Porta de imagens Sentinel-2
+
+A aquisição de imagens auxiliares é definida por uma porta de aplicação chamada
+`SatelliteImageryProvider`. A aplicação depende desse contrato, não de clientes
+específicos como Earth Engine, STAC ou Copernicus.
+
+Contrato inicial de bandas Sentinel-2 10 m:
+
+| Banda | Alias | Unidade esperada | Escala padrão |
+|---|---|---|---:|
+| `B02` | blue | surface_reflectance | 0.0001 |
+| `B03` | green | surface_reflectance | 0.0001 |
+| `B04` | red | surface_reflectance | 0.0001 |
+| `B08` | nir | surface_reflectance | 0.0001 |
+
+A consulta usa `SceneQuery` com AOI, janela temporal e percentual máximo de
+nuvem. O retorno usa `SceneMetadata` e `BandAsset`, com metadados suficientes
+para rastrear provider, cena/composição, bandas e escala radiométrica. Falhas de
+provider usam `ProviderError` com código estável e flag `retryable`, permitindo
+tratamento previsível antes de integrar providers reais.
+
