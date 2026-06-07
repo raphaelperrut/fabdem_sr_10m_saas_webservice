@@ -1,77 +1,163 @@
 {
-  "schema_version": "0.1.0",
+  "$schema": "https://dtm-sr.local/schemas/model-input-schema.v1.json",
+  "schema_version": "1.0.0",
   "model_id": "deepdem-fabdem-s2-v0",
+  "model_version": "0.1.0-experimental",
+  "description": "Input stack contract for DeepDEM/FABDEM/Sentinel-2 v0 inference.",
+  "array_layout": "channels_first",
+  "channel_axis": "C",
+  "channel_count": 7,
+  "spatial_axes": ["Y", "X"],
   "channels": [
     {
       "index": 1,
       "name": "dem_base",
-      "source": "FABDEM upsampled or trend",
+      "display_name": "FABDEM base",
+      "source": "FABDEM 30 m reamostrado para a grade alvo de 10 m ou tendência altimétrica versionada",
       "target_resolution_m": 10,
       "dtype": "float32",
-      "normalization": "versioned_by_pipeline",
-      "mask_role": "continuous"
+      "unit": "meters",
+      "scale": {
+        "type": "pipeline_versioned_normalization",
+        "version": "normalization.v0",
+        "raw_unit": "meters",
+        "description": "Escala e normalização devem ser registradas no metadata.json da execução."
+      },
+      "mask": {
+        "role": "continuous_input",
+        "uses_channel": "nodata_mask",
+        "valid_when": "nodata_mask == 1"
+      }
     },
     {
       "index": 2,
       "name": "red",
-      "source": "Sentinel-2 B04",
+      "display_name": "Sentinel-2 Red/B04",
+      "source": "Sentinel-2 L2A B04 surface reflectance",
       "target_resolution_m": 10,
       "dtype": "float32",
-      "normalization": "versioned_by_pipeline",
-      "mask_role": "continuous"
+      "unit": "surface_reflectance",
+      "scale": {
+        "type": "sentinel2_reflectance_scale_factor",
+        "factor": 0.0001,
+        "raw_unit": "digital_number",
+        "description": "DN Sentinel-2 deve ser convertido para reflectância antes da normalização do modelo."
+      },
+      "mask": {
+        "role": "continuous_input",
+        "uses_channel": "nodata_mask",
+        "valid_when": "nodata_mask == 1"
+      }
     },
     {
       "index": 3,
       "name": "green",
-      "source": "Sentinel-2 B03",
+      "display_name": "Sentinel-2 Green/B03",
+      "source": "Sentinel-2 L2A B03 surface reflectance",
       "target_resolution_m": 10,
       "dtype": "float32",
-      "normalization": "versioned_by_pipeline",
-      "mask_role": "continuous"
+      "unit": "surface_reflectance",
+      "scale": {
+        "type": "sentinel2_reflectance_scale_factor",
+        "factor": 0.0001,
+        "raw_unit": "digital_number",
+        "description": "DN Sentinel-2 deve ser convertido para reflectância antes da normalização do modelo."
+      },
+      "mask": {
+        "role": "continuous_input",
+        "uses_channel": "nodata_mask",
+        "valid_when": "nodata_mask == 1"
+      }
     },
     {
       "index": 4,
       "name": "blue",
-      "source": "Sentinel-2 B02",
+      "display_name": "Sentinel-2 Blue/B02",
+      "source": "Sentinel-2 L2A B02 surface reflectance",
       "target_resolution_m": 10,
       "dtype": "float32",
-      "normalization": "versioned_by_pipeline",
-      "mask_role": "continuous"
+      "unit": "surface_reflectance",
+      "scale": {
+        "type": "sentinel2_reflectance_scale_factor",
+        "factor": 0.0001,
+        "raw_unit": "digital_number",
+        "description": "DN Sentinel-2 deve ser convertido para reflectância antes da normalização do modelo."
+      },
+      "mask": {
+        "role": "continuous_input",
+        "uses_channel": "nodata_mask",
+        "valid_when": "nodata_mask == 1"
+      }
     },
     {
       "index": 5,
       "name": "nir",
-      "source": "Sentinel-2 B08",
+      "display_name": "Sentinel-2 NIR/B08",
+      "source": "Sentinel-2 L2A B08 surface reflectance",
       "target_resolution_m": 10,
       "dtype": "float32",
-      "normalization": "versioned_by_pipeline",
-      "mask_role": "continuous"
+      "unit": "surface_reflectance",
+      "scale": {
+        "type": "sentinel2_reflectance_scale_factor",
+        "factor": 0.0001,
+        "raw_unit": "digital_number",
+        "description": "DN Sentinel-2 deve ser convertido para reflectância antes da normalização do modelo."
+      },
+      "mask": {
+        "role": "continuous_input",
+        "uses_channel": "nodata_mask",
+        "valid_when": "nodata_mask == 1"
+      }
     },
     {
       "index": 6,
       "name": "ndvi",
-      "source": "computed_from_nir_red",
+      "display_name": "NDVI",
+      "source": "Calculado de NIR/B08 e Red/B04",
       "target_resolution_m": 10,
       "dtype": "float32",
-      "normalization": "clamped_or_validated_range_minus1_to_1",
-      "mask_role": "continuous"
+      "unit": "unitless_index",
+      "scale": {
+        "type": "bounded_index",
+        "min": -1.0,
+        "max": 1.0,
+        "description": "NDVI deve ser finito e limitado ao intervalo [-1, 1] fora da máscara."
+      },
+      "mask": {
+        "role": "continuous_input",
+        "uses_channel": "nodata_mask",
+        "valid_when": "nodata_mask == 1"
+      }
     },
     {
       "index": 7,
       "name": "nodata_mask",
-      "source": "input_and_provider_masks",
+      "display_name": "Nodata mask",
+      "source": "Máscara combinada de nodata, nuvem e pixels inválidos",
       "target_resolution_m": 10,
       "dtype": "uint8",
-      "normalization": "none",
-      "mask_role": "mask",
-      "semantics": "0=invalid_or_masked, 1=valid"
+      "unit": "binary_mask",
+      "scale": {
+        "type": "none",
+        "description": "Canal discreto sem normalização numérica."
+      },
+      "mask": {
+        "role": "validity_mask",
+        "semantics": {
+          "0": "invalid_or_masked",
+          "1": "valid"
+        },
+        "resampling": "nearest"
+      }
     }
   ],
   "invariants": [
     "exactly_7_channels",
     "channel_order_must_match_schema",
     "all_channels_same_grid",
+    "all_channels_target_resolution_10m",
     "no_nan_or_inf_outside_mask",
-    "metadata_must_record_schema_version"
+    "metadata_must_record_schema_version",
+    "metadata_must_record_channel_order"
   ]
 }

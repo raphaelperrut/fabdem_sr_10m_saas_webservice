@@ -51,7 +51,7 @@ Após aceite do checkpoint, registrar o hash em `docs/model_cards/deepdem-fabdem
 
 ## Assinatura de entrada
 
-A fonte da verdade inicial é [`deepdem-fabdem-s2-v0.input_schema.json`](deepdem-fabdem-s2-v0.input_schema.json).
+A fonte única da verdade para ordem, dtype, escala e máscara é [`deepdem-fabdem-s2-v0.input_schema.json`](deepdem-fabdem-s2-v0.input_schema.json).
 
 | Índice | Canal | Fonte | Resolução alvo | Observação |
 |---:|---|---|---:|---|
@@ -61,7 +61,9 @@ A fonte da verdade inicial é [`deepdem-fabdem-s2-v0.input_schema.json`](deepdem
 | 4 | `blue` | Sentinel-2 B02 | 10 m | Evitar troca RGB/BGR. |
 | 5 | `nir` | Sentinel-2 B08 | 10 m | Usado também no NDVI. |
 | 6 | `ndvi` | Calculado de NIR e Red | 10 m | Calcular com epsilon e máscara. |
-| 7 | `nodata_mask` | Máscaras combinadas | 10 m | Semântica inicial: `0=inválido`, `1=válido`. |
+| 7 | `nodata_mask` | Máscaras combinadas | 10 m | Semântica: `0=inválido`, `1=válido`; reamostragem por nearest. |
+
+O schema é validado por `ModelInputSchema` na camada de aplicação. Qualquer troca de ordem ou alteração da quantidade de canais deve quebrar teste de contrato até que a mudança seja aceita explicitamente.
 
 ## Fallback para CI
 

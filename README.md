@@ -529,3 +529,25 @@ STAC_AUTH_TOKEN=
 A variável `STAC_AUTH_TOKEN` é opcional e deve ser fornecida somente por `.env` local ou secret do GitHub Actions. Ela não deve ser commitada. O adapter inicial espera AOI em `EPSG:4326`/CRS84 para consulta `bbox` STAC; reprojeção automática entra em sprint posterior de alinhamento.
 
 O workflow manual `.github/workflows/sentinel-provider-smoke.yml` executa `scripts/smoke_stac_sentinel.py` via `workflow_dispatch`. Ele não roda em pull requests e não faz parte do quality gate padrão. O retorno do provider continua sendo `SceneMetadata`/`BandAsset`, com metadados de aquisição preservados para futura inclusão no QA report.
+
+## Contrato do input stack 10 m
+
+A assinatura de entrada do modelo DeepDEM/FABDEM/Sentinel-2 v0 é versionada em:
+
+```text
+docs/model_cards/deepdem-fabdem-s2-v0.input_schema.json
+```
+
+Esse arquivo é a fonte única da verdade para ordem física dos canais, dtype, resolução alvo, escala e semântica de máscara. O validador `ModelInputSchema` carrega o JSON e falha se a ordem, quantidade de canais ou contrato de máscara/escala forem alterados sem atualização explícita dos testes.
+
+| Índice | Canal | Conteúdo | Dtype | Escala/máscara |
+|---:|---|---|---|---|
+| 1 | `dem_base` | FABDEM reamostrado ou tendência altimétrica | `float32` | normalização versionada; válido quando `nodata_mask == 1` |
+| 2 | `red` | Sentinel-2 B04 | `float32` | reflectância; fator padrão `0.0001`; válido quando `nodata_mask == 1` |
+| 3 | `green` | Sentinel-2 B03 | `float32` | reflectância; fator padrão `0.0001`; válido quando `nodata_mask == 1` |
+| 4 | `blue` | Sentinel-2 B02 | `float32` | reflectância; fator padrão `0.0001`; válido quando `nodata_mask == 1` |
+| 5 | `nir` | Sentinel-2 B08 | `float32` | reflectância; fator padrão `0.0001`; válido quando `nodata_mask == 1` |
+| 6 | `ndvi` | NDVI calculado de NIR e Red | `float32` | índice limitado a `[-1, 1]`; válido quando `nodata_mask == 1` |
+| 7 | `nodata_mask` | Máscara combinada de nodata, nuvem e pixels inválidos | `uint8` | `0=inválido`, `1=válido`; reamostragem por nearest |
+
+Alterações nesse contrato devem quebrar teste de contrato até que model card, README, schema e código de validação sejam atualizados em conjunto.
