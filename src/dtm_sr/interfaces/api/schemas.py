@@ -2,11 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from dtm_sr.application import JobCreationDTO, ValidationIssueDTO
+from dtm_sr.application import (
+    ArtifactDTO,
+    FailureReasonDTO,
+    JobCreationDTO,
+    JobDTO,
+    ValidationIssueDTO,
+)
+from dtm_sr.domain import JobStatus, ProcessingStep
+
+JOB_STATUS_SCHEMA_VERSION = "job-status.v1"
+JOB_ARTIFACTS_SCHEMA_VERSION = "job-artifacts.v1"
 
 
 class HealthResponse(BaseModel):
@@ -83,6 +94,156 @@ class JobCreateResponse(BaseModel):
         )
 
 
+class FailureReasonResponse(BaseModel):
+    """Failure reason serialized for job status responses."""
+
+    model_config = ConfigDict(frozen=True)
+
+    code: str
+    message: str
+    retryable: bool
+    details: dict[str, Any]
+
+    @classmethod
+    def from_dto(cls, reason: FailureReasonDTO) -> FailureReasonResponse:
+        """Build a response schema from an application failure reason DTO."""
+        return cls(
+            code=reason.code,
+            message=reason.message,
+            retryable=reason.retryable,
+            details=dict(reason.details),
+        )
+
+
+class JobProgressResponse(BaseModel):
+    """Coarse progress exposed to API clients without leaking worker internals."""
+
+    model_config = ConfigDict(frozen=True)
+
+    current_step: str | None
+    percent: int = Field(ge=0, le=100)
+
+
+class JobStatusLinksResponse(BaseModel):
+    """Links related to a job status resource."""
+
+    model_config = ConfigDict(frozen=True)
+
+    self: str
+    artifacts: str
+
+
+class JobStatusResponse(BaseModel):
+    """Versioned response returned by GET /jobs/{job_id}."""
+
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: str = JOB_STATUS_SCHEMA_VERSION
+    job_id: str
+    status: str
+    progress: JobProgressResponse
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    failure_reason: FailureReasonResponse | None
+    links: JobStatusLinksResponse
+
+    @classmethod
+    def from_dto(cls, dto: JobDTO, *, api_prefix: str) -> JobStatusResponse:
+        """Build a versioned HTTP status response from an application DTO."""
+        job_url = f"{api_prefix}/jobs/{dto.job_id}"
+        return cls(
+            job_id=dto.job_id,
+            status=dto.status.value,
+            progress=JobProgressResponse(
+                current_step=(dto.current_step.value if dto.current_step is not None else None),
+                percent=_progress_percent(dto.status, dto.current_step),
+            ),
+            created_at=dto.created_at,
+            updated_at=dto.updated_at,
+            started_at=dto.started_at,
+            completed_at=dto.completed_at,
+            failure_reason=(
+                FailureReasonResponse.from_dto(dto.failure_reason)
+                if dto.failure_reason is not None
+                else None
+            ),
+            links=JobStatusLinksResponse(
+                self=job_url,
+                artifacts=f"{job_url}/artifacts",
+            ),
+        )
+
+
+class ArtifactLinksResponse(BaseModel):
+    """Public links associated with an artifact."""
+
+    model_config = ConfigDict(frozen=True)
+
+    download: str
+
+
+class ArtifactResponse(BaseModel):
+    """Artifact metadata listed for API clients."""
+
+    model_config = ConfigDict(frozen=True)
+
+    artifact_id: str
+    type: str
+    filename: str
+    content_type: str
+    size_bytes: int
+    checksum_sha256: str
+    links: ArtifactLinksResponse
+
+    @classmethod
+    def from_dto(
+        cls,
+        dto: ArtifactDTO,
+        *,
+        api_prefix: str,
+    ) -> ArtifactResponse:
+        """Build a response schema without exposing storage internals."""
+        return cls(
+            artifact_id=dto.artifact_id,
+            type=dto.artifact_type,
+            filename=dto.filename,
+            content_type=dto.content_type,
+            size_bytes=dto.size_bytes,
+            checksum_sha256=dto.checksum_sha256,
+            links=ArtifactLinksResponse(
+                download=(f"{api_prefix}/jobs/{dto.job_id}/artifacts/{dto.artifact_id}/download"),
+            ),
+        )
+
+
+class JobArtifactsResponse(BaseModel):
+    """Versioned response returned by GET /jobs/{job_id}/artifacts."""
+
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: str = JOB_ARTIFACTS_SCHEMA_VERSION
+    job_id: str
+    artifacts: list[ArtifactResponse]
+
+    @classmethod
+    def from_dtos(
+        cls,
+        job_id: str,
+        artifacts: tuple[ArtifactDTO, ...],
+        *,
+        api_prefix: str,
+    ) -> JobArtifactsResponse:
+        """Build a response schema from application artifact DTOs."""
+        return cls(
+            job_id=job_id,
+            artifacts=[
+                ArtifactResponse.from_dto(artifact, api_prefix=api_prefix) for artifact in artifacts
+            ],
+        )
+
+
 class ApiErrorBody(BaseModel):
     """Machine-readable API error payload."""
 
@@ -100,3 +261,31 @@ class ApiErrorResponse(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     error: ApiErrorBody
+
+
+def _progress_percent(status: JobStatus, current_step: ProcessingStep | None) -> int:
+    if status is JobStatus.CREATED:
+        return 0
+    if status is JobStatus.VALIDATING:
+        return 5
+    if status is JobStatus.QUEUED:
+        return 10
+    if status is JobStatus.SUCCEEDED:
+        return 100
+    if status in {JobStatus.FAILED, JobStatus.CANCELED}:
+        return 100
+    if current_step is None:
+        return 15
+    return _RUNNING_STEP_PROGRESS.get(current_step, 15)
+
+
+_RUNNING_STEP_PROGRESS: dict[ProcessingStep, int] = {
+    ProcessingStep.WAITING_FOR_WORKER: 10,
+    ProcessingStep.ACQUIRING_SENTINEL: 25,
+    ProcessingStep.PREPROCESSING: 40,
+    ProcessingStep.BUILDING_INPUT_STACK: 55,
+    ProcessingStep.INFERENCING: 70,
+    ProcessingStep.QUALITY_CHECK: 85,
+    ProcessingStep.EXPORTING_ARTIFACTS: 95,
+    ProcessingStep.COMPLETED: 100,
+}

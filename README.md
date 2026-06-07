@@ -365,3 +365,67 @@ Resposta esperada:
 ```
 
 A requisição não executa aquisição Sentinel-2, construção de stack ou inferência. Ela apenas valida o raster, persiste o job e registra o artefato de entrada para o worker futuro.
+
+## Consulta de jobs e artefatos via API
+
+A API expõe contratos versionados para acompanhamento de progresso sem revelar detalhes internos de fila, storage ou workers.
+
+Consultar status de um job:
+
+```text
+GET /api/v1/jobs/{job_id}
+```
+
+Resposta esperada:
+
+```json
+{
+  "schema_version": "job-status.v1",
+  "job_id": "job_...",
+  "status": "queued",
+  "progress": {
+    "current_step": "waiting_for_worker",
+    "percent": 10
+  },
+  "created_at": "2026-01-01T00:00:00Z",
+  "updated_at": "2026-01-01T00:00:00Z",
+  "started_at": null,
+  "completed_at": null,
+  "failure_reason": null,
+  "links": {
+    "self": "/api/v1/jobs/job_...",
+    "artifacts": "/api/v1/jobs/job_.../artifacts"
+  }
+}
+```
+
+Listar artefatos registrados para um job:
+
+```text
+GET /api/v1/jobs/{job_id}/artifacts
+```
+
+Resposta esperada quando nenhum artefato foi registrado:
+
+```json
+{
+  "schema_version": "job-artifacts.v1",
+  "job_id": "job_...",
+  "artifacts": []
+}
+```
+
+Erros de aplicação e validação usam envelope único:
+
+```json
+{
+  "error": {
+    "code": "JOB_NOT_FOUND",
+    "message": "Job was not found.",
+    "details": {
+      "job_id": "job_..."
+    },
+    "retryable": false
+  }
+}
+```

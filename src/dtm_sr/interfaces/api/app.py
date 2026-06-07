@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from fastapi import FastAPI, Request, status
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from dtm_sr import __version__
@@ -27,16 +29,39 @@ def create_app(
     )
     app.state.container = resolved_container
     app.add_exception_handler(ApplicationError, _application_error_handler)
+    app.add_exception_handler(RequestValidationError, _request_validation_error_handler)
     app.include_router(api_router, prefix=resolved_settings.api_prefix)
     return app
 
 
 def _status_code_for_application_error(error: ApplicationError) -> int:
-    if error.code is ApplicationErrorCode.INVALID_RASTER:
+    if error.code in {ApplicationErrorCode.INVALID_RASTER, ApplicationErrorCode.INVALID_REQUEST}:
         return 422
     if error.code is ApplicationErrorCode.JOB_NOT_FOUND:
         return status.HTTP_404_NOT_FOUND
     return status.HTTP_400_BAD_REQUEST
+
+
+async def _request_validation_error_handler(
+    _request: Request,
+    exc: Exception,
+) -> JSONResponse:
+    request_error = exc if isinstance(exc, RequestValidationError) else None
+    if request_error is None:  # pragma: no cover - FastAPI dispatch guard
+        return _internal_error_response()
+    return JSONResponse(
+        status_code=422,
+        content=jsonable_encoder(
+            {
+                "error": {
+                    "code": ApplicationErrorCode.INVALID_REQUEST.value,
+                    "message": "Request validation failed.",
+                    "details": {"errors": request_error.errors()},
+                    "retryable": False,
+                }
+            }
+        ),
+    )
 
 
 async def _application_error_handler(
@@ -45,18 +70,22 @@ async def _application_error_handler(
 ) -> JSONResponse:
     error = exc if isinstance(exc, ApplicationError) else None
     if error is None:  # pragma: no cover - FastAPI dispatch guard
-        return JSONResponse(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            content={
-                "error": {
-                    "code": "INTERNAL_ERROR",
-                    "message": "Unexpected application error.",
-                    "details": {},
-                    "retryable": False,
-                }
-            },
-        )
+        return _internal_error_response()
     return JSONResponse(
         status_code=_status_code_for_application_error(error),
         content={"error": error.as_dict()},
+    )
+
+
+def _internal_error_response() -> JSONResponse:
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={
+            "error": {
+                "code": "INTERNAL_ERROR",
+                "message": "Unexpected application error.",
+                "details": {},
+                "retryable": False,
+            }
+        },
     )

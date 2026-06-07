@@ -8,9 +8,22 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, UploadFile, status
 
-from dtm_sr.application import CreateRasterJob, CreateRasterJobCommand
+from dtm_sr.application import (
+    CreateRasterJob,
+    CreateRasterJobCommand,
+    GetJob,
+    GetJobQuery,
+    ListArtifacts,
+    ListArtifactsQuery,
+)
 from dtm_sr.interfaces.api.dependencies import AppContainer, get_container, get_settings
-from dtm_sr.interfaces.api.schemas import ApiErrorResponse, HealthResponse, JobCreateResponse
+from dtm_sr.interfaces.api.schemas import (
+    ApiErrorResponse,
+    HealthResponse,
+    JobArtifactsResponse,
+    JobCreateResponse,
+    JobStatusResponse,
+)
 from dtm_sr.interfaces.api.settings import AppSettings
 
 router = APIRouter()
@@ -35,7 +48,7 @@ def healthcheck(settings: Annotated[AppSettings, Depends(get_settings)]) -> Heal
     responses={
         422: {
             "model": ApiErrorResponse,
-            "description": "Input raster failed validation.",
+            "description": "Input raster or request failed validation.",
         }
     },
 )
@@ -64,6 +77,44 @@ def create_job(
             )
         )
     return JobCreateResponse.from_dto(result, api_prefix=container.settings.api_prefix)
+
+
+@jobs_router.get(
+    "/jobs/{job_id}",
+    response_model=JobStatusResponse,
+    responses={
+        404: {"model": ApiErrorResponse, "description": "Job was not found."},
+        422: {"model": ApiErrorResponse, "description": "Request validation failed."},
+    },
+)
+def get_job(
+    job_id: str,
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> JobStatusResponse:
+    """Return status and coarse progress for a job."""
+    result = GetJob(container.job_repository).execute(GetJobQuery(job_id=job_id))
+    return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
+
+
+@jobs_router.get(
+    "/jobs/{job_id}/artifacts",
+    response_model=JobArtifactsResponse,
+    responses={
+        404: {"model": ApiErrorResponse, "description": "Job was not found."},
+        422: {"model": ApiErrorResponse, "description": "Request validation failed."},
+    },
+)
+def list_job_artifacts(
+    job_id: str,
+    container: Annotated[AppContainer, Depends(get_container)],
+) -> JobArtifactsResponse:
+    """List artifact metadata already registered for a job."""
+    artifacts = ListArtifacts(container.job_repository).execute(ListArtifactsQuery(job_id=job_id))
+    return JobArtifactsResponse.from_dtos(
+        job_id,
+        artifacts,
+        api_prefix=container.settings.api_prefix,
+    )
 
 
 router.include_router(health_router)
