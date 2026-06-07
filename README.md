@@ -123,14 +123,24 @@ tests/
   fixtures/
 ```
 
-## Domínio geoespacial inicial
+## Domínio inicial
 
-O pacote `dtm_sr.domain` contém os primeiros value objects puros do domínio:
+O pacote `dtm_sr.domain` contém os primeiros objetos puros do domínio.
+
+Value objects geoespaciais:
 
 - `RasterSpec`: metadados de raster validados sem abrir datasets externos.
 - `GridSpec`: CRS, transform, dimensões e resolução da grade.
 - `AreaOfInterest`: bounds e área derivada para a AOI.
 - `NodataPolicy`: valor nodata, proporção detectada e convenção de máscara.
+
+Aggregate de jobs:
+
+- `JobId`: identificador opaco e validado do job.
+- `JobStatus`: estados `created`, `validating`, `queued`, `running`, `succeeded`, `failed` e `canceled`.
+- `ProcessingStep`: etapas técnicas coarse-grained do processamento.
+- `Job`: aggregate que protege transições de estado e timestamps.
+- `FailureReason`: razão classificada de falha com código, mensagem, retryability e detalhes.
 
 Esses objetos não importam FastAPI, Rasterio, PyTorch, SQLAlchemy ou bibliotecas de IO.
 Eles validam invariantes no construtor e lançam `DomainError` com `DomainErrorCode` estável.
