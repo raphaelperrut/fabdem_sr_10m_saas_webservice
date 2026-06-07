@@ -197,6 +197,45 @@ if not report.accepted:
 
 Warnings, como resolução fora da tolerância ou ausência de nodata declarado, não bloqueiam automaticamente o processamento. Eles devem ser preservados para o `qa_report.json` em sprint posterior.
 
+
+## Storage local de artefatos
+
+A camada `application.ports` define a porta `ArtifactStorage`, que permite salvar e carregar artefatos por identificadores públicos (`job_id` e `artifact_id`) sem expor paths internos do servidor.
+
+A implementação inicial `LocalArtifactStorage` fica em `dtm_sr.infrastructure.storage` e grava dados no filesystem local usando uma estrutura derivada de identificadores seguros. O nome original do arquivo é preservado apenas como metadado de exibição; ele não define o caminho final do payload.
+
+Cada artifact salvo registra:
+
+- `artifact_id` opaco gerado pelo storage;
+- `job_id` associado;
+- tipo lógico do artifact;
+- nome de arquivo de exibição;
+- `content_type`;
+- tamanho em bytes;
+- checksum SHA256;
+- URI opaca, como `local://job_123/art_...`.
+
+Exemplo de uso em código de infraestrutura ou aplicação:
+
+```python
+from pathlib import Path
+
+from dtm_sr.infrastructure.storage import LocalArtifactStorage
+
+storage = LocalArtifactStorage(Path(".local/artifacts"))
+metadata = storage.save_bytes(
+    job_id="job_123",
+    artifact_type="input",
+    filename="fabdem.tif",
+    content=b"...",
+    content_type="image/tiff",
+)
+
+payload = storage.load_bytes(job_id="job_123", artifact_id=metadata.artifact_id)
+```
+
+Referências inseguras, como nomes de arquivo com `../`, são rejeitadas com erro estruturado `INVALID_ARTIFACT_REFERENCE`.
+
 ## Checkpoint do modelo
 
 O checkpoint real não deve ser commitado no repositório principal. Para smoke real local ou workflow manual controlado, posicione o arquivo em:

@@ -11,7 +11,9 @@ from typing import Any
 class ApplicationErrorCode(StrEnum):
     """Stable error codes emitted by the application layer."""
 
+    INVALID_ARTIFACT_REFERENCE = "INVALID_ARTIFACT_REFERENCE"
     INVALID_RASTER = "INVALID_RASTER"
+    ARTIFACT_STORAGE_ERROR = "ARTIFACT_STORAGE_ERROR"
 
 
 class ApplicationError(RuntimeError):
