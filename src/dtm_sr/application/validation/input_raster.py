@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Protocol
 
 from dtm_sr.application.errors import ApplicationError
 from dtm_sr.application.ports import RasterInspection, RasterInspector
@@ -114,6 +114,13 @@ class InputValidationReport:
             "errors": [issue.as_dict() for issue in self.errors],
             "warnings": [issue.as_dict() for issue in self.warnings],
         }
+
+
+class InputRasterValidator(Protocol):
+    """Port-like protocol for validating an input raster path."""
+
+    def validate(self, path: Path) -> InputValidationReport:
+        """Validate an input raster path and return errors/warnings."""
 
 
 class FabdemInputValidator:

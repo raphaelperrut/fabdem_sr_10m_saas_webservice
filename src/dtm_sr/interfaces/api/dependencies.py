@@ -8,7 +8,11 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from dtm_sr.application.ports import ArtifactStorage, JobRepository
-from dtm_sr.application.validation import FabdemInputValidator, InputValidationPolicy
+from dtm_sr.application.validation import (
+    FabdemInputValidator,
+    InputRasterValidator,
+    InputValidationPolicy,
+)
 from dtm_sr.infrastructure.raster import RasterioRasterInspector
 from dtm_sr.infrastructure.repositories import InMemoryJobRepository
 from dtm_sr.infrastructure.storage import LocalArtifactStorage
@@ -22,7 +26,7 @@ class AppContainer:
     settings: AppSettings
     job_repository: JobRepository
     artifact_storage: ArtifactStorage
-    input_validator: FabdemInputValidator
+    input_validator: InputRasterValidator
 
 
 def build_container(settings: AppSettings | None = None) -> AppContainer:
