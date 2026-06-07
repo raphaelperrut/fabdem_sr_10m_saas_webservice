@@ -1,0 +1,59 @@
+"""Dependency composition for the FastAPI interface."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Annotated
+
+from fastapi import Depends, Request
+
+from dtm_sr.application.ports import ArtifactStorage, JobRepository
+from dtm_sr.application.validation import FabdemInputValidator, InputValidationPolicy
+from dtm_sr.infrastructure.raster import RasterioRasterInspector
+from dtm_sr.infrastructure.repositories import InMemoryJobRepository
+from dtm_sr.infrastructure.storage import LocalArtifactStorage
+from dtm_sr.interfaces.api.settings import AppSettings
+
+
+@dataclass(frozen=True, slots=True)
+class AppContainer:
+    """Composition root dependencies used by interface handlers."""
+
+    settings: AppSettings
+    job_repository: JobRepository
+    artifact_storage: ArtifactStorage
+    input_validator: FabdemInputValidator
+
+
+def build_container(settings: AppSettings | None = None) -> AppContainer:
+    """Build the default adapter graph for local/API execution."""
+    resolved_settings = settings or AppSettings()
+    validation_policy = InputValidationPolicy(
+        max_file_size_bytes=resolved_settings.max_file_size_bytes,
+        max_area_square_units=resolved_settings.max_job_area_square_units,
+        expected_resolution=resolved_settings.expected_fabdem_resolution,
+        resolution_tolerance=resolved_settings.resolution_tolerance,
+        max_nodata_ratio=resolved_settings.max_nodata_ratio,
+    )
+    return AppContainer(
+        settings=resolved_settings,
+        job_repository=InMemoryJobRepository(),
+        artifact_storage=LocalArtifactStorage(resolved_settings.local_storage_root),
+        input_validator=FabdemInputValidator(
+            RasterioRasterInspector(),
+            validation_policy,
+        ),
+    )
+
+
+def get_container(request: Request) -> AppContainer:
+    """Return the app container attached by the app factory."""
+    container = getattr(request.app.state, "container", None)
+    if not isinstance(container, AppContainer):  # pragma: no cover - defensive boot guard
+        raise RuntimeError("Application container was not configured.")
+    return container
+
+
+def get_settings(container: Annotated[AppContainer, Depends(get_container)]) -> AppSettings:
+    """Return runtime settings without touching the domain layer."""
+    return container.settings

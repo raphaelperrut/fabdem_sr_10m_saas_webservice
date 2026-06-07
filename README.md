@@ -306,3 +306,28 @@ python scripts/check_markdown_links.py
 - Links internos em Markdown devem resolver para arquivos existentes.
 - Mudanças de escopo, riscos ou modelo devem atualizar README, ADR, model card ou matriz de riscos quando aplicável.
 - Release candidata deve revisar riscos P0 abertos conforme [checklist](docs/release/RELEASE_CHECKLIST.md).
+
+## API HTTP inicial
+
+A interface HTTP começa como uma camada fina sobre casos de uso e portas da aplicação.
+A factory `create_app()` fica em `dtm_sr.interfaces.api` e recebe dependências por composição, permitindo trocar repositórios, storage e validadores em testes sem alterar o domínio.
+
+Instalação local com dependências de API:
+
+```bash
+python -m pip install -e ".[dev,api]"
+```
+
+Execução local de desenvolvimento:
+
+```bash
+uvicorn dtm_sr.interfaces.api.app:create_app --factory --reload
+```
+
+Healthcheck:
+
+```text
+GET /api/v1/health
+```
+
+O healthcheck usa apenas settings já carregadas e não acessa providers externos, storage remoto, modelo ML ou banco de dados.
