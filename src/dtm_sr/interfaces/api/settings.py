@@ -31,6 +31,20 @@ class AppSettings(BaseSettings):
     expected_fabdem_resolution: tuple[float, float] = (30.0, 30.0)
     resolution_tolerance: tuple[float, float] = (3.0, 3.0)
     max_nodata_ratio: float = 0.50
+    sentinel_provider: str = Field(default="fake", validation_alias="SENTINEL_PROVIDER")
+    enable_real_sentinel_provider: bool = Field(
+        default=False,
+        validation_alias="ENABLE_REAL_SENTINEL_PROVIDER",
+    )
+    stac_api_url: str = Field(default="", validation_alias="STAC_API_URL")
+    stac_collection_id: str = Field(
+        default="sentinel-2-l2a",
+        validation_alias="STAC_COLLECTION_ID",
+    )
+    stac_auth_token: str | None = Field(default=None, validation_alias="STAC_AUTH_TOKEN")
+    stac_provider_name: str = Field(default="stac", validation_alias="STAC_PROVIDER_NAME")
+    stac_max_items: int = Field(default=10, validation_alias="STAC_MAX_ITEMS")
+    stac_timeout_seconds: float = Field(default=30.0, validation_alias="STAC_TIMEOUT_SECONDS")
 
     @property
     def is_production(self) -> bool:

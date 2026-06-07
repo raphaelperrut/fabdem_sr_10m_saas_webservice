@@ -7,11 +7,21 @@ from typing import Annotated
 
 from fastapi import Depends, Request
 
-from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
+from dtm_sr.application.ports import (
+    ArtifactStorage,
+    JobQueue,
+    JobRepository,
+    SatelliteImageryProvider,
+)
 from dtm_sr.application.validation import (
     FabdemInputValidator,
     InputRasterValidator,
     InputValidationPolicy,
+)
+from dtm_sr.infrastructure.providers import (
+    FakeSentinelProvider,
+    StacSentinelProvider,
+    StacSentinelProviderConfig,
 )
 from dtm_sr.infrastructure.queue import InMemoryJobQueue
 from dtm_sr.infrastructure.raster import RasterioRasterInspector
@@ -28,6 +38,7 @@ class AppContainer:
     job_repository: JobRepository
     artifact_storage: ArtifactStorage
     input_validator: InputRasterValidator
+    satellite_provider: SatelliteImageryProvider = field(default_factory=FakeSentinelProvider)
     job_queue: JobQueue = field(default_factory=InMemoryJobQueue)
 
 
@@ -49,8 +60,30 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
             RasterioRasterInspector(),
             validation_policy,
         ),
+        satellite_provider=_build_satellite_provider(resolved_settings),
         job_queue=InMemoryJobQueue(),
     )
+
+
+def _build_satellite_provider(settings: AppSettings) -> SatelliteImageryProvider:
+    """Build imagery provider without enabling real external calls by default."""
+    if not settings.enable_real_sentinel_provider:
+        return FakeSentinelProvider.success()
+
+    provider_name = settings.sentinel_provider.strip().lower()
+    if provider_name == "stac":
+        return StacSentinelProvider(
+            StacSentinelProviderConfig(
+                api_url=settings.stac_api_url,
+                collection_id=settings.stac_collection_id,
+                auth_token=settings.stac_auth_token,
+                provider_name=settings.stac_provider_name,
+                max_items=settings.stac_max_items,
+                timeout_seconds=settings.stac_timeout_seconds,
+            )
+        )
+
+    return FakeSentinelProvider.success()
 
 
 def get_container(request: Request) -> AppContainer:

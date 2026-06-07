@@ -504,3 +504,28 @@ A máscara final é a união de:
 - células com entrada não finita, como `NaN` ou `Inf`.
 
 O denominador usa epsilon para evitar divisão por zero e o resultado final é limitado ao intervalo `[-1, 1]`. Pixels mascarados são preenchidos com `0.0` na grade de valores e devem sempre ser interpretados junto com a máscara.
+
+## Provider Sentinel-2 STAC opcional
+
+A primeira implementação real planejada para Sentinel-2 usa STAC. Ela fica atrás de feature flag e permanece desativada por padrão para não exigir internet, credenciais ou termos de provider durante CI e desenvolvimento local.
+
+Configuração padrão:
+
+```dotenv
+ENABLE_REAL_SENTINEL_PROVIDER=false
+SENTINEL_PROVIDER=fake
+```
+
+Para smoke manual com STAC:
+
+```dotenv
+ENABLE_REAL_SENTINEL_PROVIDER=true
+SENTINEL_PROVIDER=stac
+STAC_API_URL=https://example-stac-provider.test
+STAC_COLLECTION_ID=sentinel-2-l2a
+STAC_AUTH_TOKEN=
+```
+
+A variável `STAC_AUTH_TOKEN` é opcional e deve ser fornecida somente por `.env` local ou secret do GitHub Actions. Ela não deve ser commitada. O adapter inicial espera AOI em `EPSG:4326`/CRS84 para consulta `bbox` STAC; reprojeção automática entra em sprint posterior de alinhamento.
+
+O workflow manual `.github/workflows/sentinel-provider-smoke.yml` executa `scripts/smoke_stac_sentinel.py` via `workflow_dispatch`. Ele não roda em pull requests e não faz parte do quality gate padrão. O retorno do provider continua sendo `SceneMetadata`/`BandAsset`, com metadados de aquisição preservados para futura inclusão no QA report.
