@@ -598,3 +598,24 @@ dem_base, red, green, blue, nir, ndvi, nodata_mask
 ```
 
 O canal `nodata_mask` usa `1.0` para pixels válidos e `0.0` para pixels inválidos. Valores `NaN` ou `Inf` fora da máscara geram `INVALID_INPUT_STACK` antes da inferência. Valores mascarados são preenchidos com `0.0` nos canais contínuos para manter o stack finito.
+
+## Export opcional do input stack para auditoria
+
+O `input_stack_10m.tif` é um artefato opcional para depuração técnica, beta científico e revisão de QA. Ele não deve ser obrigatório em produção, porque pode aumentar custo de storage e expor intermediários volumosos.
+
+A exportação é controlada por `InputStackArtifactExportPolicy`:
+
+- `enabled=False` por padrão;
+- quando habilitada, o stack é exportado como GeoTIFF multibanda;
+- o conteúdo é salvo por `ArtifactStorage`, sem expor path interno;
+- o artifact usa o nome público `input_stack_10m.tif`.
+
+Cada banda recebe tags derivadas do `input_schema.json`, incluindo índice, nome, fonte, dtype, unidade, escala e papel da máscara. O exportador também calcula estatísticas por canal para QA, ignorando pixels inválidos nos canais contínuos e registrando estatísticas completas para `nodata_mask`.
+
+O adapter Rasterio fica em infraestrutura:
+
+```text
+src/dtm_sr/infrastructure/raster/input_stack_geotiff_exporter.py
+```
+
+A camada de aplicação depende apenas da porta `InputStackExporter`, mantendo o domínio e os casos de uso independentes de Rasterio/GDAL.

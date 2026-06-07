@@ -17,7 +17,9 @@ models/*.pt
 models/*.ipynb
 models/*.pth
 models/*.onnx
-artifacts/
+/artifacts/
+/data/artifacts/
+/storage/artifacts/
 outputs/
 /docs_iniciais/
 
