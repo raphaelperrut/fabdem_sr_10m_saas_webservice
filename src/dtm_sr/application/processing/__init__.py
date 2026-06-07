@@ -20,8 +20,20 @@ from dtm_sr.application.processing.ndvi import (
     NDVIStatistics,
     NumericGrid,
 )
+from dtm_sr.application.processing.stack_builder import (
+    AlignedBandData,
+    InputStack,
+    StackBuilder,
+    StackBuilderRequest,
+    StackChannel,
+)
 
 __all__ = [
+    "StackChannel",
+    "StackBuilderRequest",
+    "StackBuilder",
+    "InputStack",
+    "AlignedBandData",
     "DEFAULT_ALIGNMENT_TOLERANCE_M",
     "DEFAULT_TARGET_RESOLUTION_M",
     "GridAlignmentPlan",
