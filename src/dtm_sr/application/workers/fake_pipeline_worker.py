@@ -28,6 +28,7 @@ from dtm_sr.application.processing import (
     StackBuilder,
     StackBuilderRequest,
 )
+from dtm_sr.application.validation import OutputValidationRequest, OutputValidator
 from dtm_sr.application.workers.fake_worker import WorkerEventSink, WorkerLogEvent
 from dtm_sr.domain import (
     AreaOfInterest,
@@ -89,6 +90,7 @@ class FakePipelineWorker:
         model: SuperResolutionModel,
         output_exporter: ModelOutputExporter,
         storage: ArtifactStorage,
+        output_validator: OutputValidator | None = None,
         config: FakePipelineWorkerConfig | None = None,
         event_sink: WorkerEventSink | None = None,
         logger: logging.Logger | None = None,
@@ -100,6 +102,7 @@ class FakePipelineWorker:
         self._model = model
         self._output_exporter = output_exporter
         self._storage = storage
+        self._output_validator = output_validator or OutputValidator()
         self._config = config or FakePipelineWorkerConfig()
         self._event_sink = event_sink
         self._logger = logger or logging.getLogger("dtm_sr.worker.fake_pipeline")
@@ -153,6 +156,24 @@ class FakePipelineWorker:
             model_output = self._model.predict(ModelInput.from_stack(stack))
             self._advance(command.job_id, active_step, resolved_correlation_id)
 
+            active_step = ProcessingStep.QUALITY_CHECK
+            validation_report = self._output_validator.validate(
+                OutputValidationRequest.from_model_output(
+                    model_output,
+                    expected_grid=command.target_grid,
+                )
+            )
+            validation_report.raise_for_errors()
+            self._advance(
+                command.job_id,
+                active_step,
+                resolved_correlation_id,
+                {
+                    "warning_count": len(validation_report.warnings),
+                    "statistics": dict(validation_report.statistics),
+                },
+            )
+
             active_step = ProcessingStep.EXPORTING_ARTIFACTS
             export = self._output_exporter.export(model_output)
             artifact = self._storage.save_bytes(
@@ -169,9 +190,6 @@ class FakePipelineWorker:
                 resolved_correlation_id,
                 {"artifact_id": artifact.artifact_id, "artifact_type": artifact.artifact_type},
             )
-
-            active_step = ProcessingStep.QUALITY_CHECK
-            self._advance(command.job_id, active_step, resolved_correlation_id)
 
             job = self._repository.get(command.job_id)
             job.succeed()
