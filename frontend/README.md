@@ -32,3 +32,22 @@ Abra `http://localhost:5173` no navegador. Para usar outra base de API, defina `
 - Downloads usam apenas o link público `artifact.links.download` retornado pela API.
 - Erros usam o envelope público `{ "error": { ... } }`.
 - A interface descreve o resultado como MDT-SR 10 m derivado e experimental, nunca como MDT oficial ou equivalente a LiDAR.
+
+## Testes E2E
+
+Os testes E2E usam Playwright e ficam em `frontend/e2e/`. Eles sobem um servidor estático local e interceptam as chamadas para `/api/v1`, simulando o pipeline fake sem Sentinel real, sem checkpoint e sem internet durante a execução do teste.
+
+Instalação e execução local:
+
+```bash
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+Cenários obrigatórios:
+
+- `e2e_user_submits_job_and_downloads_fake_result`: upload de fixture em memória, status fake, artifacts e download do raster fake;
+- `e2e_invalid_upload_shows_actionable_error`: erro `INVALID_RASTER` com próxima ação recomendada.
+
+Em CI, falhas retêm screenshot, vídeo, trace e HTML report como artifacts de diagnóstico.
