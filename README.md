@@ -766,3 +766,24 @@ para `qa_report.json`.
 O `FakePipelineWorker` executa essa validação no step `quality_check`, antes de registrar o artifact
 de saída. Se houver erro bloqueante, o job é marcado como `failed` com `INVALID_OUTPUT_RASTER` e o
 artifact inválido não é entregue como sucesso.
+
+## Fluxo UX MVP
+
+O fluxo de interface do MVP está definido em três etapas:
+
+1. **Enviar MDT:** upload de GeoTIFF/COG e validação antes do processamento.
+2. **Acompanhar processamento:** status do job, timeline, warnings e falhas com próxima ação.
+3. **Baixar resultados:** download de `fabdem_sr_10m.tif`, `qa_report.json`, `metadata.json` e
+   `input_stack_10m.tif` quando auditoria estiver habilitada.
+
+A documentação de produto está em [UI/UX do SaaS](docs/06_UI_UX.md) e no
+[fluxo UX MVP de três etapas](docs/ux/MVP_THREE_STEP_FLOW.md).
+
+A microcopy do MVP deve tratar o output como produto derivado e experimental. A interface não deve
+prometer MDT oficial, MDT verdadeiro de 10 m, equivalência a LiDAR ou dispensa de validação local em
+uso crítico.
+
+Checklist e teste exploratório:
+
+- [Checklist de revisão UX do MVP](docs/ux/UX_REVIEW_CHECKLIST.md)
+- [Teste exploratório UX com fixture](docs/ux/EXPLORATORY_TEST_WITH_FIXTURE.md)

@@ -2,113 +2,150 @@
 
 ## Princípio de produto
 
-A interface deve ajudar o usuário a executar um processamento complexo com o menor número possível de decisões, sem esconder limitações técnicas importantes.
+A interface do MVP deve transformar um fluxo geoespacial complexo em três etapas guiadas:
+enviar MDT, acompanhar processamento e baixar resultados. Ela deve reduzir decisões operacionais,
+explicar limitações técnicas e nunca sugerir que o produto derivado substitui levantamento de campo,
+LiDAR ou MDT oficial de maior precisão.
 
-## Estrutura recomendada
+## Fluxo MVP de três etapas
 
-### Tela 1: Novo processamento
+O fluxo completo do MVP está detalhado em
+[Fluxo UX MVP de três etapas](ux/MVP_THREE_STEP_FLOW.md).
 
-Elementos:
+### Etapa 1: enviar MDT
 
-- Upload drag-and-drop de GeoTIFF/COG.
-- Campo opcional de nome do job.
-- Janela temporal Sentinel-2 com padrão recomendado.
-- Indicador de limite de área.
-- Botão primário: `Processar MDT-SR`.
-- Link discreto: `Configurações avançadas`.
+Objetivo: o usuário envia um GeoTIFF/COG FABDEM ou compatível e entende, antes de processar,
+quais limites serão aplicados.
+
+Elementos visíveis:
+
+- Área de upload drag-and-drop para `.tif` e `.tiff`.
+- Texto curto sobre limites de área, CRS e nodata.
+- Botão primário: `Validar e criar job`.
+- Link secundário para documentação de formato aceito.
+
+Microcopy principal:
+
+> Envie um MDT em GeoTIFF/COG. O serviço validará CRS, resolução, área, nodata e consistência
+> básica antes de iniciar processamento.
+
+Microcopy de limitação:
+
+> O resultado é um produto altimétrico derivado e experimental. Ele não deve ser interpretado como
+> MDT oficial de 10 m nem como substituto de LiDAR, aerolevantamento ou validação local.
 
 Não incluir no MVP:
 
-- Botões de treinamento.
-- Escolha de dezenas de modelos.
-- Parâmetros internos de tile/overlap.
-- Configurações de GPU.
-- Hydro-conditioning manual.
+- Escolha manual de tile size ou overlap.
+- Escolha de GPU ou device.
+- Escolha de arquitetura interna de modelo.
+- Treinamento ou fine-tuning.
+- Configuração manual de provider Sentinel.
+- Parâmetros hidrológicos avançados.
 
-### Tela 2: Validação da entrada
+### Etapa 2: acompanhar processamento
 
-Mostrar:
+Objetivo: o usuário acompanha o job sem conhecer detalhes internos de fila, worker, storage ou ML.
 
-- CRS.
-- Resolução detectada.
-- Área.
-- Nodata.
-- Bounds.
-- Avisos claros.
+Estados da timeline:
 
-Exemplos de mensagens:
+| Estado | Texto curto | Próxima ação |
+|---|---|---|
+| `empty` | Nenhum arquivo enviado. | Envie um GeoTIFF/COG para iniciar. |
+| `validating` | Validando arquivo de entrada. | Aguarde a validação automática. |
+| `queued` | Job aceito e aguardando execução. | Acompanhe o status nesta página. |
+| `processing` | Processando stack e inferência. | Aguarde; não feche se quiser acompanhar em tempo real. |
+| `recoverable_failure` | O processamento falhou por condição possivelmente temporária. | Tente novamente ou ajuste o arquivo conforme a mensagem. |
+| `blocking_failure` | O arquivo ou saída falhou em validação crítica. | Corrija a entrada antes de reenviar. |
+| `completed` | Processamento concluído com artefatos disponíveis. | Revise warnings e baixe os resultados. |
 
-- “O arquivo foi aceito, mas a resolução detectada não é exatamente 30 m. O resultado será marcado com aviso.”
-- “O raster não possui CRS. Corrija o arquivo antes de processar.”
-- “A área excede o limite do plano atual.”
+Etapas técnicas exibidas como linguagem de usuário:
 
-### Tela 3: Acompanhamento do job
-
-Mostrar timeline:
-
-1. Validando entrada.
-2. Buscando Sentinel-2.
-3. Preparando stack.
+1. Validando MDT.
+2. Preparando dados auxiliares.
+3. Montando stack de entrada.
 4. Executando super-resolução.
 5. Verificando qualidade.
-6. Gerando arquivos.
+6. Gerando artefatos.
 
-Cada etapa deve ter status: pendente, em execução, concluída, aviso, falha.
+Microcopy de warning:
 
-### Tela 4: Resultado
+> O processamento pode concluir com avisos. Warnings não bloqueiam o job, mas devem ser revisados
+> no relatório QA antes de uso científico ou operacional.
 
-Downloads:
+### Etapa 3: baixar resultados
 
-- `fabdem_sr_10m.tif`
-- `qa_report.json`
-- `metadata.json`
-- `input_stack_10m.tif` opcional
+Objetivo: o usuário baixa artefatos e entende o que cada arquivo representa.
 
-Preview:
+Artefatos exibidos:
 
-- Miniatura/hillshade do resultado.
-- Comparação antes/depois com slider.
-- Lista de avisos.
-- Selo: `Experimental`, `Validado em QA mínimo`, ou `Falhou no QA`.
+- `fabdem_sr_10m.tif`: raster derivado em GeoTIFF/COG.
+- `qa_report.json`: relatório interpretável de qualidade, warnings e checks.
+- `metadata.json`: rastreabilidade técnica, modelo, inputs, cenas e checksums.
+- `input_stack_10m.tif`: stack intermediário opcional quando habilitado para auditoria.
 
-## Informação crítica ao usuário
+Microcopy de resultado:
 
-O texto de resultado deve ser claro:
+> Baixe o raster derivado e revise o QA report. O arquivo `fabdem_sr_10m.tif` representa uma
+> estimativa super-resolvida a partir de FABDEM e Sentinel-2, sujeita a limitações do modelo,
+> da cobertura de nuvens, do domínio geomorfológico e da qualidade do input.
 
-> Este produto é um MDT super-resolvido derivado de FABDEM e Sentinel-2. Ele não substitui levantamentos topográficos locais, LiDAR ou MDTs oficiais de maior precisão. Use o relatório QA e valide em campo/domínio antes de decisões críticas.
+## Estados de erro e próximas ações
+
+Cada erro deve ser exibido com quatro campos: título, causa provável, próxima ação e código técnico.
+O código técnico deve vir do envelope de erro da API para facilitar suporte e auditoria.
+
+| Tipo | Exemplo de código | Mensagem para usuário | Próxima ação |
+|---|---|---|---|
+| Input inválido | `INVALID_RASTER` | O arquivo não pôde ser lido como raster válido. | Reexporte como GeoTIFF/COG e reenvie. |
+| CRS ausente | `INVALID_CRS` | O arquivo não informa sistema de coordenadas. | Defina CRS antes de reenviar. |
+| Área excessiva | `INPUT_AREA_TOO_LARGE` | A área excede o limite configurado. | Recorte a área ou use plano apropriado. |
+| Provider sem cena | `NO_VALID_SENTINEL_SCENE` | Não há cena Sentinel adequada no período. | Tente nova janela temporal. |
+| Stack inválido | `INVALID_INPUT_STACK` | O stack de entrada falhou em validação. | Revise warnings e contate suporte se persistir. |
+| Modelo ausente | `MODEL_NOT_FOUND` | O checkpoint do modelo não está disponível. | Tente novamente após correção operacional. |
+| Output inválido | `INVALID_OUTPUT_RASTER` | A saída falhou em validação de integridade. | Não use o resultado; aguarde reprocessamento. |
+
+## Checklist de revisão UX
+
+O checklist formal de revisão está em
+[Checklist de revisão UX do MVP](ux/UX_REVIEW_CHECKLIST.md).
+
+Critérios mínimos:
+
+- O fluxo cria um job em até três etapas visíveis.
+- A interface não exibe controles avançados no MVP.
+- A cópia não promete MDT oficial, verdadeiro ou equivalente a LiDAR.
+- Todo erro mostra uma próxima ação recomendada.
+- Warnings são visíveis antes do download final.
+- Relatórios QA e metadata são apresentados como parte do resultado, não como detalhe escondido.
+
+## Teste exploratório com fixture
+
+O roteiro de teste exploratório está em
+[Teste exploratório UX com fixture](ux/EXPLORATORY_TEST_WITH_FIXTURE.md).
+
+O cenário base usa fixture pequena para confirmar que o usuário consegue:
+
+1. enviar um arquivo aceito;
+2. acompanhar validação e processamento fake/assíncrono;
+3. baixar artifacts sem visualizar path interno de storage;
+4. entender warnings e limitações antes de usar o raster.
 
 ## Design system mínimo
 
-- Uma ação primária por tela.
-- Cards com hierarquia clara.
-- Cores semânticas: sucesso, aviso, erro, informação.
-- Tabelas apenas para metadados.
-- Linguagem técnica, porém explicada.
-- Layout responsivo para desktop e tablet.
-
-## Fluxo de configuração avançada
-
-Abrir em accordion, não visível por padrão:
-
-- Janela temporal Sentinel-2.
-- Threshold de nuvem.
-- Provider preferencial.
-- Modelo experimental.
-- Manter stack intermediário.
-
-## Acessibilidade
-
+- Uma ação primária por etapa.
+- Estados não dependem somente de cor.
+- Cards com título, status e próxima ação.
+- Linguagem técnica explicada por tooltip ou texto curto.
 - Contraste WCAG AA.
-- Estados não devem depender só de cor.
 - Componentes navegáveis por teclado.
-- Textos alternativos em previews.
-- Erros associados aos campos.
+- Erros associados ao campo ou artifact correspondente.
 
 ## Métricas de UX
 
 - Tempo até criar primeiro job.
 - Taxa de rejeição por input inválido.
-- Taxa de jobs falhos por falta de Sentinel.
-- Número médio de dúvidas por job.
+- Taxa de jobs concluídos com warning.
+- Taxa de jobs falhos por provider Sentinel.
 - Downloads por job concluído.
-- Usuários que acessam QA report.
+- Abertura do QA report por job.
