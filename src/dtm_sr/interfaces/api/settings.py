@@ -79,6 +79,23 @@ class AppSettings(BaseSettings):
     stac_max_items: int = Field(default=10, validation_alias="STAC_MAX_ITEMS")
     stac_timeout_seconds: float = Field(default=30.0, validation_alias="STAC_TIMEOUT_SECONDS")
 
+    job_repository_backend: str = Field(default="memory", validation_alias="JOB_REPOSITORY_BACKEND")
+    database_url: str = Field(
+        default="sqlite:///var/dtm_sr/jobs.db",
+        validation_alias="DATABASE_URL",
+    )
+    redis_url: str = Field(default="redis://redis:6379/0", validation_alias="REDIS_URL")
+    minio_endpoint_url: str = Field(
+        default="http://minio:9000",
+        validation_alias="MINIO_ENDPOINT_URL",
+    )
+    minio_bucket_name: str = Field(default="dtm-sr-artifacts", validation_alias="MINIO_BUCKET_NAME")
+    minio_access_key: str = Field(default="dtmsr-local", validation_alias="MINIO_ROOT_USER")
+    minio_secret_key: str = Field(
+        default="dtmsr-local-password",
+        validation_alias="MINIO_ROOT_PASSWORD",
+    )
+
     @property
     def is_production(self) -> bool:
         """Return True when the runtime environment is production."""

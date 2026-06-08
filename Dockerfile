@@ -35,7 +35,7 @@ COPY docs/model_cards ./docs/model_cards
 COPY src ./src
 
 RUN python -m pip install --upgrade pip \
-    && python -m pip install -e ".[api,geo]"
+    && python -m pip install -e ".[api,geo,persistence]"
 
 FROM python-deps AS runtime
 

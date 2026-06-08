@@ -965,3 +965,97 @@ curl http://127.0.0.1:8000/api/v1/health
 ```
 
 A imagem instala dependências geoespaciais de sistema, incluindo GDAL, PROJ e GEOS, e roda com usuário não-root `dtmsr` (`uid=10001`). Checkpoints, notebooks, `.env`, artifacts locais e `node_modules` são excluídos pelo `.dockerignore`.
+
+## Docker Compose local
+
+Sprint 10 adds a reproducible local stack for API, worker and local service dependencies.
+The stack is intentionally local-only and uses fake provider/fake model defaults unless explicit
+real-provider settings are supplied.
+
+Copy the example environment when you want a local `.env` file:
+
+```bash
+cp .env.example .env
+```
+
+Validate the compose file without starting containers:
+
+```bash
+make compose-config
+```
+
+Start the local stack:
+
+```bash
+docker compose up --build
+```
+
+or use the Makefile target:
+
+```bash
+make compose-up
+```
+
+Smoke the API health endpoint with Docker Compose:
+
+```bash
+make compose-smoke
+```
+
+Stop and remove local containers:
+
+```bash
+make compose-down
+```
+
+The compose stack includes:
+
+- `api`: FastAPI interface on `http://127.0.0.1:8000`.
+- `worker`: worker entrypoint using the same modular application code.
+- `postgres`: local job persistence for beta-like restarts.
+- `redis`: local queue dependency placeholder for asynchronous processing.
+- `minio`: local S3-compatible object storage dependency placeholder.
+
+Default credentials in `docker-compose.yml` and `.env.example` are for local development only.
+Do not reuse them in beta, staging or production.
+
+## Postgres job repository
+
+`PostgresJobRepository` implements the existing `JobRepository` port without changing domain or
+application use cases. The API selects it with:
+
+```bash
+JOB_REPOSITORY_BACKEND=postgres
+DATABASE_URL=postgresql://dtmsr:dtmsr-local-password@postgres:5432/dtmsr
+```
+
+The in-memory repository remains the default for unit tests and small local experiments. The
+persistent adapter creates the beta bootstrap tables idempotently for jobs, artifacts, events and
+owner association.
+
+## Local bootstrap helper
+
+Run a file-presence smoke check for the documented local bootstrap path:
+
+```bash
+bash scripts/bootstrap_local.sh --check
+```
+
+Print step-by-step local setup instructions:
+
+```bash
+bash scripts/bootstrap_local.sh
+```
+
+The fake provider and fake model are the default reproducible path. To run a manual checkpoint
+smoke, place the real checkpoint at:
+
+```text
+models/deepdem_model.ckpt
+```
+
+Then validate the model metadata/hash with:
+
+```bash
+python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
+```

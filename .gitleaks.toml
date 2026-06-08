@@ -13,4 +13,5 @@ regexes = [
   '''quota-token''',
   '''upload-token''',
   '''secret-token''',
+  '''dtmsr-local-password''',
 ]
