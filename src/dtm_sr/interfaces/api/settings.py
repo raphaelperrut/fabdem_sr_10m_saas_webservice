@@ -31,6 +31,13 @@ class AppSettings(BaseSettings):
     expected_fabdem_resolution: tuple[float, float] = (30.0, 30.0)
     resolution_tolerance: tuple[float, float] = (3.0, 3.0)
     max_nodata_ratio: float = 0.50
+
+    auth_required: bool = Field(default=True, validation_alias="AUTH_REQUIRED")
+    internal_auth_tokens: str = Field(
+        default="dev-token:dev-user",
+        validation_alias="INTERNAL_AUTH_TOKENS",
+    )
+    default_owner_id: str = Field(default="anonymous", validation_alias="DEFAULT_OWNER_ID")
     sentinel_provider: str = Field(default="fake", validation_alias="SENTINEL_PROVIDER")
     enable_real_sentinel_provider: bool = Field(
         default=False,

@@ -35,6 +35,8 @@ def create_app(
 
 
 def _status_code_for_application_error(error: ApplicationError) -> int:
+    if error.code is ApplicationErrorCode.UNAUTHENTICATED:
+        return status.HTTP_401_UNAUTHORIZED
     if error.code in {ApplicationErrorCode.INVALID_RASTER, ApplicationErrorCode.INVALID_REQUEST}:
         return 422
     if error.code in {ApplicationErrorCode.JOB_NOT_FOUND, ApplicationErrorCode.ARTIFACT_NOT_FOUND}:

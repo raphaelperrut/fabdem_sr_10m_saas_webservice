@@ -9,16 +9,19 @@ from dtm_sr.domain import Job, JobId
 
 
 class JobRepository(Protocol):
-    """Application port for persisting jobs and their artifact metadata."""
+    """Application port for persisting jobs independently from storage backend."""
 
-    def save(self, job: Job) -> None:
-        """Persist a job aggregate snapshot."""
+    def save(self, job: Job, *, owner_id: str | None = None) -> None:
+        """Persist a job aggregate snapshot and optional owner association."""
 
     def get(self, job_id: JobId) -> Job:
-        """Return a job aggregate snapshot or raise a stable not-found error."""
+        """Return a detached job aggregate snapshot or raise JOB_NOT_FOUND."""
+
+    def get_owner(self, job_id: JobId) -> str | None:
+        """Return the owner associated with a job, if one was recorded."""
 
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
-        """Register artifact metadata for a job."""
+        """Register an artifact as belonging to a job."""
 
     def list_artifacts(self, job_id: JobId) -> tuple[ArtifactMetadata, ...]:
-        """Return artifact metadata for a job without exposing storage internals."""
+        """List artifacts associated with a job."""

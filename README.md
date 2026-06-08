@@ -827,3 +827,34 @@ npm run test:e2e
 ```
 
 O workflow `pull-request` roda os testes em PR. Em falha, Playwright retém screenshot, vídeo e trace em `frontend/playwright-report` e `frontend/test-results` para auditoria do problema.
+
+## Autenticação e autorização por job
+
+O Sprint 09 protege os endpoints de criação, consulta, listagem e download de artifacts com uma estratégia MVP de token interno via header HTTP:
+
+```http
+Authorization: Bearer <token>
+```
+
+A associação token → owner é configurada no boundary da API por `INTERNAL_AUTH_TOKENS`, no formato separado por vírgula:
+
+```text
+INTERNAL_AUTH_TOKENS=dev-token:dev-user,token-user-a:user-a
+```
+
+Cada job criado via `POST /api/v1/jobs` é associado ao owner autenticado. As rotas `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e `GET /api/v1/jobs/{job_id}/artifacts/{artifact_id}/download` só retornam dados quando o token pertence ao mesmo owner do job. Acesso cross-user retorna `404` padronizado para evitar vazamento de existência do job.
+
+Tokens ausentes ou inválidos retornam `401` com envelope público:
+
+```json
+{
+  "error": {
+    "code": "UNAUTHENTICATED",
+    "message": "Authorization bearer token is required.",
+    "details": {},
+    "retryable": false
+  }
+}
+```
+
+Logs auditáveis registram `job_id`, `artifact_id`, `owner_id` e `correlation_id`, mas nunca imprimem o token recebido.

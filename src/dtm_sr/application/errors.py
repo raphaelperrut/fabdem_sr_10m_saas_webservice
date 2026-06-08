@@ -12,6 +12,7 @@ class ApplicationErrorCode(StrEnum):
     """Stable error codes emitted by the application layer."""
 
     INVALID_REQUEST = "INVALID_REQUEST"
+    UNAUTHENTICATED = "UNAUTHENTICATED"
     JOB_NOT_FOUND = "JOB_NOT_FOUND"
     SATELLITE_PROVIDER_ERROR = "SATELLITE_PROVIDER_ERROR"
     INVALID_NDVI_INPUT = "INVALID_NDVI_INPUT"

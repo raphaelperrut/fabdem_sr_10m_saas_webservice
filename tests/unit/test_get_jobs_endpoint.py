@@ -13,6 +13,8 @@ from dtm_sr.infrastructure.repositories import InMemoryJobRepository
 from dtm_sr.infrastructure.storage import LocalArtifactStorage
 from dtm_sr.interfaces.api import AppContainer, AppSettings, create_app
 
+AUTH_HEADERS = {"Authorization": "Bearer test-token-a"}
+
 
 class AcceptingInputValidator:
     """Test validator required by the container but unused by GET endpoints."""
@@ -22,7 +24,11 @@ class AcceptingInputValidator:
 
 
 def build_test_client(tmp_path: Path) -> tuple[TestClient, InMemoryJobRepository]:
-    settings = AppSettings(app_env="test", local_storage_root=tmp_path / "artifacts")
+    settings = AppSettings(
+        app_env="test",
+        local_storage_root=tmp_path / "artifacts",
+        internal_auth_tokens="test-token-a:user-a,test-token-b:user-b",
+    )
     repository = InMemoryJobRepository()
     container = AppContainer(
         settings=settings,
@@ -38,9 +44,9 @@ def test_get_job_existing_returns_status(tmp_path: Path) -> None:
     job = Job.create(JobId("job_status_existing"))
     job.mark_validating()
     job.enqueue()
-    repository.save(job)
+    repository.save(job, owner_id="user-a")
 
-    response = client.get("/api/v1/jobs/job_status_existing")
+    response = client.get("/api/v1/jobs/job_status_existing", headers=AUTH_HEADERS)
 
     assert response.status_code == 200
     payload = response.json()
@@ -60,7 +66,7 @@ def test_get_job_existing_returns_status(tmp_path: Path) -> None:
 def test_get_job_missing_returns_404(tmp_path: Path) -> None:
     client, _repository = build_test_client(tmp_path)
 
-    response = client.get("/api/v1/jobs/job_missing")
+    response = client.get("/api/v1/jobs/job_missing", headers=AUTH_HEADERS)
 
     assert response.status_code == 404
     payload = response.json()
@@ -74,9 +80,9 @@ def test_get_job_missing_returns_404(tmp_path: Path) -> None:
 
 def test_get_artifacts_before_completion_returns_empty_list(tmp_path: Path) -> None:
     client, repository = build_test_client(tmp_path)
-    repository.save(Job.create(JobId("job_no_artifacts")))
+    repository.save(Job.create(JobId("job_no_artifacts")), owner_id="user-a")
 
-    response = client.get("/api/v1/jobs/job_no_artifacts/artifacts")
+    response = client.get("/api/v1/jobs/job_no_artifacts/artifacts", headers=AUTH_HEADERS)
 
     assert response.status_code == 200
     assert response.json() == {
@@ -89,7 +95,7 @@ def test_get_artifacts_before_completion_returns_empty_list(tmp_path: Path) -> N
 def test_get_artifacts_returns_registered_public_metadata(tmp_path: Path) -> None:
     client, repository = build_test_client(tmp_path)
     job_id = JobId("job_with_public_artifacts")
-    repository.save(Job.create(job_id))
+    repository.save(Job.create(job_id), owner_id="user-a")
     repository.add_artifact(
         job_id,
         ArtifactMetadata(
@@ -104,7 +110,7 @@ def test_get_artifacts_returns_registered_public_metadata(tmp_path: Path) -> Non
         ),
     )
 
-    response = client.get("/api/v1/jobs/job_with_public_artifacts/artifacts")
+    response = client.get("/api/v1/jobs/job_with_public_artifacts/artifacts", headers=AUTH_HEADERS)
 
     assert response.status_code == 200
     payload = response.json()
@@ -127,7 +133,7 @@ def test_get_artifacts_returns_registered_public_metadata(tmp_path: Path) -> Non
 def test_request_validation_error_uses_standard_envelope(tmp_path: Path) -> None:
     client, _repository = build_test_client(tmp_path)
 
-    response = client.post("/api/v1/jobs")
+    response = client.post("/api/v1/jobs", headers=AUTH_HEADERS)
 
     assert response.status_code == 422
     payload = response.json()
