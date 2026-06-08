@@ -7,6 +7,7 @@ from dtm_sr.application.artifacts import (
     InputStackArtifactExportPolicy,
 )
 from dtm_sr.application.dtos import (
+    ArtifactDownloadDTO,
     ArtifactDTO,
     FailureReasonDTO,
     JobCreationDTO,
@@ -94,6 +95,8 @@ from dtm_sr.application.use_cases import (
     CreateJobCommand,
     CreateRasterJob,
     CreateRasterJobCommand,
+    DownloadArtifact,
+    DownloadArtifactQuery,
     GetJob,
     GetJobQuery,
     ListArtifacts,
@@ -158,6 +161,7 @@ __all__ = [
     "InputStack",
     "AlignedBandData",
     "ApplicationError",
+    "ArtifactDownloadDTO",
     "ArtifactDTO",
     "ArtifactMetadata",
     "ArtifactStorage",
@@ -174,6 +178,8 @@ __all__ = [
     "CreateJobCommand",
     "CreateRasterJob",
     "CreateRasterJobCommand",
+    "DownloadArtifact",
+    "DownloadArtifactQuery",
     "ApplicationErrorCode",
     "DEFAULT_ALIGNMENT_TOLERANCE_M",
     "DEFAULT_FAKE_WORKER_STEPS",

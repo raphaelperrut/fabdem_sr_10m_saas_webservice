@@ -5,7 +5,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from dtm_sr.application.dtos import ArtifactDTO, JobCreationDTO, JobDTO, ValidationIssueDTO
+from dtm_sr.application.dtos import (
+    ArtifactDownloadDTO,
+    ArtifactDTO,
+    JobCreationDTO,
+    JobDTO,
+    ValidationIssueDTO,
+)
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
 from dtm_sr.application.validation import InputRasterValidator
@@ -147,6 +153,56 @@ class ListArtifacts:
         return tuple(ArtifactDTO.from_metadata(artifact) for artifact in artifacts)
 
 
+@dataclass(frozen=True, slots=True)
+class DownloadArtifactQuery:
+    """Query for authorizing and loading one artifact by public ids."""
+
+    job_id: str
+    artifact_id: str
+
+
+class DownloadArtifact:
+    """Authorize and load an artifact without exposing storage internals.
+
+    Authorization is scoped to the job boundary: the artifact must be registered
+    for the requested job before storage is asked for bytes. This keeps clients
+    from probing artifacts that belong to another job or storage location.
+    """
+
+    def __init__(self, repository: JobRepository, artifact_storage: ArtifactStorage) -> None:
+        self._repository = repository
+        self._artifact_storage = artifact_storage
+
+    def execute(self, query: DownloadArtifactQuery) -> ArtifactDownloadDTO:
+        """Return download bytes and public metadata or raise a stable not-found error."""
+        job_id = JobId(query.job_id)
+        artifacts = self._repository.list_artifacts(job_id)
+        artifact = next(
+            (candidate for candidate in artifacts if candidate.artifact_id == query.artifact_id),
+            None,
+        )
+        if artifact is None:
+            raise _artifact_not_found(query.job_id, query.artifact_id)
+
+        content = self._artifact_storage.load_bytes(
+            job_id=query.job_id,
+            artifact_id=query.artifact_id,
+        )
+        return ArtifactDownloadDTO(
+            artifact=ArtifactDTO.from_metadata(artifact),
+            content=content,
+        )
+
+
 def _display_filename(filename: str) -> str:
     normalized = Path(filename).name.strip()
     return normalized or "input.tif"
+
+
+def _artifact_not_found(job_id: str, artifact_id: str) -> ApplicationError:
+    return ApplicationError(
+        ApplicationErrorCode.ARTIFACT_NOT_FOUND,
+        "Artifact was not found.",
+        {"job_id": job_id, "artifact_id": artifact_id},
+        retryable=False,
+    )

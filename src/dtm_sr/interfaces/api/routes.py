@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import logging
 import tempfile
+from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, File, Header, UploadFile, status
+from fastapi.responses import StreamingResponse
 
 from dtm_sr.application import (
     CreateRasterJob,
     CreateRasterJobCommand,
+    DownloadArtifact,
+    DownloadArtifactQuery,
     GetJob,
     GetJobQuery,
     ListArtifacts,
@@ -29,6 +34,7 @@ from dtm_sr.interfaces.api.settings import AppSettings
 router = APIRouter()
 health_router = APIRouter(tags=["health"])
 jobs_router = APIRouter(tags=["jobs"])
+_LOGGER = logging.getLogger(__name__)
 
 
 @health_router.get("/health", response_model=HealthResponse)
@@ -117,6 +123,65 @@ def list_job_artifacts(
         job_id,
         artifacts,
         api_prefix=container.settings.api_prefix,
+    )
+
+
+@jobs_router.get(
+    "/jobs/{job_id}/artifacts/{artifact_id}/download",
+    response_class=StreamingResponse,
+    responses={
+        200: {
+            "description": "Artifact binary stream.",
+            "content": {"application/octet-stream": {}},
+        },
+        404: {"model": ApiErrorResponse, "description": "Job or artifact was not found."},
+        422: {"model": ApiErrorResponse, "description": "Request validation failed."},
+    },
+)
+def download_job_artifact(
+    job_id: str,
+    artifact_id: str,
+    container: Annotated[AppContainer, Depends(get_container)],
+    x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
+) -> StreamingResponse:
+    """Stream an authorized artifact by public ids without exposing storage paths."""
+    result = DownloadArtifact(
+        container.job_repository,
+        container.artifact_storage,
+    ).execute(DownloadArtifactQuery(job_id=job_id, artifact_id=artifact_id))
+    _log_artifact_download(job_id, artifact_id, result.artifact.size_bytes, x_correlation_id)
+    return StreamingResponse(
+        BytesIO(result.content),
+        media_type=result.artifact.content_type,
+        headers={
+            "Content-Disposition": _content_disposition(result.artifact.filename),
+            "X-Artifact-Id": result.artifact.artifact_id,
+            "X-Checksum-SHA256": result.artifact.checksum_sha256,
+        },
+    )
+
+
+def _content_disposition(filename: str) -> str:
+    display_name = Path(filename).name.strip() or "artifact.bin"
+    safe_name = display_name.replace("\\", "_").replace('"', "_")
+    return f'attachment; filename="{safe_name}"'
+
+
+def _log_artifact_download(
+    job_id: str,
+    artifact_id: str,
+    size_bytes: int,
+    correlation_id: str | None,
+) -> None:
+    _LOGGER.info(
+        "artifact_downloaded",
+        extra={
+            "event": "artifact_downloaded",
+            "job_id": job_id,
+            "artifact_id": artifact_id,
+            "size_bytes": size_bytes,
+            "correlation_id": correlation_id or job_id,
+        },
     )
 
 

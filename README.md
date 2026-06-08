@@ -717,3 +717,28 @@ Os schemas são versionados por constantes explícitas:
 O builder não abre raster, não acessa storage e não chama provider externo. Ele recebe DTOs,
 metadados e estatísticas já produzidos pelo pipeline, mantendo a separação entre aplicação,
 infraestrutura e interfaces.
+
+## Download seguro de artefatos
+
+A API expõe o download por identificadores públicos, nunca por caminho interno de storage:
+
+```text
+GET /api/v1/jobs/{job_id}/artifacts/{artifact_id}/download
+```
+
+O endpoint autoriza o acesso no limite do job: o `artifact_id` precisa estar registrado para o
+`job_id` solicitado antes de qualquer leitura no storage. Um artifact de outro job é tratado como
+não encontrado, evitando vazamento de existência ou de localização interna.
+
+A resposta de sucesso é um stream com:
+
+- `Content-Disposition` usando apenas o nome público do artifact;
+- `X-Artifact-Id`;
+- `X-Checksum-SHA256`;
+- `Content-Type` preservado da metadata registrada.
+
+O endpoint não retorna `uri`, path absoluto ou detalhes de layout do adapter local. Downloads são
+registrados em log estruturado com `event=artifact_downloaded`, `job_id`, `artifact_id`, tamanho e
+`correlation_id`.
+
+Artifacts inexistentes retornam envelope padronizado com `ARTIFACT_NOT_FOUND` e status `404`.
