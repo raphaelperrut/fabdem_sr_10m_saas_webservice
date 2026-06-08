@@ -912,3 +912,21 @@ Falhas relevantes:
 - upload compactado retorna `422` com código `INVALID_REQUEST`;
 - raster malformado retorna `422` com código `INVALID_RASTER`;
 - temporários são removidos mesmo quando a validação falha.
+## Security scans no CI
+
+O Sprint 09 adiciona um job `security` ao workflow de pull request. Esse job roda antes de merge e bloqueia regressões de segurança em três frentes:
+
+- **Gitleaks** para detecção de secrets no repositório e no diff do PR.
+- **pip-audit** para vulnerabilidades em dependências Python instaladas com os extras `dev` e `api`.
+- **Bandit** para SAST Python em `src` e `scripts`, com baseline explícito em `security/bandit-baseline.json`.
+
+A política de severidade está documentada em [Security scan policy](docs/security/SECURITY_SCAN_POLICY.md). Achados aceitos ficam em [Accepted security findings](docs/security/accepted-findings.md) e precisam de justificativa, mitigação e gatilho de reavaliação.
+
+Para rodar localmente os scanners Python:
+
+```bash
+make security-python
+```
+
+O scan de secrets depende do Gitleaks CLI ou do GitHub Action. Para validar o gate sem risco, use uma branch descartável com um secret fake reconhecido, confirme que o job `security` falha e apague a branch sem merge.
+

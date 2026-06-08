@@ -1,0 +1,16 @@
+title = "DTM-SR gitleaks configuration"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Allow only documented local placeholders; real secrets must never be committed."
+regexTarget = "match"
+regexes = [
+  '''dev-token''',
+  '''test-token-[ab]''',
+  '''token-user-[ab]''',
+  '''quota-token''',
+  '''upload-token''',
+  '''secret-token''',
+]

@@ -58,6 +58,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  security:
+    name: security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Gitleaks secrets scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_CONFIG: .gitleaks.toml
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install audit tooling and application dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev,api]'
+
+      - name: pip-audit dependency scan
+        run: python -m pip_audit --strict --progress-spinner off
+
+      - name: Bandit static security scan
+        run: >-
+          python -m bandit -r src scripts -c pyproject.toml
+          --severity-level medium
+          --confidence-level medium
+          --baseline security/bandit-baseline.json
+
   frontend-e2e:
     name: frontend-e2e
     runs-on: ubuntu-latest
