@@ -34,6 +34,8 @@ from dtm_sr.application.ports import (
     ModelGridInput,
     ModelInput,
     ModelOutput,
+    ModelOutputExporter,
+    ModelOutputExportResult,
     ModelTensor,
     ModelTensorInput,
     ProviderError,
@@ -98,13 +100,25 @@ from dtm_sr.application.validation import (
     InputValidationSeverity,
 )
 from dtm_sr.application.workers import (
+    DEFAULT_FAKE_OUTPUT_ARTIFACT_TYPE,
+    DEFAULT_FAKE_OUTPUT_FILENAME,
     DEFAULT_FAKE_WORKER_STEPS,
     FakeJobWorker,
+    FakePipelineWorker,
+    FakePipelineWorkerConfig,
+    FakePipelineWorkerInput,
     WorkerEventSink,
     WorkerLogEvent,
 )
 
 __all__ = [
+    "DEFAULT_FAKE_OUTPUT_ARTIFACT_TYPE",
+    "DEFAULT_FAKE_OUTPUT_FILENAME",
+    "FakePipelineWorker",
+    "FakePipelineWorkerConfig",
+    "FakePipelineWorkerInput",
+    "ModelOutputExporter",
+    "ModelOutputExportResult",
     "RunSuperResolutionCommand",
     "RunSuperResolution",
     "SuperResolutionModel",

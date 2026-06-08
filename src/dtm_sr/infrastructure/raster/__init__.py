@@ -1,5 +1,9 @@
 """Raster infrastructure adapters."""
 
+from dtm_sr.infrastructure.raster.ascii_grid_output_exporter import (
+    AsciiGridModelOutputExporter,
+    AsciiGridOutputExportOptions,
+)
 from dtm_sr.infrastructure.raster.input_stack_geotiff_exporter import (
     DEFAULT_INPUT_STACK_CONTENT_TYPE,
     DEFAULT_INPUT_STACK_FILENAME,
@@ -11,6 +15,8 @@ from dtm_sr.infrastructure.raster.input_stack_geotiff_exporter import (
 from dtm_sr.infrastructure.raster.rasterio_inspector import RasterioRasterInspector
 
 __all__ = [
+    "AsciiGridModelOutputExporter",
+    "AsciiGridOutputExportOptions",
     "DEFAULT_INPUT_STACK_CONTENT_TYPE",
     "DEFAULT_INPUT_STACK_FILENAME",
     "InputStackGeoTiffExportOptions",

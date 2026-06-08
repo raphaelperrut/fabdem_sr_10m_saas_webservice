@@ -8,6 +8,10 @@ from dtm_sr.application.ports.input_stack_exporter import (
 )
 from dtm_sr.application.ports.job_queue import JobQueue
 from dtm_sr.application.ports.job_repository import JobRepository
+from dtm_sr.application.ports.model_output_exporter import (
+    ModelOutputExporter,
+    ModelOutputExportResult,
+)
 from dtm_sr.application.ports.raster_inspector import (
     RasterBandStatistics,
     RasterInspection,
@@ -32,6 +36,8 @@ from dtm_sr.application.ports.super_resolution_model import (
 )
 
 __all__ = [
+    "ModelOutputExportResult",
+    "ModelOutputExporter",
     "SuperResolutionModel",
     "ModelTensorInput",
     "ModelTensor",

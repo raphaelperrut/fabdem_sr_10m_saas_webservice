@@ -665,3 +665,19 @@ Configuração padrão:
 O planner trata bordas com tiles menores quando a dimensão final não é múltipla de `tile_size`. O merge preserva exatamente a dimensão final do `ModelOutput`, e cada tile emite logs estruturados com `tile_index`, janela de entrada, memória estimada, `job_id` e `correlation_id` quando informados.
 
 A estratégia `average` também está disponível para cenários em que se deseja média simples nas regiões sobrepostas. A configuração padrão permanece `crop_overlap`, porque ela evita usar pixels de borda interna quando há overlap suficiente.
+
+## Worker fake E2E
+
+O `FakePipelineWorker` prova o lifecycle ponta a ponta antes do modelo real e antes da fila externa. Ele conecta somente portas e componentes já isolados:
+
+- `SatelliteImageryProvider`, normalmente `FakeSentinelProvider` no CI;
+- `NDVICalculator`;
+- `StackBuilder`;
+- `SuperResolutionModel`, normalmente `FakeSuperResolutionModel`;
+- `ModelOutputExporter`, usando o exportador temporário `AsciiGridModelOutputExporter`;
+- `ArtifactStorage`;
+- `JobRepository`.
+
+O worker muda o job de `queued` para `running`, registra etapas observáveis e finaliza em `succeeded` quando o artifact fake é salvo. Em erro de stack, provider ou modelo, o job vai para `failed` com `FailureReason.code`, mensagem, `retryable` e o `step` em que a falha ocorreu.
+
+O artifact fake inicial é `fabdem_sr_10m_fake.asc`, um Esri ASCII Grid gerado sem dependências nativas. Esse exportador é temporário para o harness de engenharia; o produto COG definitivo entra em sprint posterior.
