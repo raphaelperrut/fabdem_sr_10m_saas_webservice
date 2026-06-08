@@ -26,7 +26,7 @@ from dtm_sr.infrastructure.providers import (
 )
 from dtm_sr.infrastructure.queue import InMemoryJobQueue
 from dtm_sr.infrastructure.raster import RasterioRasterInspector
-from dtm_sr.infrastructure.repositories import InMemoryJobRepository
+from dtm_sr.infrastructure.repositories import InMemoryJobRepository, PostgresJobRepository
 from dtm_sr.infrastructure.storage import LocalArtifactStorage
 from dtm_sr.interfaces.api.settings import AppSettings
 
@@ -54,7 +54,7 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
         resolution_tolerance=resolved_settings.resolution_tolerance,
         max_nodata_ratio=resolved_settings.max_nodata_ratio,
     )
-    job_repository = InMemoryJobRepository()
+    job_repository = _build_job_repository(resolved_settings)
     return AppContainer(
         settings=resolved_settings,
         job_repository=job_repository,
@@ -80,6 +80,16 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
             ),
         ),
     )
+
+
+def _build_job_repository(settings: AppSettings) -> JobRepository:
+    """Build the configured job repository adapter."""
+    backend = settings.job_repository_backend.strip().lower()
+    if backend == "postgres":
+        return PostgresJobRepository(settings.database_url)
+    if backend == "memory":
+        return InMemoryJobRepository()
+    return InMemoryJobRepository()
 
 
 def _build_satellite_provider(settings: AppSettings) -> SatelliteImageryProvider:

@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 PYTHON ?= python
 
-.PHONY: help install-dev lint format format-check typecheck test coverage qa docs-check security security-python docker-build-api docker-build-worker docker-healthcheck-api clean
+.PHONY: help install-dev lint format format-check typecheck test coverage qa docs-check security security-python docker-build-api docker-build-worker docker-healthcheck-api compose-config compose-up compose-down compose-smoke bootstrap-local clean
 
 help: ## Show available commands.
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -50,6 +50,25 @@ docker-healthcheck-api: docker-build-api ## Build and smoke the API container he
 		if curl -fsS http://127.0.0.1:8000/api/v1/health; then ok=1; break; fi; \
 		sleep 2; \
 	done; docker rm -f dtm-sr-api-healthcheck; test "$$ok" = "1"
+
+compose-config: ## Validate Docker Compose configuration.
+	docker compose -f docker-compose.yml config
+
+compose-up: ## Build and start the local compose stack.
+	docker compose -f docker-compose.yml up --build
+
+compose-down: ## Stop and remove the local compose stack.
+	docker compose -f docker-compose.yml down --remove-orphans
+
+compose-smoke: ## Start compose and verify the API health endpoint.
+	docker compose -f docker-compose.yml up --build -d
+	ok=0; for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do \
+		if curl -fsS http://127.0.0.1:8000/api/v1/health; then ok=1; break; fi; \
+		sleep 4; \
+	done; docker compose -f docker-compose.yml logs api worker; docker compose -f docker-compose.yml down --remove-orphans; test "$$ok" = "1"
+
+bootstrap-local: ## Run local bootstrap checks and instructions.
+	bash scripts/bootstrap_local.sh --check
 
 security: security-python ## Run local security gates that do not require external CLIs.
 

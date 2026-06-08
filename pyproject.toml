@@ -40,6 +40,9 @@ api = [
   "python-multipart>=0.0.9",
   "uvicorn[standard]>=0.30"
 ]
+persistence = [
+  "psycopg[binary]>=3.2"
+]
 geo = [
   "numpy>=2.0",
   "pyproj>=3.6",
@@ -52,7 +55,7 @@ ml = [
   "torch>=2.4"
 ]
 all = [
-  "dtm-sr[api,geo,ml]"
+  "dtm-sr[api,geo,ml,persistence]"
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -119,6 +122,8 @@ module = [
   "rasterio.*",
   "torch",
   "torch.*",
+  "psycopg",
+  "psycopg.*",
 ]
 ignore_missing_imports = true
 
