@@ -21,6 +21,7 @@ from dtm_sr.application import (
     ListArtifacts,
     ListArtifactsQuery,
 )
+from dtm_sr.interfaces.api.auth import AuthenticatedUser, get_current_user
 from dtm_sr.interfaces.api.dependencies import AppContainer, get_container, get_settings
 from dtm_sr.interfaces.api.schemas import (
     ApiErrorResponse,
@@ -61,6 +62,7 @@ def healthcheck(settings: Annotated[AppSettings, Depends(get_settings)]) -> Heal
 def create_job(
     file: Annotated[UploadFile, File(description="FABDEM GeoTIFF/COG input raster.")],
     container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
 ) -> JobCreateResponse:
     """Validate an uploaded raster and create a queued processing job."""
@@ -83,6 +85,7 @@ def create_job(
                 original_filename=file.filename or "input.tif",
                 content_type=file.content_type or "application/octet-stream",
                 correlation_id=x_correlation_id,
+                owner_id=current_user.owner_id,
             )
         )
     return JobCreateResponse.from_dto(result, api_prefix=container.settings.api_prefix)
@@ -99,9 +102,12 @@ def create_job(
 def get_job(
     job_id: str,
     container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> JobStatusResponse:
     """Return status and coarse progress for a job."""
-    result = GetJob(container.job_repository).execute(GetJobQuery(job_id=job_id))
+    result = GetJob(container.job_repository).execute(
+        GetJobQuery(job_id=job_id, owner_id=current_user.owner_id)
+    )
     return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
 
 
@@ -116,9 +122,12 @@ def get_job(
 def list_job_artifacts(
     job_id: str,
     container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
 ) -> JobArtifactsResponse:
     """List artifact metadata already registered for a job."""
-    artifacts = ListArtifacts(container.job_repository).execute(ListArtifactsQuery(job_id=job_id))
+    artifacts = ListArtifacts(container.job_repository).execute(
+        ListArtifactsQuery(job_id=job_id, owner_id=current_user.owner_id)
+    )
     return JobArtifactsResponse.from_dtos(
         job_id,
         artifacts,
@@ -142,14 +151,27 @@ def download_job_artifact(
     job_id: str,
     artifact_id: str,
     container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
 ) -> StreamingResponse:
     """Stream an authorized artifact by public ids without exposing storage paths."""
     result = DownloadArtifact(
         container.job_repository,
         container.artifact_storage,
-    ).execute(DownloadArtifactQuery(job_id=job_id, artifact_id=artifact_id))
-    _log_artifact_download(job_id, artifact_id, result.artifact.size_bytes, x_correlation_id)
+    ).execute(
+        DownloadArtifactQuery(
+            job_id=job_id,
+            artifact_id=artifact_id,
+            owner_id=current_user.owner_id,
+        )
+    )
+    _log_artifact_download(
+        job_id,
+        artifact_id,
+        result.artifact.size_bytes,
+        current_user.owner_id,
+        x_correlation_id,
+    )
     return StreamingResponse(
         BytesIO(result.content),
         media_type=result.artifact.content_type,
@@ -171,6 +193,7 @@ def _log_artifact_download(
     job_id: str,
     artifact_id: str,
     size_bytes: int,
+    owner_id: str,
     correlation_id: str | None,
 ) -> None:
     _LOGGER.info(
@@ -179,6 +202,7 @@ def _log_artifact_download(
             "event": "artifact_downloaded",
             "job_id": job_id,
             "artifact_id": artifact_id,
+            "owner_id": owner_id,
             "size_bytes": size_bytes,
             "correlation_id": correlation_id or job_id,
         },

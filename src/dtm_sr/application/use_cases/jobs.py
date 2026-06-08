@@ -27,6 +27,7 @@ class CreateJobCommand:
     """
 
     job_id: str | None = None
+    owner_id: str | None = None
 
 
 class CreateJob:
@@ -40,7 +41,7 @@ class CreateJob:
         command = command or CreateJobCommand()
         job_id = JobId(command.job_id) if command.job_id is not None else None
         job = Job.create(job_id)
-        self._repository.save(job)
+        self._repository.save(job, owner_id=command.owner_id)
         return JobDTO.from_domain(job)
 
 
@@ -52,6 +53,7 @@ class CreateRasterJobCommand:
     original_filename: str
     content_type: str
     correlation_id: str | None = None
+    owner_id: str | None = None
 
 
 class CreateRasterJob:
@@ -100,7 +102,7 @@ class CreateRasterJob:
             content_type=command.content_type or "application/octet-stream",
         )
         job.enqueue()
-        self._repository.save(job)
+        self._repository.save(job, owner_id=command.owner_id)
         self._repository.add_artifact(job.job_id, input_artifact)
         if self._job_queue is not None:
             self._job_queue.enqueue(
@@ -120,6 +122,7 @@ class GetJobQuery:
     """Query for retrieving a job by its public id."""
 
     job_id: str
+    owner_id: str | None = None
 
 
 class GetJob:
@@ -130,7 +133,9 @@ class GetJob:
 
     def execute(self, query: GetJobQuery) -> JobDTO:
         """Return the job DTO or raise a stable application error."""
-        job = self._repository.get(JobId(query.job_id))
+        job_id = JobId(query.job_id)
+        job = self._repository.get(job_id)
+        _ensure_authorized_job_owner(self._repository, job_id, query.owner_id)
         return JobDTO.from_domain(job)
 
 
@@ -139,6 +144,7 @@ class ListArtifactsQuery:
     """Query for listing artifact metadata by job id."""
 
     job_id: str
+    owner_id: str | None = None
 
 
 class ListArtifacts:
@@ -149,7 +155,9 @@ class ListArtifacts:
 
     def execute(self, query: ListArtifactsQuery) -> tuple[ArtifactDTO, ...]:
         """Return immutable artifact DTOs or raise a stable application error."""
-        artifacts = self._repository.list_artifacts(JobId(query.job_id))
+        job_id = JobId(query.job_id)
+        _ensure_authorized_job_owner(self._repository, job_id, query.owner_id)
+        artifacts = self._repository.list_artifacts(job_id)
         return tuple(ArtifactDTO.from_metadata(artifact) for artifact in artifacts)
 
 
@@ -159,6 +167,7 @@ class DownloadArtifactQuery:
 
     job_id: str
     artifact_id: str
+    owner_id: str | None = None
 
 
 class DownloadArtifact:
@@ -176,6 +185,7 @@ class DownloadArtifact:
     def execute(self, query: DownloadArtifactQuery) -> ArtifactDownloadDTO:
         """Return download bytes and public metadata or raise a stable not-found error."""
         job_id = JobId(query.job_id)
+        _ensure_authorized_job_owner(self._repository, job_id, query.owner_id)
         artifacts = self._repository.list_artifacts(job_id)
         artifact = next(
             (candidate for candidate in artifacts if candidate.artifact_id == query.artifact_id),
@@ -191,6 +201,24 @@ class DownloadArtifact:
         return ArtifactDownloadDTO(
             artifact=ArtifactDTO.from_metadata(artifact),
             content=content,
+        )
+
+
+def _ensure_authorized_job_owner(
+    repository: JobRepository,
+    job_id: JobId,
+    owner_id: str | None,
+) -> None:
+    """Hide jobs from callers that do not own them."""
+    if owner_id is None:
+        return
+    recorded_owner = repository.get_owner(job_id)
+    if recorded_owner != owner_id:
+        raise ApplicationError(
+            ApplicationErrorCode.JOB_NOT_FOUND,
+            "Job was not found.",
+            {"job_id": str(job_id)},
+            retryable=False,
         )
 
 

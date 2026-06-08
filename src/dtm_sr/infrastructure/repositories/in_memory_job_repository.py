@@ -1,73 +1,92 @@
-"""In-memory job repository adapter for tests and early MVP flows."""
+"""In-memory job repository adapter."""
 
 from __future__ import annotations
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
-from dtm_sr.application.ports import ArtifactMetadata, JobRepository
+from dtm_sr.application.ports import ArtifactMetadata
 from dtm_sr.domain import FailureReason, Job, JobId
 
 
-class InMemoryJobRepository(JobRepository):
-    """Store job aggregate snapshots in memory.
+class InMemoryJobRepository:
+    """Small repository adapter for tests and local MVP execution.
 
-    The adapter deliberately clones aggregates on save and get so tests and use
-    cases cannot mutate repository state by holding references to returned jobs.
+    The adapter stores defensive snapshots so callers cannot mutate repository
+    state by keeping references to returned domain objects.
     """
 
     def __init__(self) -> None:
         self._jobs: dict[str, Job] = {}
+        self._owners: dict[str, str] = {}
         self._artifacts: dict[str, tuple[ArtifactMetadata, ...]] = {}
 
-    def save(self, job: Job) -> None:
-        """Persist a defensive snapshot of a job aggregate."""
-        job_key = str(job.job_id)
-        self._jobs[job_key] = _clone_job(job)
-        self._artifacts.setdefault(job_key, ())
+    def save(self, job: Job, *, owner_id: str | None = None) -> None:
+        """Persist a detached job snapshot and optional owner id."""
+        job_id = str(job.job_id)
+        self._jobs[job_id] = _copy_job(job)
+        if owner_id is not None:
+            self._owners[job_id] = _normalize_owner_id(owner_id)
 
     def get(self, job_id: JobId) -> Job:
-        """Return a defensive job snapshot or raise JOB_NOT_FOUND."""
-        job_key = str(job_id)
+        """Return a detached job snapshot or raise JOB_NOT_FOUND."""
+        key = str(job_id)
         try:
-            job = self._jobs[job_key]
+            return _copy_job(self._jobs[key])
         except KeyError as exc:
-            raise _job_not_found(job_key) from exc
-        return _clone_job(job)
+            raise _job_not_found(key) from exc
+
+    def get_owner(self, job_id: JobId) -> str | None:
+        """Return the recorded job owner, if available."""
+        key = str(job_id)
+        if key not in self._jobs:
+            raise _job_not_found(key)
+        return self._owners.get(key)
 
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
         """Register artifact metadata for an existing job."""
-        job_key = str(job_id)
-        if job_key not in self._jobs:
-            raise _job_not_found(job_key)
-        self._artifacts[job_key] = (*self._artifacts.get(job_key, ()), artifact)
+        key = str(job_id)
+        if key not in self._jobs:
+            raise _job_not_found(key)
+        self._artifacts[key] = (*self._artifacts.get(key, ()), artifact)
 
     def list_artifacts(self, job_id: JobId) -> tuple[ArtifactMetadata, ...]:
-        """Return registered artifact metadata for an existing job."""
-        job_key = str(job_id)
-        if job_key not in self._jobs:
-            raise _job_not_found(job_key)
-        return tuple(self._artifacts.get(job_key, ()))
+        """List artifact metadata for an existing job."""
+        key = str(job_id)
+        if key not in self._jobs:
+            raise _job_not_found(key)
+        return tuple(self._artifacts.get(key, ()))
 
 
-def _clone_job(job: Job) -> Job:
+def _copy_job(job: Job) -> Job:
+    failure_reason: FailureReason | None = None
+    if job.failure_reason is not None:
+        failure_reason = FailureReason(
+            code=job.failure_reason.code,
+            message=job.failure_reason.message,
+            retryable=job.failure_reason.retryable,
+            details=dict(job.failure_reason.details),
+        )
     return Job(
         job_id=JobId(str(job.job_id)),
         status=job.status,
         created_at=job.created_at,
         updated_at=job.updated_at,
         current_step=job.current_step,
-        failure_reason=(
-            FailureReason(
-                code=job.failure_reason.code,
-                message=job.failure_reason.message,
-                retryable=job.failure_reason.retryable,
-                details=dict(job.failure_reason.details),
-            )
-            if job.failure_reason is not None
-            else None
-        ),
+        failure_reason=failure_reason,
         started_at=job.started_at,
         completed_at=job.completed_at,
     )
+
+
+def _normalize_owner_id(owner_id: str) -> str:
+    normalized = owner_id.strip()
+    if not normalized:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "Job owner id must not be empty.",
+            {"field": "owner_id"},
+            retryable=False,
+        )
+    return normalized
 
 
 def _job_not_found(job_id: str) -> ApplicationError:
@@ -77,3 +96,6 @@ def _job_not_found(job_id: str) -> ApplicationError:
         {"job_id": job_id},
         retryable=False,
     )
+
+
+__all__ = ["InMemoryJobRepository"]

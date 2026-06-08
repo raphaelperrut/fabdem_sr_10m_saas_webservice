@@ -17,6 +17,8 @@ from dtm_sr.infrastructure.repositories import InMemoryJobRepository
 from dtm_sr.infrastructure.storage import LocalArtifactStorage
 from dtm_sr.interfaces.api import AppContainer, AppSettings, create_app
 
+AUTH_HEADERS = {"Authorization": "Bearer test-token-a"}
+
 
 class AcceptingInputValidator:
     """Test validator that accepts files and returns one warning."""
@@ -58,7 +60,11 @@ def build_test_client(
     tmp_path: Path,
     validator: AcceptingInputValidator | RejectingInputValidator,
 ) -> tuple[TestClient, InMemoryJobRepository]:
-    settings = AppSettings(app_env="test", local_storage_root=tmp_path / "artifacts")
+    settings = AppSettings(
+        app_env="test",
+        local_storage_root=tmp_path / "artifacts",
+        internal_auth_tokens="test-token-a:user-a,test-token-b:user-b",
+    )
     repository = InMemoryJobRepository()
     container = AppContainer(
         settings=settings,
@@ -75,6 +81,7 @@ def test_post_jobs_valid_fixture_returns_202(tmp_path: Path) -> None:
     response = client.post(
         "/api/v1/jobs",
         files={"file": ("fabdem_small.tif", b"fake-geotiff-bytes", "image/tiff")},
+        headers=AUTH_HEADERS,
     )
 
     assert response.status_code == 202
@@ -94,6 +101,7 @@ def test_post_jobs_invalid_raster_returns_422(tmp_path: Path) -> None:
     response = client.post(
         "/api/v1/jobs",
         files={"file": ("invalid.tif", b"not-a-geotiff", "image/tiff")},
+        headers=AUTH_HEADERS,
     )
 
     assert response.status_code == 422
@@ -109,6 +117,7 @@ def test_post_jobs_response_has_status_url(tmp_path: Path) -> None:
     response = client.post(
         "/api/v1/jobs",
         files={"file": ("fabdem_small.tif", b"fake-geotiff-bytes", "image/tiff")},
+        headers=AUTH_HEADERS,
     )
 
     assert response.status_code == 202
