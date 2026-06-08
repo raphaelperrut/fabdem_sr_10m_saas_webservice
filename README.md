@@ -787,3 +787,23 @@ Checklist e teste exploratório:
 
 - [Checklist de revisão UX do MVP](docs/ux/UX_REVIEW_CHECKLIST.md)
 - [Teste exploratório UX com fixture](docs/ux/EXPLORATORY_TEST_WITH_FIXTURE.md)
+
+## Frontend MVP
+
+O Sprint 08 adiciona um frontend MVP estático em `frontend/`. Ele consome somente os contratos públicos da API REST versionada e mantém o fluxo em três etapas: enviar MDT, acompanhar processamento e baixar resultados.
+
+Arquivos principais:
+
+- `frontend/index.html`: shell da aplicação.
+- `frontend/src/api-client.js`: client para `POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e download público por artifact.
+- `frontend/src/components.js`: componentes de upload, timeline, resultados e erro padronizado.
+- `frontend/src/app.js`: orquestração de estado, upload e polling automático.
+
+Execução local:
+
+```bash
+cd frontend
+python -m http.server 5173
+```
+
+A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads usam `artifact.links.download`, retornado pela API pública.
