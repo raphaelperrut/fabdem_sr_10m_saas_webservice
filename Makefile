@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 PYTHON ?= python
 
-.PHONY: help install-dev lint format format-check typecheck test coverage qa docs-check security security-python clean
+.PHONY: help install-dev lint format format-check typecheck test coverage qa docs-check security security-python docker-build-api docker-build-worker docker-healthcheck-api clean
 
 help: ## Show available commands.
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -35,6 +35,21 @@ security-python: ## Run Python security scans locally.
 	$(PYTHON) -m bandit -r src scripts -c pyproject.toml --severity-level medium --confidence-level medium --baseline security/bandit-baseline.json
 	$(PYTHON) -m pip freeze --exclude-editable > .pip-audit-requirements.txt
 	$(PYTHON) -m pip_audit -r .pip-audit-requirements.txt --strict --progress-spinner off
+
+
+docker-build-api: ## Build the API container image.
+	docker build --target api -t dtm-sr-api:local .
+
+docker-build-worker: ## Build the worker container image.
+	docker build --target worker -t dtm-sr-worker:local .
+
+docker-healthcheck-api: docker-build-api ## Build and smoke the API container healthcheck.
+	docker rm -f dtm-sr-api-healthcheck >/dev/null 2>&1 || true
+	docker run -d --name dtm-sr-api-healthcheck -e AUTH_REQUIRED=false -p 8000:8000 dtm-sr-api:local
+	ok=0; for i in 1 2 3 4 5 6 7 8 9 10; do \
+		if curl -fsS http://127.0.0.1:8000/api/v1/health; then ok=1; break; fi; \
+		sleep 2; \
+	done; docker rm -f dtm-sr-api-healthcheck; test "$$ok" = "1"
 
 security: security-python ## Run local security gates that do not require external CLIs.
 

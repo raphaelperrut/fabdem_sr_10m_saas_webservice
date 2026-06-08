@@ -154,3 +154,57 @@ curl -F "file=@examples/fabdem_small.tif" http://localhost:8000/api/v1/jobs
 - Não copiar credenciais para imagem.
 - Não embutir dados grandes no repositório.
 - Modelos grandes devem ser baixados por script ou montados via volume, salvo releases controlados.
+
+## Sprint 10: Dockerfile API e worker
+
+O Sprint 10 materializa uma primeira imagem multi-stage única com targets separados para API e worker. A separação é operacional: API e worker usam o mesmo pacote Python e o mesmo domínio modular, mas têm comandos de entrada diferentes.
+
+### Targets
+
+| Target | Comando | Responsabilidade |
+|---|---|---|
+| `api` | `python -m uvicorn dtm_sr.interfaces.api.app:create_app --factory --host 0.0.0.0 --port 8000` | Servir a API REST pública. |
+| `worker` | `python -m dtm_sr.interfaces.worker` | Manter o processo de worker pronto para consumir jobs quando a fila persistente for introduzida. |
+
+A imagem instala dependências geoespaciais de sistema em Debian slim: GDAL, PROJ e GEOS. O pacote Python é instalado com os extras `api` e `geo`, sem copiar checkpoint, notebooks, `.env`, artifacts locais ou `node_modules` para o contexto da imagem.
+
+### Segurança do runtime
+
+Os targets `api` e `worker` rodam com usuário não-root `dtmsr`, UID `10001`. Diretórios de escrita controlados pela aplicação ficam em:
+
+- `/var/lib/dtm_sr/artifacts`
+- `/tmp/dtm_sr-uploads`
+
+Esses diretórios são criados durante o build e recebem ownership do usuário `dtmsr`.
+
+### Comandos locais
+
+```bash
+make docker-build-api
+make docker-build-worker
+make docker-healthcheck-api
+```
+
+Também é possível executar diretamente:
+
+```bash
+docker build --target api -t dtm-sr-api:local .
+docker build --target worker -t dtm-sr-worker:local .
+docker run --rm -p 8000:8000 -e AUTH_REQUIRED=false dtm-sr-api:local
+```
+
+Healthcheck da API:
+
+```bash
+curl http://127.0.0.1:8000/api/v1/health
+```
+
+### CI
+
+O workflow de pull request possui job `docker` com três gates:
+
+1. `docker_build_api`: build do target `api`.
+2. `docker_build_worker`: build do target `worker`.
+3. `container_healthcheck_api`: sobe o container da API e consulta `/api/v1/health`.
+
+O job também verifica que os containers não executam como root.
