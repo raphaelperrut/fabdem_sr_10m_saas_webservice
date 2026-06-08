@@ -681,3 +681,21 @@ O `FakePipelineWorker` prova o lifecycle ponta a ponta antes do modelo real e an
 O worker muda o job de `queued` para `running`, registra etapas observáveis e finaliza em `succeeded` quando o artifact fake é salvo. Em erro de stack, provider ou modelo, o job vai para `failed` com `FailureReason.code`, mensagem, `retryable` e o `step` em que a falha ocorreu.
 
 O artifact fake inicial é `fabdem_sr_10m_fake.asc`, um Esri ASCII Grid gerado sem dependências nativas. Esse exportador é temporário para o harness de engenharia; o produto COG definitivo entra em sprint posterior.
+
+
+## Exportador COG da saída final
+
+O produto raster final é exportado como `fabdem_sr_10m.tif` por `CogExporter`, um adapter de infraestrutura que implementa a porta `ModelOutputExporter`. A aplicação continua recebendo apenas `ModelOutputExportResult`, sem conhecer Rasterio/GDAL ou paths internos.
+
+Configuração padrão do artefato final:
+
+- arquivo público: `fabdem_sr_10m.tif`;
+- banda única com descrição `fabdem_sr_10m`;
+- `dtype=float32`;
+- `nodata=-9999.0`;
+- compressão `DEFLATE`;
+- tiling interno habilitado;
+- overviews internas quando a dimensão permite;
+- CRS e transform preservados de `ModelOutput.target_grid`.
+
+Após a escrita, o exportador tenta materializar o arquivo com o driver COG do GDAL quando disponível. Em ambientes sem esse driver, mantém um GeoTIFF interno tilado, comprimido e reabrível como fallback de infraestrutura. Em ambos os casos, ele reabre o raster em memória e valida `width`, `height`, `count`, CRS e transform antes de devolver os bytes para storage. Falhas de exportação usam `COG_EXPORT_ERROR`.
