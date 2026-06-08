@@ -1074,3 +1074,42 @@ python scripts/run_scientific_benchmark.py --config fixture-small --dry-run --se
 O workflow `scientific-benchmark` é manual por `workflow_dispatch`; ele não roda em PR comum. Os artifacts incluem a configuração usada, tabela CSV/JSON de métricas e relatório hidrológico.
 
 Leia: [Scientific benchmark](docs/science/SCIENTIFIC_BENCHMARK.md).
+
+## Beta fechado e documentação operacional
+
+Antes de operar em produção ou beta real, leia as limitações. O resultado é um MDT-SR 10 m derivado e experimental; não é LiDAR, não é MDT oficial e não deve sustentar decisões críticas sem QA e validação independente.
+
+Guias principais:
+
+- [Guia de instalação local](docs/operations/INSTALLATION_LOCAL.md)
+- [Guia de uso da API e UI](docs/operations/API_UI_USER_GUIDE.md)
+- [Guia operacional](docs/operations/OPERATOR_GUIDE.md)
+- [Troubleshooting operacional](docs/operations/TROUBLESHOOTING.md)
+- [Data card](docs/data/DATA_CARD.md)
+- [Limitações por domínio geomorfológico](docs/science/DOMAIN_LIMITATIONS.md)
+- [Política de releases](docs/release/RELEASE_POLICY.md)
+- [Decisão go/no-go do beta fechado](docs/release/BETA_GO_NO_GO.md)
+
+Fluxo fake local recomendado:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+Smoke operacional:
+
+```bash
+make compose-smoke
+make qa
+make security-python
+```
+
+O checkpoint real deve ficar fora do Git em `models/deepdem_model.ckpt`. O smoke manual do modelo só deve ser executado após cálculo e registro do SHA256 no model card.
+
+## Governança de release
+
+Toda release deve informar versão de produto, API, modelo e pipeline. Mudanças de comportamento devem atualizar [CHANGELOG.md](CHANGELOG.md), e contribuições devem seguir [CONTRIBUTING.md](CONTRIBUTING.md). Breaking changes exigem seção explícita no changelog, impacto, migração e owner.
+
+Nenhum beta deve avançar se houver risco P0 sem owner ou decisão registrada em [BETA_GO_NO_GO.md](docs/release/BETA_GO_NO_GO.md).
+

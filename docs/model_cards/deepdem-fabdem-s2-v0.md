@@ -114,3 +114,29 @@ O runner carrega o checkpoint via path configurável, usa modo de avaliação e 
 - `output_crs`, `output_transform`, `output_resolution`
 - `sentinel_provider`, `scene_dates`, `cloud_policy`
 - `warnings` e `quality_gate_status`
+
+## Benchmark e evidência atual
+
+O estado atual do modelo é experimental. O benchmark científico versionado em [SCIENTIFIC_BENCHMARK.md](../science/SCIENTIFIC_BENCHMARK.md) define os baselines bilinear e bicubic, métricas altimétricas, métricas geomorfológicas e avaliação hidrológica opcional quando houver referência adequada.
+
+Claims permitidos no beta:
+
+- o pipeline gera um raster derivado compatível com o grid alvo;
+- o fluxo fake é reprodutível em CI e Docker;
+- métricas só podem ser declaradas quando o relatório de benchmark correspondente estiver publicado.
+
+Claims não permitidos:
+
+- equivalência a LiDAR;
+- MDT verdadeiro de 10 m;
+- melhoria hidrológica sem referência;
+- generalização para domínios não testados.
+
+## Domínios avaliados e lacunas
+
+A lista de domínios testados, domínios sem evidência suficiente e regras de claim fica em [DOMAIN_LIMITATIONS.md](../science/DOMAIN_LIMITATIONS.md). No beta fechado, fixtures pequenas validam reprodutibilidade de software, não desempenho científico regional.
+
+## Dados e licenças
+
+A rastreabilidade de FABDEM, Sentinel-2, fixtures e referências opcionais fica no [Data Card](../data/DATA_CARD.md). Cada execução real deve registrar fonte, versão, provider, scene ids, cloud cover, checksum quando aplicável e status de revisão de licença.
+
