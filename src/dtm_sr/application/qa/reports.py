@@ -12,7 +12,7 @@ from typing import Any
 
 from dtm_sr.application.dtos import ValidationIssueDTO
 from dtm_sr.application.ports import ArtifactMetadata, ModelOutput, SceneMetadata
-from dtm_sr.application.validation import InputValidationIssue
+from dtm_sr.application.validation import InputValidationIssue, OutputValidationIssue
 from dtm_sr.domain import RasterSpec
 
 TECHNICAL_METADATA_SCHEMA_VERSION = "metadata.v1"
@@ -69,7 +69,9 @@ class QAReportRequest:
     input_statistics: Mapping[str, Any]
     output_metadata: Mapping[str, Any] = field(default_factory=dict)
     sentinel_scenes: Sequence[SceneMetadata] = ()
-    warnings: Sequence[InputValidationIssue | ValidationIssueDTO | Mapping[str, Any]] = ()
+    warnings: Sequence[
+        InputValidationIssue | OutputValidationIssue | ValidationIssueDTO | Mapping[str, Any]
+    ] = ()
     related_artifacts: Sequence[ArtifactMetadata] = ()
     generated_at: datetime = field(default_factory=_utc_now)
 
@@ -262,9 +264,16 @@ def _scene_qa_dict(scene: SceneMetadata) -> dict[str, JsonValue]:
 
 
 def _warning_dict(
-    warning: InputValidationIssue | ValidationIssueDTO | Mapping[str, Any],
+    warning: InputValidationIssue | OutputValidationIssue | ValidationIssueDTO | Mapping[str, Any],
 ) -> dict[str, JsonValue]:
     if isinstance(warning, InputValidationIssue):
+        return {
+            "code": warning.code.value,
+            "severity": warning.severity.value,
+            "message": warning.message,
+            "details": _to_json_value(warning.details),
+        }
+    if isinstance(warning, OutputValidationIssue):
         return {
             "code": warning.code.value,
             "severity": warning.severity.value,

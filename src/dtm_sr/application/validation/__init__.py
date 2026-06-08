@@ -9,6 +9,15 @@ from dtm_sr.application.validation.input_raster import (
     InputValidationReport,
     InputValidationSeverity,
 )
+from dtm_sr.application.validation.output_raster import (
+    OutputValidationIssue,
+    OutputValidationIssueCode,
+    OutputValidationPolicy,
+    OutputValidationReport,
+    OutputValidationRequest,
+    OutputValidationSeverity,
+    OutputValidator,
+)
 
 __all__ = [
     "FabdemInputValidator",
@@ -18,4 +27,11 @@ __all__ = [
     "InputValidationReport",
     "InputValidationSeverity",
     "InputRasterValidator",
+    "OutputValidationIssue",
+    "OutputValidationIssueCode",
+    "OutputValidationPolicy",
+    "OutputValidationReport",
+    "OutputValidationRequest",
+    "OutputValidationSeverity",
+    "OutputValidator",
 ]

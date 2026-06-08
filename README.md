@@ -742,3 +742,27 @@ registrados em log estruturado com `event=artifact_downloaded`, `job_id`, `artif
 `correlation_id`.
 
 Artifacts inexistentes retornam envelope padronizado com `ARTIFACT_NOT_FOUND` e status `404`.
+
+## Validação de integridade do output
+
+A camada `application.validation` contém `OutputValidator`, que valida o raster final antes de ele
+ser entregue como sucesso operacional. A validação é configurada por `OutputValidationPolicy` e roda
+sobre dados e metadados já produzidos pelo pipeline, sem abrir arquivos e sem depender de Rasterio.
+
+Validações bloqueantes incluem:
+
+- valores `NaN` ou `Inf` fora da máscara inválida;
+- CRS inesperado;
+- resolução diferente da grade alvo além da tolerância configurada;
+- bounds estruturalmente inválidos ou incompatíveis com a grade esperada;
+- nodata não finito;
+- ausência de pixels válidos.
+
+Warnings de plausibilidade são não bloqueantes e entram no QA, por exemplo intervalo altimétrico
+extremo ou valores fora da faixa configurada. O relatório de validação separa `errors` de `warnings`,
+expõe estatísticas como `min`, `max`, `mean`, contagem de pixels válidos/nodata e pode ser serializado
+para `qa_report.json`.
+
+O `FakePipelineWorker` executa essa validação no step `quality_check`, antes de registrar o artifact
+de saída. Se houver erro bloqueante, o job é marcado como `failed` com `INVALID_OUTPUT_RASTER` e o
+artifact inválido não é entregue como sucesso.
