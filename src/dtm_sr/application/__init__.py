@@ -100,6 +100,21 @@ from dtm_sr.application.quotas import (
     QuotaService,
     QuotaUsage,
 )
+from dtm_sr.application.science import (
+    BaselineConfig,
+    BaselineMethod,
+    BaselineResult,
+    BenchmarkMetricReport,
+    DEMBaselineBuilder,
+    ElevationMetrics,
+    GeomorphologicalMetrics,
+    HydroConditioningMethod,
+    HydrologyEvaluationReport,
+    HydrologyEvaluator,
+    HydrologyMetrics,
+    MetricsCalculator,
+    MetricsExport,
+)
 from dtm_sr.application.use_cases import (
     CreateJob,
     CreateJobCommand,
@@ -143,6 +158,19 @@ from dtm_sr.application.workers import (
 )
 
 __all__ = [
+    "BaselineConfig",
+    "BaselineMethod",
+    "BaselineResult",
+    "BenchmarkMetricReport",
+    "DEMBaselineBuilder",
+    "ElevationMetrics",
+    "GeomorphologicalMetrics",
+    "HydroConditioningMethod",
+    "HydrologyEvaluationReport",
+    "HydrologyEvaluator",
+    "HydrologyMetrics",
+    "MetricsCalculator",
+    "MetricsExport",
     "DEFAULT_MAX_CONCURRENT_JOBS_PER_OWNER",
     "DEFAULT_MAX_JOBS_PER_PERIOD_PER_OWNER",
     "DEFAULT_QUOTA_PERIOD_SECONDS",

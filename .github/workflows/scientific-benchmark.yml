@@ -1,0 +1,59 @@
+name: scientific-benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      benchmark_config:
+        description: Dataset or benchmark config identifier
+        required: true
+        default: fixture-small
+      dry_run:
+        description: Run tiny deterministic fixture instead of expensive benchmark
+        required: true
+        type: boolean
+        default: true
+      seed:
+        description: Reproducibility seed recorded in all reports
+        required: true
+        default: '0'
+
+permissions:
+  contents: read
+
+jobs:
+  scientific-benchmark:
+    name: scientific-benchmark
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install benchmark dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e '.[dev]'
+
+      - name: Run scientific benchmark
+        run: >-
+          python scripts/run_scientific_benchmark.py
+          --config '${{ inputs.benchmark_config }}'
+          --output-dir benchmark-artifacts
+          ${{ inputs.dry_run && '--dry-run' || '' }}
+          --seed '${{ inputs.seed }}'
+
+      - name: Upload benchmark artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: scientific-benchmark-artifacts
+          path: benchmark-artifacts
+          if-no-files-found: error
+          retention-days: 14
