@@ -49,8 +49,8 @@ class RasterioInputStackGeoTiffExporter:
         """Write stack to an in-memory multiband GeoTIFF and return bytes."""
         _ensure_stack_matches_schema(stack, self._schema)
         try:
-            from rasterio import MemoryFile  # type: ignore[import-untyped]
-            from rasterio.transform import Affine  # type: ignore[import-untyped]
+            from rasterio import MemoryFile
+            from rasterio.transform import Affine
         except ImportError as exc:  # pragma: no cover - exercised only without rasterio installed
             raise ApplicationError(
                 ApplicationErrorCode.INPUT_STACK_EXPORT_ERROR,
