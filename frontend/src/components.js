@@ -1,0 +1,157 @@
+const STATUS_LABELS = {
+  empty: "Aguardando arquivo",
+  validating: "Validando entrada",
+  created: "Job criado",
+  queued: "Na fila",
+  running: "Processando",
+  succeeded: "Concluído",
+  failed: "Falha",
+  canceled: "Cancelado",
+};
+
+const STEP_LABELS = {
+  upload: "1. Enviar MDT",
+  processing: "2. Acompanhar processamento",
+  results: "3. Baixar resultados",
+};
+
+export function renderUploadForm(root, state) {
+  root.innerHTML = `
+    <section class="upload-form" data-component="upload-form">
+      <p class="step-label">${STEP_LABELS.upload}</p>
+      <h2>Enviar FABDEM/MDT 30 m</h2>
+      <p>
+        Use um GeoTIFF ou COG com CRS, transform e nodata válidos. O serviço recusará
+        entradas fora dos limites do MVP antes de criar custos de processamento.
+      </p>
+      <form id="job-upload-form">
+        <label for="raster-file">Arquivo de entrada</label>
+        <input id="raster-file" name="file" type="file" accept=".tif,.tiff" required />
+        <button type="submit" ${state.isSubmitting ? "disabled" : ""}>
+          ${state.isSubmitting ? "Enviando..." : "Criar job"}
+        </button>
+      </form>
+      <p class="microcopy">
+        O resultado é um MDT-SR 10 m derivado e experimental. Ele não é um MDT oficial,
+        não substitui LiDAR e deve ser avaliado com o QA report.
+      </p>
+    </section>
+  `;
+}
+
+export function renderJobTimeline(root, job) {
+  const status = job?.status || "empty";
+  const percent = job?.progress?.percent || 0;
+  const currentStep = job?.progress?.current_step || "Aguardando upload";
+
+  root.innerHTML = `
+    <section class="job-timeline" data-component="job-timeline" aria-live="polite">
+      <p class="step-label">${STEP_LABELS.processing}</p>
+      <h2>Acompanhar processamento</h2>
+      <ol class="timeline">
+        ${timelineItem("created", status, "Upload recebido")}
+        ${timelineItem("queued", status, "Na fila do worker")}
+        ${timelineItem("running", status, "Processando stack e inferência")}
+        ${timelineItem("succeeded", status, "Artefatos disponíveis")}
+      </ol>
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
+        <span style="width: ${percent}%"></span>
+      </div>
+      <p><strong>Status:</strong> ${STATUS_LABELS[status] || status}</p>
+      <p><strong>Etapa atual:</strong> ${currentStep}</p>
+    </section>
+  `;
+}
+
+export function renderResultArtifacts(root, artifactsResponse, apiClient) {
+  const artifacts = artifactsResponse?.artifacts || [];
+  const artifactItems = artifacts.map((artifact) => renderArtifactItem(artifact, apiClient)).join("");
+
+  root.innerHTML = `
+    <section class="result-artifacts" data-component="result-artifacts">
+      <p class="step-label">${STEP_LABELS.results}</p>
+      <h2>Baixar resultados</h2>
+      <p>
+        Baixe o raster final, metadata técnica e QA report quando estiverem registrados.
+        Downloads usam apenas o endpoint público de artefatos.
+      </p>
+      <ul class="artifact-list">
+        ${artifactItems || '<li class="empty-state">Nenhum artifact registrado ainda.</li>'}
+      </ul>
+    </section>
+  `;
+}
+
+export function renderErrorState(root, error) {
+  if (!error) {
+    root.innerHTML = "";
+    return;
+  }
+
+  const nextAction = error.retryable
+    ? "Revise a entrada e tente novamente. Se persistir, acompanhe o status do job."
+    : "Corrija o arquivo ou escolha outro recorte antes de criar um novo job.";
+
+  root.innerHTML = `
+    <section class="error-state" data-component="error-state" role="alert">
+      <h2>Não foi possível continuar</h2>
+      <p><strong>Código:</strong> ${escapeHtml(error.code || "UNKNOWN_ERROR")}</p>
+      <p>${escapeHtml(error.message || "Erro inesperado.")}</p>
+      <p><strong>Próxima ação:</strong> ${nextAction}</p>
+    </section>
+  `;
+}
+
+export function renderWarnings(root, warnings) {
+  if (!warnings?.length) {
+    return;
+  }
+
+  const items = warnings
+    .map((warning) => `<li>${escapeHtml(warning.code)} — ${escapeHtml(warning.message)}</li>`)
+    .join("");
+  root.insertAdjacentHTML(
+    "beforeend",
+    `<aside class="warnings"><h3>Warnings iniciais</h3><ul>${items}</ul></aside>`,
+  );
+}
+
+function timelineItem(step, status, label) {
+  const isActive = status === step || (status === "running" && step === "running");
+  const isDone = status === "succeeded" || doneSteps(status).includes(step);
+  const cssClass = isActive ? "active" : isDone ? "done" : "pending";
+  return `<li class="${cssClass}"><span>${label}</span></li>`;
+}
+
+function doneSteps(status) {
+  if (status === "created") return ["created"];
+  if (status === "queued") return ["created", "queued"];
+  if (status === "running") return ["created", "queued", "running"];
+  return [];
+}
+
+function renderArtifactItem(artifact, apiClient) {
+  const downloadUrl = apiClient.downloadUrl(artifact.links.download);
+  return `
+    <li>
+      <strong>${escapeHtml(artifact.filename)}</strong>
+      <span>${escapeHtml(artifact.type)} · ${formatBytes(artifact.size_bytes)}</span>
+      <a href="${downloadUrl}" download>Baixar</a>
+    </li>
+  `;
+}
+
+function formatBytes(sizeBytes) {
+  if (sizeBytes < 1024) return `${sizeBytes} B`;
+  if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
+  return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#039;");
+}

@@ -1,0 +1,99 @@
+"""Contract tests for the static frontend MVP."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FRONTEND = ROOT / "frontend"
+INDEX_HTML = FRONTEND / "index.html"
+API_CLIENT = FRONTEND / "src" / "api-client.js"
+COMPONENTS = FRONTEND / "src" / "components.js"
+APP = FRONTEND / "src" / "app.js"
+README = FRONTEND / "README.md"
+
+PUBLIC_ENDPOINTS = (
+    "/api/v1",
+    "/jobs",
+    "/artifacts",
+    "/download",
+)
+FORBIDDEN_ENDPOINT_FRAGMENTS = (
+    "/internal",
+    "/storage",
+    "local://",
+    "file://",
+    "artifact_storage",
+)
+
+
+def read_text(path: Path) -> str:
+    """Read a frontend source file."""
+    return path.read_text(encoding="utf-8")
+
+
+def test_component_upload_form() -> None:
+    """The MVP exposes a public API upload form and honest limitation copy."""
+    html = read_text(INDEX_HTML)
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+
+    assert 'id="upload-root"' in html
+    assert 'data-component="upload-form"' in components
+    assert 'type="file"' in components
+    assert 'accept=".tif,.tiff"' in components
+    assert "apiClient.createJob(file)" in app
+    assert "não substitui LiDAR" in components
+    assert "MDT oficial" in components
+
+
+def test_component_job_timeline() -> None:
+    """The timeline polls public job status without requiring manual refresh."""
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+    api_client = read_text(API_CLIENT)
+
+    assert 'data-component="job-timeline"' in components
+    assert "window.setInterval" in app
+    assert "apiClient.getJob(jobId)" in app
+    assert "listArtifacts(jobId)" in app
+    assert "getJob(jobId)" in api_client
+    assert "GET" not in app or "fetch" not in app
+
+
+def test_component_error_state() -> None:
+    """Standard API errors are rendered with a recommended next action."""
+    components = read_text(COMPONENTS)
+    api_client = read_text(API_CLIENT)
+
+    assert 'data-component="error-state"' in components
+    assert "Próxima ação" in components
+    assert "ApiClientError" in api_client
+    assert "payload.error" in api_client
+    assert "retryable" in components
+
+
+def test_frontend_uses_only_public_api_contracts() -> None:
+    """The UI must not call internal endpoints or expose storage paths."""
+    combined = "\n".join(
+        read_text(path) for path in (INDEX_HTML, API_CLIENT, COMPONENTS, APP, README)
+    )
+
+    for endpoint in PUBLIC_ENDPOINTS:
+        assert endpoint in combined
+    for forbidden in FORBIDDEN_ENDPOINT_FRAGMENTS:
+        assert forbidden not in combined
+    assert "artifact.links.download" in combined
+    assert 'downloadPath.startsWith("/api/v1/jobs/")' in combined
+
+
+def test_frontend_result_screen_uses_download_links_from_api() -> None:
+    """Artifact downloads are based on public links returned by the API."""
+    components = read_text(COMPONENTS)
+    api_client = read_text(API_CLIENT)
+
+    assert 'data-component="result-artifacts"' in components
+    assert "artifact.links.download" in components
+    assert "apiClient.downloadUrl" in components
+    assert "downloadUrl(downloadPath)" in api_client
+    assert "encodeURIComponent(jobId)" in api_client

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>DTM-SR MVP</title>
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <main class="app-shell" data-testid="frontend-app">
+      <header class="hero">
+        <p class="eyebrow">DTM-SR SaaS Web Service</p>
+        <h1>Gerar MDT-SR derivado em três etapas</h1>
+        <p class="hero-copy">
+          Envie um FABDEM/MDT 30 m, acompanhe o processamento assíncrono e baixe os
+          artefatos auditáveis. O resultado é um produto derivado experimental e não
+          substitui LiDAR, MDT oficial ou validação local.
+        </p>
+      </header>
+
+      <section class="step-layout" aria-label="Fluxo MVP em três etapas">
+        <article id="upload-root" class="card"></article>
+        <article id="timeline-root" class="card"></article>
+        <article id="result-root" class="card"></article>
+      </section>
+
+      <section id="error-root" class="error-region" aria-live="polite"></section>
+    </main>
+
+    <script type="module" src="./src/app.js"></script>
+  </body>
+</html>
