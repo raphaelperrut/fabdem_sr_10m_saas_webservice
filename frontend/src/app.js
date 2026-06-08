@@ -1,5 +1,6 @@
 import { createApiClient } from "./api-client.js";
 import {
+  findJsonArtifact,
   renderErrorState,
   renderJobTimeline,
   renderResultArtifacts,
@@ -13,6 +14,8 @@ const state = {
   isSubmitting: false,
   job: null,
   artifacts: null,
+  metadata: null,
+  qaReport: null,
   error: null,
   pollHandle: null,
 };
@@ -28,7 +31,10 @@ render();
 function render() {
   renderUploadForm(uploadRoot, state);
   renderJobTimeline(timelineRoot, state.job);
-  renderResultArtifacts(resultRoot, state.artifacts, apiClient);
+  renderResultArtifacts(resultRoot, state.artifacts, apiClient, {
+    metadata: state.metadata,
+    qaReport: state.qaReport,
+  });
   renderErrorState(errorRoot, state.error);
   attachUploadHandler();
 }
@@ -42,6 +48,8 @@ function attachUploadHandler() {
 
     state.isSubmitting = true;
     state.error = null;
+    state.metadata = null;
+    state.qaReport = null;
     render();
 
     try {
@@ -81,6 +89,7 @@ async function refreshJob(jobId) {
     if (["succeeded", "failed", "canceled"].includes(state.job.status)) {
       stopPolling();
       state.artifacts = await apiClient.listArtifacts(jobId);
+      await loadResultReports(state.artifacts);
     }
     render();
   } catch (error) {
@@ -88,4 +97,17 @@ async function refreshJob(jobId) {
     state.error = error;
     render();
   }
+}
+
+async function loadResultReports(artifactsResponse) {
+  const artifacts = artifactsResponse?.artifacts || [];
+  const metadataArtifact = findJsonArtifact(artifacts, "metadata.json");
+  const qaReportArtifact = findJsonArtifact(artifacts, "qa_report.json");
+
+  state.metadata = metadataArtifact
+    ? await apiClient.downloadJson(metadataArtifact.links.download)
+    : null;
+  state.qaReport = qaReportArtifact
+    ? await apiClient.downloadJson(qaReportArtifact.links.download)
+    : null;
 }

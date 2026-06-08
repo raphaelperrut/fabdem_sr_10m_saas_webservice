@@ -15,6 +15,9 @@ const STEP_LABELS = {
   results: "3. Baixar resultados",
 };
 
+const PREVIEW_ARTIFACT_TYPES = new Set(["thumbnail", "hillshade", "preview", "result_thumbnail"]);
+const JSON_ARTIFACT_FILENAMES = new Set(["metadata.json", "qa_report.json"]);
+
 export function renderUploadForm(root, state) {
   root.innerHTML = `
     <section class="upload-form" data-component="upload-form">
@@ -63,7 +66,7 @@ export function renderJobTimeline(root, job) {
   `;
 }
 
-export function renderResultArtifacts(root, artifactsResponse, apiClient) {
+export function renderResultArtifacts(root, artifactsResponse, apiClient, previewContext = {}) {
   const artifacts = artifactsResponse?.artifacts || [];
   const artifactItems = artifacts.map((artifact) => renderArtifactItem(artifact, apiClient)).join("");
 
@@ -75,11 +78,22 @@ export function renderResultArtifacts(root, artifactsResponse, apiClient) {
         Baixe o raster final, metadata técnica e QA report quando estiverem registrados.
         Downloads usam apenas o endpoint público de artefatos.
       </p>
+      ${renderResultPreviewMarkup(artifacts, apiClient)}
+      ${renderMetadataPanelMarkup(previewContext.metadata, previewContext.qaReport)}
       <ul class="artifact-list">
         ${artifactItems || '<li class="empty-state">Nenhum artifact registrado ainda.</li>'}
       </ul>
     </section>
   `;
+}
+
+export function renderResultPreview(root, artifactsResponse, apiClient) {
+  const artifacts = artifactsResponse?.artifacts || [];
+  root.innerHTML = renderResultPreviewMarkup(artifacts, apiClient);
+}
+
+export function renderMetadataPanel(root, metadata, qaReport) {
+  root.innerHTML = renderMetadataPanelMarkup(metadata, qaReport);
 }
 
 export function renderErrorState(root, error) {
@@ -116,6 +130,100 @@ export function renderWarnings(root, warnings) {
   );
 }
 
+export function findPreviewArtifact(artifacts) {
+  return artifacts.find((artifact) => {
+    const type = String(artifact.type || "").toLowerCase();
+    const filename = String(artifact.filename || "").toLowerCase();
+    const contentType = String(artifact.content_type || "").toLowerCase();
+    return (
+      PREVIEW_ARTIFACT_TYPES.has(type) ||
+      filename.includes("thumbnail") ||
+      filename.includes("hillshade") ||
+      contentType.startsWith("image/")
+    );
+  });
+}
+
+export function findJsonArtifact(artifacts, filename) {
+  return artifacts.find((artifact) => String(artifact.filename || "").toLowerCase() === filename);
+}
+
+export function isReportArtifact(artifact) {
+  return JSON_ARTIFACT_FILENAMES.has(String(artifact.filename || "").toLowerCase());
+}
+
+function renderResultPreviewMarkup(artifacts, apiClient) {
+  const previewArtifact = findPreviewArtifact(artifacts);
+  if (!previewArtifact) {
+    return `
+      <section class="result-preview empty-preview" data-component="result-preview">
+        <h3>Preview simples</h3>
+        <p>Preview ainda não disponível. Baixe o QA report antes de usar o raster final.</p>
+      </section>
+    `;
+  }
+
+  const previewUrl = apiClient.downloadUrl(previewArtifact.links.download);
+  return `
+    <section class="result-preview" data-component="result-preview">
+      <h3>Preview simples</h3>
+      <img src="${previewUrl}" alt="Preview leve do resultado por thumbnail ou hillshade" loading="lazy" />
+      <p class="microcopy">
+        Preview informativo gerado pelo backend. Não há ferramentas de edição cartográfica no MVP.
+      </p>
+    </section>
+  `;
+}
+
+function renderMetadataPanelMarkup(metadata, qaReport) {
+  const grid = extractGrid(metadata, qaReport);
+  const warnings = extractWarnings(metadata, qaReport);
+  const areaLabel = grid.area_square_meters ? `${formatNumber(grid.area_square_meters)} m²` : "não registrado";
+  const resolutionLabel = grid.resolution ? grid.resolution.join(" × ") : "não registrada";
+  const crsLabel = grid.crs || "não registrado";
+  const warningItems = warnings.map((warning) => `<li>${escapeHtml(warning)}</li>`).join("");
+
+  return `
+    <section class="metadata-panel" data-component="metadata-panel">
+      <h3>Metadados essenciais</h3>
+      <dl>
+        <div><dt>Área</dt><dd>${escapeHtml(areaLabel)}</dd></div>
+        <div><dt>Resolução</dt><dd>${escapeHtml(resolutionLabel)}</dd></div>
+        <div><dt>CRS</dt><dd>${escapeHtml(crsLabel)}</dd></div>
+      </dl>
+      <aside class="warnings preview-warnings">
+        <h4>Warnings antes do download</h4>
+        <ul>${warningItems || "<li>Nenhum warning reportado.</li>"}</ul>
+      </aside>
+    </section>
+  `;
+}
+
+function extractGrid(metadata, qaReport) {
+  const grid = qaReport?.output?.grid || metadata?.output?.model_output?.target_grid || {};
+  const resolution = Array.isArray(grid.resolution) ? grid.resolution.map(String) : null;
+  const width = Number(grid.width || 0);
+  const height = Number(grid.height || 0);
+  const resolutionX = Number(grid.resolution?.[0] || 0);
+  const resolutionY = Number(grid.resolution?.[1] || 0);
+  const areaSquareMeters = width > 0 && height > 0 ? width * height * resolutionX * resolutionY : null;
+
+  return {
+    area_square_meters: areaSquareMeters,
+    resolution,
+    crs: grid.crs,
+  };
+}
+
+function extractWarnings(metadata, qaReport) {
+  const warnings = qaReport?.warnings || metadata?.warnings || [];
+  return warnings.map((warning) => {
+    const code = warning.code || "WARNING";
+    const message = warning.message || "Warning sem mensagem.";
+    return `${code} — ${message}`;
+  });
+}
+
 function timelineItem(step, status, label) {
   const isActive = status === step || (status === "running" && step === "running");
   const isDone = status === "succeeded" || doneSteps(status).includes(step);
@@ -145,6 +253,10 @@ function formatBytes(sizeBytes) {
   if (sizeBytes < 1024) return `${sizeBytes} B`;
   if (sizeBytes < 1024 * 1024) return `${(sizeBytes / 1024).toFixed(1)} KB`;
   return `${(sizeBytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatNumber(value) {
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value);
 }
 
 function escapeHtml(value) {

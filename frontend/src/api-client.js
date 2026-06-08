@@ -48,21 +48,49 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL) {
       return request(`/jobs/${encodeURIComponent(jobId)}/artifacts`);
     },
 
-    downloadUrl(downloadPath) {
-      if (!downloadPath.startsWith("/api/v1/jobs/")) {
+    async downloadJson(downloadPath) {
+      const response = await fetch(validateDownloadPath(downloadPath));
+      const contentType = response.headers.get("content-type") || "";
+
+      if (!response.ok) {
+        const payload = contentType.includes("application/json") ? await response.json() : {};
+        throw new ApiClientError(payload.error, response.status);
+      }
+
+      if (!contentType.includes("application/json")) {
         throw new ApiClientError(
           {
-            code: "INVALID_DOWNLOAD_LINK",
-            message: "Link de download inválido.",
-            details: { downloadPath },
+            code: "UNEXPECTED_ARTIFACT_CONTENT_TYPE",
+            message: "O artifact baixado não contém JSON válido.",
+            details: { contentType },
             retryable: false,
           },
-          400,
+          422,
         );
       }
-      return downloadPath;
+
+      return response.json();
+    },
+
+    downloadUrl(downloadPath) {
+      return validateDownloadPath(downloadPath);
     },
   };
+}
+
+function validateDownloadPath(downloadPath) {
+  if (!downloadPath.startsWith("/api/v1/jobs/")) {
+    throw new ApiClientError(
+      {
+        code: "INVALID_DOWNLOAD_LINK",
+        message: "Link de download inválido.",
+        details: { downloadPath },
+        retryable: false,
+      },
+      400,
+    );
+  }
+  return downloadPath;
 }
 
 export { DEFAULT_API_BASE_URL };
