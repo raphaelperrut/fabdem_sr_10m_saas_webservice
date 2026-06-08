@@ -25,6 +25,7 @@
 - [Checklist de revisão UX do MVP](ux/UX_REVIEW_CHECKLIST.md)
 - [Teste exploratório UX com fixture](ux/EXPLORATORY_TEST_WITH_FIXTURE.md)
 - [Docker e reprodutibilidade](09_DOCKER_REPRODUTIBILIDADE.md)
+- [Scientific benchmark](science/SCIENTIFIC_BENCHMARK.md)
 - [Referências científicas e técnicas](11_REFERENCIAS_CIENTIFICAS_E_TECNICAS.md)
 - [Auditoria crítica do POC](13_AUDITORIA_POC_NOTEBOOK_MODELO.md)
 - [Checklist de release](release/RELEASE_CHECKLIST.md)

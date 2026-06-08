@@ -1059,3 +1059,18 @@ Then validate the model metadata/hash with:
 ```bash
 python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
 ```
+
+
+## Benchmark científico manual
+
+O Sprint 11 adiciona um benchmark científico manual para comparar o MDT-SR derivado com baselines clássicos no mesmo grid e na mesma AOI. O fluxo inclui baselines bilinear e bicubic, condicionamento hidrológico clássico opcional separado da interpolação, métricas altimétricas, métricas geomorfológicas e avaliação hidrológica apenas quando houver referência adequada.
+
+Dry-run local com fixture pequena:
+
+```bash
+python scripts/run_scientific_benchmark.py --config fixture-small --dry-run --seed 0 --output-dir benchmark-artifacts
+```
+
+O workflow `scientific-benchmark` é manual por `workflow_dispatch`; ele não roda em PR comum. Os artifacts incluem a configuração usada, tabela CSV/JSON de métricas e relatório hidrológico.
+
+Leia: [Scientific benchmark](docs/science/SCIENTIFIC_BENCHMARK.md).
