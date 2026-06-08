@@ -60,3 +60,10 @@ Gerar um MDT-SR 10 m derivado de FABDEM 30 m e Sentinel-2 RGB/NIR/NDVI para apoi
 - Estatísticas do input stack.
 - CRS/resolução/transform do output.
 - Data e provider das imagens Sentinel-2.
+
+## Evidência, benchmark e limitações S12
+
+O benchmark científico de referência fica em [SCIENTIFIC_BENCHMARK.md](science/SCIENTIFIC_BENCHMARK.md). O model card operacional completo fica em [deepdem-fabdem-s2-v0.md](model_cards/deepdem-fabdem-s2-v0.md), e o data card fica em [DATA_CARD.md](data/DATA_CARD.md).
+
+Nenhum claim de ganho deve ser publicado sem baseline comparável, métrica, domínio geomorfológico e referência adequada. Domínios sem evidência suficiente estão listados em [DOMAIN_LIMITATIONS.md](science/DOMAIN_LIMITATIONS.md).
+

@@ -12,11 +12,33 @@ REQUIRED_SNIPPETS = {
         "docker compose up --build",
         "make compose-smoke",
         "models/deepdem_model.ckpt",
+        "docs/operations/INSTALLATION_LOCAL.md",
+        "docs/release/BETA_GO_NO_GO.md",
     ],
     "docs/09_DOCKER_REPRODUTIBILIDADE.md": [
         "scripts/bootstrap_local.sh",
         "fake provider",
         "fake model",
+    ],
+    "docs/operations/INSTALLATION_LOCAL.md": [
+        "docker compose up --build",
+        "scripts/bootstrap_local.sh",
+        "make compose-smoke",
+    ],
+    "docs/operations/API_UI_USER_GUIDE.md": [
+        "Authorization: Bearer dev-token",
+        "/api/v1/jobs",
+        "qa_report.json",
+    ],
+    "docs/operations/TROUBLESHOOTING.md": [
+        "401",
+        "413",
+        "422",
+    ],
+    "docs/release/BETA_GO_NO_GO.md": [
+        "full_e2e_fake_pipeline",
+        "docker_compose_smoke",
+        "security_scan_green_or_justified",
     ],
     "scripts/bootstrap_local.sh": [
         "docker compose up --build",

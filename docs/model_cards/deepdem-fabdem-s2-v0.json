@@ -27,5 +27,21 @@
       "input_schema_version",
       "channel_order"
     ]
+  },
+  "governance": {
+    "benchmark_document": "docs/science/SCIENTIFIC_BENCHMARK.md",
+    "data_card": "docs/data/DATA_CARD.md",
+    "domain_limitations": "docs/science/DOMAIN_LIMITATIONS.md",
+    "release_policy": "docs/release/RELEASE_POLICY.md",
+    "allowed_claims": [
+      "derived experimental 10 m DTM-SR output",
+      "reproducible fake pipeline smoke",
+      "metrics only when benchmark artifacts are published"
+    ],
+    "forbidden_claims": [
+      "LiDAR equivalence",
+      "official DTM replacement",
+      "hydrological improvement without reference"
+    ]
   }
 }
