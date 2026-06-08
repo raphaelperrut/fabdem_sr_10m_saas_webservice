@@ -19,8 +19,14 @@ def test_pull_request_workflow_runs_security_scans() -> None:
     workflow = WORKFLOW.read_text(encoding="utf-8")
 
     assert "  security:" in workflow
-    assert "gitleaks/gitleaks-action" in workflow
-    assert "python -m pip_audit --strict" in workflow
+    assert "Install Gitleaks" in workflow
+    assert "gitleaks detect" in workflow
+    assert "--config .gitleaks.toml" in workflow
+    assert "--redact" in workflow
+    assert "python -m pip freeze --exclude-editable" in workflow
+    assert "python -m pip_audit -r .pip-audit-requirements.txt" in workflow
+    assert "--strict" in workflow
+    assert "--progress-spinner off" in workflow
     assert "python -m bandit -r src scripts" in workflow
     assert "--baseline security/bandit-baseline.json" in workflow
 
