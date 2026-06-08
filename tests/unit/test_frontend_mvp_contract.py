@@ -133,3 +133,36 @@ def test_metadata_panel_shows_resolution_and_warnings() -> None:
     assert "extractWarnings" in components
     assert "apiClient.downloadJson(metadataArtifact.links.download)" in app
     assert "apiClient.downloadJson(qaReportArtifact.links.download)" in app
+
+
+def test_playwright_e2e_is_configured_for_fake_pipeline() -> None:
+    """Playwright E2E covers fake pipeline success and validation failure offline."""
+    package_json = read_text(FRONTEND / "package.json")
+    config = read_text(FRONTEND / "playwright.config.js")
+    spec = read_text(FRONTEND / "e2e" / "frontend-mvp.spec.js")
+    server = read_text(FRONTEND / "e2e" / "serve.mjs")
+
+    assert '"@playwright/test"' in package_json
+    assert '"test:e2e": "playwright test"' in package_json
+    assert "webServer" in config
+    assert 'screenshot: "only-on-failure"' in config
+    assert 'trace: "retain-on-failure"' in config
+    assert "frontend-e2e-server listening" in server
+    assert "e2e_user_submits_job_and_downloads_fake_result" in spec
+    assert "e2e_invalid_upload_shows_actionable_error" in spec
+    assert "page.route" in spec
+    assert "Sentinel" not in spec
+    assert "checkpoint" not in spec
+
+
+def test_pull_request_workflow_runs_frontend_e2e() -> None:
+    """Pull request CI executes Playwright and uploads diagnostics on failure."""
+    workflow = read_text(ROOT / ".github" / "workflows" / "pull-request.yml")
+
+    assert "frontend-e2e:" in workflow
+    assert "npm install" in workflow
+    assert "npx playwright install --with-deps chromium" in workflow
+    assert "npm run test:e2e" in workflow
+    assert "playwright-diagnostics" in workflow
+    assert "frontend/playwright-report" in workflow
+    assert "frontend/test-results" in workflow

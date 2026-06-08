@@ -240,11 +240,13 @@ function doneSteps(status) {
 
 function renderArtifactItem(artifact, apiClient) {
   const downloadUrl = apiClient.downloadUrl(artifact.links.download);
+  const filename = artifact.filename || "artifact.bin";
+
   return `
     <li>
-      <strong>${escapeHtml(artifact.filename)}</strong>
+      <strong>${escapeHtml(filename)}</strong>
       <span>${escapeHtml(artifact.type)} · ${formatBytes(artifact.size_bytes)}</span>
-      <a href="${downloadUrl}" download>Baixar</a>
+      <a href="${downloadUrl}" download="${escapeHtml(filename)}">Baixar</a>
     </li>
   `;
 }

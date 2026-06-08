@@ -35,3 +35,7 @@ htmlcov/
 build/
 dist/
 *.egg-info/
+# Frontend
+frontend/node_modules/
+frontend/playwright-report/
+frontend/test-results/

@@ -1,0 +1,15 @@
+{
+  "name": "dtm-sr-frontend-mvp",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node --check src/api-client.js && node --check src/components.js && node --check src/app.js && node --check e2e/serve.mjs && node --check playwright.config.js && node --check e2e/frontend-mvp.spec.js",
+    "serve": "node e2e/serve.mjs",
+    "test:e2e": "playwright test",
+    "test:e2e:headed": "playwright test --headed"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.49.1"
+  }
+}

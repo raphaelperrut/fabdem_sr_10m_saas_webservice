@@ -807,3 +807,23 @@ python -m http.server 5173
 ```
 
 A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads e preview usam `artifact.links.download`, retornado pela API pública. O preview aparece apenas quando existe artifact de thumbnail/hillshade/imagem e não adiciona ferramentas de edição cartográfica ao MVP. Warnings e metadados essenciais aparecem antes dos links de download.
+
+## Frontend E2E com Playwright
+
+O Sprint 08 adiciona testes E2E de frontend com Playwright em `frontend/e2e/`. Esses testes rodam contra a UI estática e interceptam a API pública com mocks determinísticos, portanto não dependem de internet, Sentinel real, storage real ou checkpoint.
+
+Cenários cobertos:
+
+- usuário envia uma fixture, acompanha status fake e baixa `fabdem_sr_10m.tif` via endpoint público;
+- upload inválido exibe erro acionável usando o envelope público da API.
+
+Execução local:
+
+```bash
+cd frontend
+npm install
+npx playwright install chromium
+npm run test:e2e
+```
+
+O workflow `pull-request` roda os testes em PR. Em falha, Playwright retém screenshot, vídeo e trace em `frontend/playwright-report` e `frontend/test-results` para auditoria do problema.

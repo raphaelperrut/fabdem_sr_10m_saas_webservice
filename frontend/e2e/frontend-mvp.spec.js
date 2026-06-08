@@ -1,0 +1,265 @@
+import { expect, test } from "@playwright/test";
+
+const JOB_ID = "job_e2e_fake_001";
+const FINAL_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_fake_result/download`;
+const METADATA_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_metadata/download`;
+const QA_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_qa_report/download`;
+const PREVIEW_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_thumbnail/download`;
+
+const fakeArtifacts = {
+  schema_version: "job-artifacts.v1",
+  job_id: JOB_ID,
+  artifacts: [
+    {
+      artifact_id: "art_thumbnail",
+      type: "thumbnail",
+      filename: "preview.png",
+      content_type: "image/png",
+      size_bytes: 68,
+      checksum_sha256: "b".repeat(64),
+      links: { download: PREVIEW_DOWNLOAD_PATH },
+    },
+    {
+      artifact_id: "art_fake_result",
+      type: "output_raster",
+      filename: "fabdem_sr_10m.tif",
+      content_type: "image/tiff; application=geotiff; profile=cloud-optimized",
+      size_bytes: 4096,
+      checksum_sha256: "a".repeat(64),
+      links: { download: FINAL_DOWNLOAD_PATH },
+    },
+    {
+      artifact_id: "art_metadata",
+      type: "metadata",
+      filename: "metadata.json",
+      content_type: "application/json",
+      size_bytes: 512,
+      checksum_sha256: "c".repeat(64),
+      links: { download: METADATA_DOWNLOAD_PATH },
+    },
+    {
+      artifact_id: "art_qa_report",
+      type: "qa_report",
+      filename: "qa_report.json",
+      content_type: "application/json",
+      size_bytes: 512,
+      checksum_sha256: "d".repeat(64),
+      links: { download: QA_DOWNLOAD_PATH },
+    },
+  ],
+};
+
+const fakeMetadata = {
+  schema_version: "metadata.v1",
+  output: {
+    model_output: {
+      target_grid: {
+        crs: "EPSG:31983",
+        width: 4,
+        height: 4,
+        resolution: [10, 10],
+      },
+    },
+  },
+  warnings: [
+    {
+      code: "PLAUSIBILITY_WARNING",
+      message: "Valores extremos devem ser revisados no QA report.",
+    },
+  ],
+};
+
+const fakeQaReport = {
+  schema_version: "qa-report.v1",
+  output: {
+    grid: {
+      crs: "EPSG:31983",
+      width: 4,
+      height: 4,
+      resolution: [10, 10],
+    },
+  },
+  warnings: [
+    {
+      code: "PLAUSIBILITY_WARNING",
+      message: "Valores extremos devem ser revisados no QA report.",
+    },
+  ],
+};
+
+test("e2e_user_submits_job_and_downloads_fake_result", async ({ page }) => {
+  const requestedUrls = [];
+  await mockSuccessfulFakePipeline(page, requestedUrls);
+
+  await page.goto("/");
+  await page.getByLabel("Arquivo de entrada").setInputFiles({
+    name: "fabdem_fixture.tif",
+    mimeType: "image/tiff",
+    buffer: Buffer.from("fake-geotiff-fixture"),
+  });
+  await page.getByRole("button", { name: "Criar job" }).click();
+
+  await expect(page.getByText("Concluído")).toBeVisible();
+  await expect(page.getByText("fabdem_sr_10m.tif")).toBeVisible();
+  await expect(page.getByText("EPSG:31983")).toBeVisible();
+  await expect(page.getByText("10 × 10")).toBeVisible();
+  await expect(page.getByText("Warnings antes do download")).toBeVisible();
+
+  const resultDownloadLink = page
+    .locator("li")
+    .filter({ hasText: "fabdem_sr_10m.tif" })
+    .getByRole("link", { name: "Baixar" });
+
+  await expect(resultDownloadLink).toHaveAttribute("href", FINAL_DOWNLOAD_PATH);
+  await expect(resultDownloadLink).toHaveAttribute("download", "fabdem_sr_10m.tif");
+
+  const downloadPromise = page.waitForEvent("download");
+  await resultDownloadLink.click();
+  const download = await downloadPromise;
+
+  expect(download.suggestedFilename()).toBe("fabdem_sr_10m.tif");
+  expect(requestedUrls.every((url) => !url.includes("/storage/") && !url.includes("file://"))).toBe(true);
+});
+
+test("e2e_invalid_upload_shows_actionable_error", async ({ page }) => {
+  await page.route("**/api/v1/jobs", async (route) => {
+    await route.fulfill({
+      status: 422,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "INVALID_RASTER",
+          message: "O raster enviado não pôde ser validado.",
+          details: { reason: "corrupted_fixture" },
+          retryable: false,
+        },
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByLabel("Arquivo de entrada").setInputFiles({
+    name: "invalid.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("not a raster"),
+  });
+  await page.getByRole("button", { name: "Criar job" }).click();
+
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("INVALID_RASTER")).toBeVisible();
+  await expect(page.getByText("Próxima ação:")).toBeVisible();
+  await expect(page.getByText("Corrija o arquivo ou escolha outro recorte")).toBeVisible();
+});
+
+async function mockSuccessfulFakePipeline(page, requestedUrls) {
+  let statusCallCount = 0;
+
+  await page.route("**/api/v1/**", async (route) => {
+    const url = new URL(route.request().url());
+    requestedUrls.push(url.pathname);
+
+    if (route.request().method() === "POST" && url.pathname === "/api/v1/jobs") {
+      await route.fulfill({
+        status: 202,
+        contentType: "application/json",
+        body: JSON.stringify({
+          job_id: JOB_ID,
+          status: "queued",
+          status_url: `/api/v1/jobs/${JOB_ID}`,
+          warnings: [],
+          links: { status: `/api/v1/jobs/${JOB_ID}` },
+        }),
+      });
+      return;
+    }
+
+    if (route.request().method() === "GET" && url.pathname === `/api/v1/jobs/${JOB_ID}`) {
+      statusCallCount += 1;
+      const status = "succeeded";
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          schema_version: "job-status.v1",
+          job_id: JOB_ID,
+          status,
+          progress: {
+            current_step: status === "succeeded" ? "completed" : "inferencing",
+            percent: status === "succeeded" ? 100 : 75,
+          },
+          failure_reason: null,
+          links: {
+            artifacts: `/api/v1/jobs/${JOB_ID}/artifacts`,
+          },
+        }),
+      });
+      return;
+    }
+
+    if (route.request().method() === "GET" && url.pathname === `/api/v1/jobs/${JOB_ID}/artifacts`) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(fakeArtifacts),
+      });
+      return;
+    }
+
+    if (route.request().method() === "GET" && url.pathname === METADATA_DOWNLOAD_PATH) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(fakeMetadata),
+      });
+      return;
+    }
+
+    if (route.request().method() === "GET" && url.pathname === QA_DOWNLOAD_PATH) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(fakeQaReport),
+      });
+      return;
+    }
+
+    if (route.request().method() === "GET" && url.pathname === PREVIEW_DOWNLOAD_PATH) {
+      await route.fulfill({
+        status: 200,
+        contentType: "image/png",
+        body: Buffer.from(tinyPngBase64(), "base64"),
+      });
+      return;
+    }
+
+    if (route.request().method() === "GET" && url.pathname === FINAL_DOWNLOAD_PATH) {
+      await route.fulfill({
+        status: 200,
+        contentType: "image/tiff",
+        headers: {
+          "content-disposition": 'attachment; filename="fabdem_sr_10m.tif"',
+          "x-artifact-id": "art_fake_result",
+        },
+        body: Buffer.from("fake-raster-output"),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 404,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "NOT_FOUND",
+          message: "Mock route not found.",
+          details: { path: url.pathname },
+          retryable: false,
+        },
+      }),
+    });
+  });
+}
+
+function tinyPngBase64() {
+  return "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=";
+}

@@ -19,6 +19,7 @@ def iter_markdown_files(root: Path) -> Iterable[Path]:
         "build",
         "dist",
         "htmlcov",
+        "node_modules",
         "site-packages",
     }
 
