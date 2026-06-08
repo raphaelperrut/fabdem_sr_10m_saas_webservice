@@ -63,8 +63,7 @@ def _install_fake_smp(monkeypatch: pytest.MonkeyPatch) -> None:
 def _write_lightning_checkpoint(path: Path) -> None:
     model = build_deepdem_smp_unet(DeepDEMSMPUnetConfig())
     state_dict = {
-        f"model.{key}": value.detach().clone()
-        for key, value in model.state_dict().items()
+        f"model.{key}": value.detach().clone() for key, value in model.state_dict().items()
     }
     torch.save(
         {
