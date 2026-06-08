@@ -41,6 +41,15 @@ class InMemoryJobRepository:
             raise _job_not_found(key)
         return self._owners.get(key)
 
+    def list_by_owner(self, owner_id: str) -> tuple[Job, ...]:
+        """Return detached job snapshots for the normalized owner id."""
+        normalized_owner_id = _normalize_owner_id(owner_id)
+        return tuple(
+            _copy_job(self._jobs[job_id])
+            for job_id, recorded_owner in self._owners.items()
+            if recorded_owner == normalized_owner_id and job_id in self._jobs
+        )
+
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
         """Register artifact metadata for an existing job."""
         key = str(job_id)

@@ -13,6 +13,7 @@ from dtm_sr.application.ports import (
     JobRepository,
     SatelliteImageryProvider,
 )
+from dtm_sr.application.quotas import QuotaPolicy, QuotaService
 from dtm_sr.application.validation import (
     FabdemInputValidator,
     InputRasterValidator,
@@ -40,6 +41,7 @@ class AppContainer:
     input_validator: InputRasterValidator
     satellite_provider: SatelliteImageryProvider = field(default_factory=FakeSentinelProvider)
     job_queue: JobQueue = field(default_factory=InMemoryJobQueue)
+    quota_service: QuotaService | None = None
 
 
 def build_container(settings: AppSettings | None = None) -> AppContainer:
@@ -52,9 +54,10 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
         resolution_tolerance=resolved_settings.resolution_tolerance,
         max_nodata_ratio=resolved_settings.max_nodata_ratio,
     )
+    job_repository = InMemoryJobRepository()
     return AppContainer(
         settings=resolved_settings,
-        job_repository=InMemoryJobRepository(),
+        job_repository=job_repository,
         artifact_storage=LocalArtifactStorage(resolved_settings.local_storage_root),
         input_validator=FabdemInputValidator(
             RasterioRasterInspector(),
@@ -62,6 +65,20 @@ def build_container(settings: AppSettings | None = None) -> AppContainer:
         ),
         satellite_provider=_build_satellite_provider(resolved_settings),
         job_queue=InMemoryJobQueue(),
+        quota_service=QuotaService(
+            job_repository,
+            QuotaPolicy(
+                max_upload_size_bytes=resolved_settings.quota_max_upload_size_bytes,
+                max_area_square_units=resolved_settings.quota_max_area_square_units,
+                max_concurrent_jobs_per_owner=(
+                    resolved_settings.quota_max_concurrent_jobs_per_owner
+                ),
+                max_jobs_per_period_per_owner=(
+                    resolved_settings.quota_max_jobs_per_period_per_owner
+                ),
+                period_seconds=resolved_settings.quota_period_seconds,
+            ),
+        ),
     )
 
 
