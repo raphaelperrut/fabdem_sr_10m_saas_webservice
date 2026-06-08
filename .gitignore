@@ -39,3 +39,4 @@ dist/
 frontend/node_modules/
 frontend/playwright-report/
 frontend/test-results/
+.pip-audit-requirements.txt

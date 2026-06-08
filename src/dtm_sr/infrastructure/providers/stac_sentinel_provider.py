@@ -156,7 +156,8 @@ class UrllibStacSearchClient:
             method="POST",
         )
         try:
-            with urlopen(request, timeout=timeout_seconds) as response:  # noqa: S310
+            # STAC_API_URL is validated to allow only http/https schemes.
+            with urlopen(request, timeout=timeout_seconds) as response:  # nosec B310
                 raw_body = response.read().decode("utf-8")
         except HTTPError as exc:
             if exc.code in {401, 403}:

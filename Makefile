@@ -1,7 +1,7 @@
 .DEFAULT_GOAL := help
 PYTHON ?= python
 
-.PHONY: help install-dev lint format format-check typecheck test coverage qa docs-check clean
+.PHONY: help install-dev lint format format-check typecheck test coverage qa docs-check security security-python clean
 
 help: ## Show available commands.
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "%-18s %s\n", $$1, $$2}'
@@ -30,6 +30,13 @@ coverage: ## Run pytest with coverage report.
 docs-check: ## Run Markdown style and internal link checks.
 	$(PYTHON) scripts/check_markdown_style.py
 	$(PYTHON) scripts/check_markdown_links.py
+
+security-python: ## Run Python security scans locally.
+	$(PYTHON) -m bandit -r src scripts -c pyproject.toml --severity-level medium --confidence-level medium --baseline security/bandit-baseline.json
+	$(PYTHON) -m pip freeze --exclude-editable > .pip-audit-requirements.txt
+	$(PYTHON) -m pip_audit -r .pip-audit-requirements.txt --strict --progress-spinner off
+
+security: security-python ## Run local security gates that do not require external CLIs.
 
 qa: lint format-check typecheck test docs-check ## Run all local quality gates.
 

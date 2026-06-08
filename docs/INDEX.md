@@ -28,6 +28,8 @@
 - [Referências científicas e técnicas](11_REFERENCIAS_CIENTIFICAS_E_TECNICAS.md)
 - [Auditoria crítica do POC](13_AUDITORIA_POC_NOTEBOOK_MODELO.md)
 - [Checklist de release](release/RELEASE_CHECKLIST.md)
+- [Security scan policy](security/SECURITY_SCAN_POLICY.md)
+- [Accepted security findings](security/accepted-findings.md)
 
 ## Issues Sprint 00
 

@@ -284,7 +284,9 @@ def _import_torch() -> Any:
 
 def _torch_load(torch: Any, checkpoint_path: Path, device: str) -> object:
     try:
-        return torch.load(checkpoint_path, map_location=device)
+        # Manual smoke only; checkpoint path is configured and hash-validated
+        # before operational use.
+        return torch.load(checkpoint_path, map_location=device)  # nosec B614
     except Exception as exc:  # pragma: no cover - external checkpoint formats vary
         raise _model_load_error(
             "Unable to load PyTorch checkpoint.",

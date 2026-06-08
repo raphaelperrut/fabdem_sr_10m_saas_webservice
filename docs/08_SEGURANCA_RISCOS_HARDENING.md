@@ -185,3 +185,15 @@ Mitigação:
 - Dependências auditadas.
 - CORS restrito.
 - Headers de segurança.
+## Security scans automáticos
+
+O workflow `pull-request` possui um job `security` com Gitleaks, pip-audit e Bandit. A política operacional está em [security/SECURITY_SCAN_POLICY.md](security/SECURITY_SCAN_POLICY.md), e achados aceitos ficam em [security/accepted-findings.md](security/accepted-findings.md).
+
+Regras de bloqueio:
+
+- Secret real detectado bloqueia merge.
+- Vulnerabilidade de dependência sem justificativa bloqueia merge.
+- Achado Bandit médio/alto bloqueia merge quando não estiver no baseline justificado.
+
+O baseline atual aceita temporariamente o uso controlado de `urlopen` no adapter STAC opcional e `torch.load` no runner manual de checkpoint. Ambos exigem reavaliação antes de beta com provider real ou produção com checkpoint obrigatório.
+
