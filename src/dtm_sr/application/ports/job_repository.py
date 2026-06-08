@@ -20,6 +20,9 @@ class JobRepository(Protocol):
     def get_owner(self, job_id: JobId) -> str | None:
         """Return the owner associated with a job, if one was recorded."""
 
+    def list_by_owner(self, owner_id: str) -> tuple[Job, ...]:
+        """Return detached job snapshots associated with one owner."""
+
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
         """Register an artifact as belonging to a job."""
 

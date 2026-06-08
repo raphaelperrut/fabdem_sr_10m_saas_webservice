@@ -858,3 +858,37 @@ Tokens ausentes ou inválidos retornam `401` com envelope público:
 ```
 
 Logs auditáveis registram `job_id`, `artifact_id`, `owner_id` e `correlation_id`, mas nunca imprimem o token recebido.
+
+## Quotas e limites de processamento
+
+O Sprint 09 adiciona quotas por owner antes de enfileirar processamento caro. A checagem ocorre no caso de uso `CreateRasterJob` depois da validação raster necessária para conhecer área, mas antes de salvar artifact, criar job persistido ou publicar mensagem na fila.
+
+Limites default:
+
+| Variável | Default | Descrição |
+|---|---:|---|
+| `QUOTA_MAX_UPLOAD_SIZE_BYTES` | `524288000` | Tamanho máximo do upload aceito para processamento. |
+| `QUOTA_MAX_AREA_SQUARE_UNITS` | `100000000.0` | Área máxima do raster/AOI no CRS de entrada. |
+| `QUOTA_MAX_CONCURRENT_JOBS_PER_OWNER` | `2` | Jobs simultâneos por owner em estados `created`, `validating`, `queued` ou `running`. |
+| `QUOTA_MAX_JOBS_PER_PERIOD_PER_OWNER` | `25` | Submissões permitidas por owner na janela configurada. |
+| `QUOTA_PERIOD_SECONDS` | `86400` | Janela de quota para submissões por período. |
+
+Quando um limite é atingido, a API retorna `429` com código estável `QUOTA_EXCEEDED` e detalhes acionáveis:
+
+```json
+{
+  "error": {
+    "code": "QUOTA_EXCEEDED",
+    "message": "Concurrent job quota exceeded for this user.",
+    "details": {
+      "limit": "CONCURRENT_JOBS",
+      "actual": 2,
+      "maximum": 2,
+      "owner_id": "dev-user"
+    },
+    "retryable": true
+  }
+}
+```
+
+A resposta informa qual limite foi atingido. O token de autenticação não é incluído em logs nem detalhes de erro.

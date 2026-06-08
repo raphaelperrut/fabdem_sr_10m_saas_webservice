@@ -78,6 +78,7 @@ def create_job(
             container.artifact_storage,
             container.input_validator,
             container.job_queue,
+            container.quota_service,
         )
         result = use_case.execute(
             CreateRasterJobCommand(

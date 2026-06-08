@@ -32,6 +32,27 @@ class AppSettings(BaseSettings):
     resolution_tolerance: tuple[float, float] = (3.0, 3.0)
     max_nodata_ratio: float = 0.50
 
+    quota_max_upload_size_bytes: int = Field(
+        default=500 * 1024 * 1024,
+        validation_alias="QUOTA_MAX_UPLOAD_SIZE_BYTES",
+    )
+    quota_max_area_square_units: float = Field(
+        default=100_000_000.0,
+        validation_alias="QUOTA_MAX_AREA_SQUARE_UNITS",
+    )
+    quota_max_concurrent_jobs_per_owner: int = Field(
+        default=2,
+        validation_alias="QUOTA_MAX_CONCURRENT_JOBS_PER_OWNER",
+    )
+    quota_max_jobs_per_period_per_owner: int = Field(
+        default=25,
+        validation_alias="QUOTA_MAX_JOBS_PER_PERIOD_PER_OWNER",
+    )
+    quota_period_seconds: int = Field(
+        default=86_400,
+        validation_alias="QUOTA_PERIOD_SECONDS",
+    )
+
     auth_required: bool = Field(default=True, validation_alias="AUTH_REQUIRED")
     internal_auth_tokens: str = Field(
         default="dev-token:dev-user",

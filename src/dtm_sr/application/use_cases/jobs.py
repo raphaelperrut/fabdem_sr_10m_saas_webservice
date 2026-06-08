@@ -14,7 +14,8 @@ from dtm_sr.application.dtos import (
 )
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
-from dtm_sr.application.validation import InputRasterValidator
+from dtm_sr.application.quotas import QuotaCheckRequest, QuotaService
+from dtm_sr.application.validation import InputRasterValidator, InputValidationReport
 from dtm_sr.domain import Job, JobId
 
 
@@ -69,14 +70,26 @@ class CreateRasterJob:
         artifact_storage: ArtifactStorage,
         validator: InputRasterValidator,
         job_queue: JobQueue | None = None,
+        quota_service: QuotaService | None = None,
     ) -> None:
         self._repository = repository
         self._artifact_storage = artifact_storage
         self._validator = validator
         self._job_queue = job_queue
+        self._quota_service = quota_service
 
     def execute(self, command: CreateRasterJobCommand) -> JobCreationDTO:
         """Create a queued job from a validated raster upload."""
+        upload_size_bytes = command.input_path.stat().st_size
+        owner_id = command.owner_id or "anonymous"
+        if self._quota_service is not None:
+            self._quota_service.ensure_upload_size(
+                QuotaCheckRequest(
+                    owner_id=owner_id,
+                    upload_size_bytes=upload_size_bytes,
+                )
+            )
+
         validation_report = self._validator.validate(command.input_path)
         warnings = tuple(
             ValidationIssueDTO.from_validation_issue(issue) for issue in validation_report.warnings
@@ -92,6 +105,15 @@ class CreateRasterJob:
                 retryable=False,
             )
 
+        if self._quota_service is not None:
+            self._quota_service.ensure_can_submit(
+                QuotaCheckRequest(
+                    owner_id=owner_id,
+                    upload_size_bytes=upload_size_bytes,
+                    area_square_units=_area_from_validation_report(validation_report),
+                )
+            )
+
         job = Job.create()
         job.mark_validating()
         input_artifact = self._artifact_storage.save_bytes(
@@ -102,7 +124,7 @@ class CreateRasterJob:
             content_type=command.content_type or "application/octet-stream",
         )
         job.enqueue()
-        self._repository.save(job, owner_id=command.owner_id)
+        self._repository.save(job, owner_id=owner_id)
         self._repository.add_artifact(job.job_id, input_artifact)
         if self._job_queue is not None:
             self._job_queue.enqueue(
@@ -234,3 +256,10 @@ def _artifact_not_found(job_id: str, artifact_id: str) -> ApplicationError:
         {"job_id": job_id, "artifact_id": artifact_id},
         retryable=False,
     )
+
+
+def _area_from_validation_report(validation_report: InputValidationReport) -> float | None:
+    inspection = validation_report.inspection
+    if inspection is None:
+        return None
+    return inspection.spec.aoi.area
