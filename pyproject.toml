@@ -111,6 +111,15 @@ exclude = [
   "^dist/"
 ]
 
+[[tool.mypy.overrides]]
+module = [
+  "rasterio",
+  "rasterio.*",
+  "torch",
+  "torch.*",
+]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]

@@ -273,7 +273,7 @@ def _checkpoint_sha256(path: Path) -> str:
 
 def _import_torch() -> Any:
     try:
-        import torch  # type: ignore[import-not-found]
+        import torch
     except ImportError as exc:
         raise _model_load_error(
             "PyTorch is not installed. Install the optional ml extra to use the real runner.",
