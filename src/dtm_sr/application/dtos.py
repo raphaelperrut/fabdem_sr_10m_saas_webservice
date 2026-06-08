@@ -118,3 +118,11 @@ class JobCreationDTO:
     job: JobDTO
     warnings: tuple[ValidationIssueDTO, ...]
     input_artifact: ArtifactDTO
+
+
+@dataclass(frozen=True, slots=True)
+class ArtifactDownloadDTO:
+    """Application result returned when an artifact is authorized for download."""
+
+    artifact: ArtifactDTO
+    content: bytes
