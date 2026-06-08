@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import tempfile
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated
@@ -31,6 +30,10 @@ from dtm_sr.interfaces.api.schemas import (
     JobStatusResponse,
 )
 from dtm_sr.interfaces.api.settings import AppSettings
+from dtm_sr.interfaces.api.upload_security import (
+    UploadHardeningPolicy,
+    hardened_upload_file,
+)
 
 router = APIRouter()
 health_router = APIRouter(tags=["health"])
@@ -66,13 +69,11 @@ def create_job(
     x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
 ) -> JobCreateResponse:
     """Validate an uploaded raster and create a queued processing job."""
-    suffix = Path(file.filename or "input.tif").suffix or ".tif"
-    with tempfile.TemporaryDirectory() as temporary_dir:
-        temporary_path = Path(temporary_dir) / f"upload{suffix}"
-        with temporary_path.open("wb") as temporary_file:
-            while chunk := file.file.read(1024 * 1024):
-                temporary_file.write(chunk)
-
+    upload_policy = UploadHardeningPolicy(
+        max_size_bytes=container.settings.upload_max_size_bytes,
+        temp_root=container.settings.upload_temp_root,
+    )
+    with hardened_upload_file(file, upload_policy) as upload:
         use_case = CreateRasterJob(
             container.job_repository,
             container.artifact_storage,
@@ -82,9 +83,9 @@ def create_job(
         )
         result = use_case.execute(
             CreateRasterJobCommand(
-                input_path=temporary_path,
-                original_filename=file.filename or "input.tif",
-                content_type=file.content_type or "application/octet-stream",
+                input_path=upload.path,
+                original_filename=upload.original_filename,
+                content_type=upload.content_type,
                 correlation_id=x_correlation_id,
                 owner_id=current_user.owner_id,
             )

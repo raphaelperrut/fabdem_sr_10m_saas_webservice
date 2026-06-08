@@ -27,6 +27,11 @@ class AppSettings(BaseSettings):
     api_prefix: str = "/api/v1"
     local_storage_root: Path = Path("var/artifacts")
     max_file_size_bytes: int = 500 * 1024 * 1024
+    upload_max_size_bytes: int = Field(
+        default=500 * 1024 * 1024,
+        validation_alias="UPLOAD_MAX_SIZE_BYTES",
+    )
+    upload_temp_root: Path | None = Field(default=None, validation_alias="UPLOAD_TEMP_ROOT")
     max_job_area_square_units: float = 100_000_000.0
     expected_fabdem_resolution: tuple[float, float] = (30.0, 30.0)
     resolution_tolerance: tuple[float, float] = (3.0, 3.0)

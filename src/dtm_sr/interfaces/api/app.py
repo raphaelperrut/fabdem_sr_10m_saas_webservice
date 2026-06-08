@@ -37,6 +37,8 @@ def create_app(
 def _status_code_for_application_error(error: ApplicationError) -> int:
     if error.code is ApplicationErrorCode.UNAUTHENTICATED:
         return status.HTTP_401_UNAUTHORIZED
+    if error.code is ApplicationErrorCode.UPLOAD_TOO_LARGE:
+        return status.HTTP_413_CONTENT_TOO_LARGE
     if error.code is ApplicationErrorCode.QUOTA_EXCEEDED:
         return status.HTTP_429_TOO_MANY_REQUESTS
     if error.code in {ApplicationErrorCode.INVALID_RASTER, ApplicationErrorCode.INVALID_REQUEST}:

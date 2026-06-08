@@ -892,3 +892,23 @@ Quando um limite é atingido, a API retorna `429` com código estável `QUOTA_EX
 ```
 
 A resposta informa qual limite foi atingido. O token de autenticação não é incluído em logs nem detalhes de erro.
+
+## Upload hardening
+
+O Sprint 09 adiciona sanitização defensiva de upload antes da validação raster e antes de qualquer processamento caro. O endpoint `POST /api/v1/jobs` grava o arquivo recebido em um diretório temporário isolado, usando um nome interno controlado pelo servidor. O nome original é tratado apenas como metadado de exibição e nunca define o path final.
+
+Regras do MVP:
+
+| Configuração | Default | Descrição |
+|---|---:|---|
+| `UPLOAD_MAX_SIZE_BYTES` | `524288000` | Tamanho máximo aceito no boundary HTTP antes da validação raster. |
+| `UPLOAD_TEMP_ROOT` | vazio | Diretório temporário opcional para uploads isolados. Quando vazio, usa o temporário do sistema operacional. |
+
+Arquivos compactados, como `.zip`, `.tar`, `.gz`, `.7z` e `.rar`, são bloqueados no MVP salvo decisão explícita futura. O serviço usa extensão, MIME type e assinatura inicial do conteúdo apenas como sinais de hardening. A validação real de conteúdo raster continua sendo feita pelo `InputRasterValidator`, que abre o arquivo com o adapter geoespacial apropriado.
+
+Falhas relevantes:
+
+- upload maior que `UPLOAD_MAX_SIZE_BYTES` retorna `413` com código `UPLOAD_TOO_LARGE`;
+- upload compactado retorna `422` com código `INVALID_REQUEST`;
+- raster malformado retorna `422` com código `INVALID_RASTER`;
+- temporários são removidos mesmo quando a validação falha.
