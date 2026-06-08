@@ -52,7 +52,8 @@ geo = [
 ]
 ml = [
   "numpy>=2.0",
-  "torch>=2.4"
+  "torch>=2.4",
+  "segmentation-models-pytorch>=0.3.4"
 ]
 all = [
   "dtm-sr[api,geo,ml,persistence]"
@@ -122,6 +123,8 @@ module = [
   "rasterio.*",
   "torch",
   "torch.*",
+  "segmentation_models_pytorch",
+  "segmentation_models_pytorch.*",
   "psycopg",
   "psycopg.*",
 ]

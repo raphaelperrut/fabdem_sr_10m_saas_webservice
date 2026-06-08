@@ -25,9 +25,13 @@ Gerar um **MDT-SR 10 m derivado** de FABDEM 30 m e Sentinel-2 RGB/NIR/NDVI para 
 
 ## Arquitetura esperada
 
-- U-Net com encoder ResNet34.
-- 7 canais de entrada.
-- 1 canal de saída residual.
+- `segmentation_models_pytorch.Unet`.
+- `encoder_name="resnet34"`.
+- `encoder_weights=None`.
+- `in_channels=7`.
+- `classes=1`.
+- `decoder_channels=(256, 128, 64, 32, 16)`.
+- Arquitetura operacional: `deepdem-smp-unet-resnet34`.
 - Saída combinada com tendência/DEM base conforme implementação versionada.
 
 ## Checkpoint
@@ -38,7 +42,7 @@ Gerar um **MDT-SR 10 m derivado** de FABDEM 30 m e Sentinel-2 RGB/NIR/NDVI para 
 | Caminho local esperado | `models/deepdem_model.ckpt` |
 | Formato esperado | PyTorch Lightning checkpoint |
 | Tamanho aproximado observado na auditoria do POC | 281 MB |
-| SHA256 esperado | Pendente de cálculo local |
+| SHA256 esperado | `47b10ff2e69abf653f86393a5d64853bda7e81325e1e579ef7db550872de71cd` |
 | Política de versionamento | Peso grande não deve ser commitado no repositório principal |
 
 O hash real deve ser calculado localmente com:
@@ -47,7 +51,7 @@ O hash real deve ser calculado localmente com:
 python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
 ```
 
-Após aceite do checkpoint, registrar o hash em `docs/model_cards/deepdem-fabdem-s2-v0.json` no campo `checkpoint.sha256_expected`.
+O hash aceito para `deepdem_model.ckpt` está registrado em `docs/model_cards/deepdem-fabdem-s2-v0.json` no campo `checkpoint.sha256_expected`.
 
 ## Assinatura de entrada
 
@@ -74,14 +78,18 @@ O CI padrão deve usar `FakeSuperResolutionModel` determinístico, sem checkpoin
 O adapter `PyTorchModelRunner` é o boundary real de inferência para este model card. Ele deve registrar por execução:
 
 - `model_id` e `model_version`;
-- `architecture_version`;
-- `checkpoint_sha256`;
+- `architecture` e `architecture_version`;
+- `encoder`;
+- `decoder_channels`;
+- `checkpoint_sha256` e `checkpoint_hash`;
 - `checkpoint_size_bytes`;
 - `device`;
+- `input_channels`;
+- `output_channels`;
 - `input_schema_version`;
 - `channel_order`.
 
-O runner carrega o checkpoint via path configurável, usa modo de avaliação e executa inferência sem gradientes. Se o checkpoint não contiver um módulo executável, a inspeção manual ainda registra metadados, mas a inferência deve falhar com erro claro até que a arquitetura/factory compatível seja adicionada.
+O runner carrega o checkpoint via path configurável, usa modo de avaliação e executa inferência sem gradientes. Para `architecture="deepdem-smp-unet-resnet34"`, o adapter reconstrói a arquitetura SMP U-Net ResNet34 e carrega o `state_dict` Lightning removendo o prefixo `model.` com validação estrita de chaves faltantes e inesperadas. Checkpoints executáveis legados continuam no fallback quando essa arquitetura não é selecionada.
 
 ## Riscos conhecidos
 

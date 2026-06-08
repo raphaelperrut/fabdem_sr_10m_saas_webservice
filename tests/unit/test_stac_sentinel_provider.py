@@ -132,6 +132,7 @@ def test_default_container_keeps_real_provider_disabled() -> None:
     container = build_container(
         AppSettings(
             app_env="test",
+            job_repository_backend="memory",
             enable_real_sentinel_provider=False,
             sentinel_provider="stac",
             stac_api_url="https://stac.example.test",
@@ -145,6 +146,7 @@ def test_container_builds_stac_provider_only_when_feature_flag_is_enabled() -> N
     container = build_container(
         AppSettings(
             app_env="test",
+            job_repository_backend="memory",
             enable_real_sentinel_provider=True,
             sentinel_provider="stac",
             stac_api_url="https://stac.example.test",

@@ -12,6 +12,11 @@ from typing import Any, Protocol, TypeGuard
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.model_contracts import ModelInputSchema, load_default_input_schema
 from dtm_sr.application.ports import ModelInput, ModelOutput, SuperResolutionModel
+from dtm_sr.ml.deepdem_smp_unet import (
+    DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE,
+    DeepDEMSMPUnetConfig,
+    load_deepdem_smp_unet_checkpoint,
+)
 
 DEFAULT_CHECKPOINT_PATH = Path("models/deepdem_model.ckpt")
 DEFAULT_MODEL_ID = "deepdem-fabdem-s2-v0"
@@ -40,6 +45,7 @@ class PyTorchModelRunnerConfig:
     model_id: str = DEFAULT_MODEL_ID
     model_version: str = DEFAULT_MODEL_VERSION
     architecture_version: str = DEFAULT_ARCHITECTURE_VERSION
+    architecture: str | None = None
     expected_output_channels: int = 1
 
     @classmethod
@@ -51,6 +57,7 @@ class PyTorchModelRunnerConfig:
         model_id: str = DEFAULT_MODEL_ID,
         model_version: str = DEFAULT_MODEL_VERSION,
         architecture_version: str = DEFAULT_ARCHITECTURE_VERSION,
+        architecture: str | None = None,
         expected_output_channels: int = 1,
     ) -> PyTorchModelRunnerConfig:
         """Build config while normalizing primitive inputs."""
@@ -60,6 +67,7 @@ class PyTorchModelRunnerConfig:
             model_id=model_id,
             model_version=model_version,
             architecture_version=architecture_version,
+            architecture=architecture,
             expected_output_channels=expected_output_channels,
         )
 
@@ -73,6 +81,13 @@ class PyTorchModelRunnerConfig:
                 "Only single-band model outputs are supported by this runner version.",
                 {"expected_output_channels": self.expected_output_channels},
             )
+        if self.architecture is not None and not self.architecture.strip():
+            raise _model_load_error("PyTorch architecture must not be empty when provided.", {})
+
+    @property
+    def effective_architecture(self) -> str:
+        """Return the explicit architecture selector used by the runner."""
+        return self.architecture or self.architecture_version
 
 
 @dataclass(frozen=True, slots=True)
@@ -169,6 +184,9 @@ class PyTorchModelRunner(SuperResolutionModel):
 
     def inspect_checkpoint(self) -> PyTorchCheckpointInspection:
         """Inspect the configured checkpoint for manual smoke workflows."""
+        if self._uses_deepdem_smp_unet():
+            loaded = self._load_model()
+            return loaded.inspection
         return self._checkpoint_loader.inspect(
             self._config.checkpoint_path,
             self._config.device,
@@ -199,7 +217,9 @@ class PyTorchModelRunner(SuperResolutionModel):
                 retryable=False,
             ) from exc
 
+        raw_output_shape = _shape_to_tuple(raw_output)
         values = _output_to_grid(raw_output, expected_shape=model_input.shape[1:])
+        inspection_metadata = dict(loaded.inspection.metadata)
         return ModelOutput(
             model_id=self._config.model_id,
             model_version=self._config.model_version,
@@ -207,23 +227,68 @@ class PyTorchModelRunner(SuperResolutionModel):
             values=values,
             metadata={
                 "runner": "pytorch",
+                **inspection_metadata,
                 "device": self._config.device,
                 "checkpoint_sha256": loaded.inspection.checkpoint_sha256,
+                "checkpoint_hash": inspection_metadata.get(
+                    "checkpoint_hash", loaded.inspection.checkpoint_sha256
+                ),
+                "checkpoint_hash_sha256": inspection_metadata.get(
+                    "checkpoint_hash_sha256", loaded.inspection.checkpoint_sha256
+                ),
                 "checkpoint_size_bytes": loaded.inspection.checkpoint_size_bytes,
+                "architecture": inspection_metadata.get(
+                    "architecture", self._config.effective_architecture
+                ),
                 "architecture_version": self._config.architecture_version,
+                "input_channels": inspection_metadata.get(
+                    "input_channels", model_input.channel_count
+                ),
+                "output_channels": inspection_metadata.get(
+                    "output_channels", self._config.expected_output_channels
+                ),
                 "input_schema_version": model_input.schema_version,
                 "channel_order": model_input.channel_order,
+                "input_tensor_shape": (1, *model_input.shape),
+                "output_tensor_shape": raw_output_shape,
                 "checkpoint_has_executable_model": loaded.inspection.has_executable_model,
             },
         )
 
     def _load_model(self) -> LoadedPyTorchModel:
         if self._loaded_model is None:
-            self._loaded_model = self._checkpoint_loader.load_executable_model(
-                self._config.checkpoint_path,
-                self._config.device,
-            )
+            if self._uses_deepdem_smp_unet():
+                self._loaded_model = self._load_deepdem_smp_unet_model()
+            else:
+                self._loaded_model = self._checkpoint_loader.load_executable_model(
+                    self._config.checkpoint_path,
+                    self._config.device,
+                )
         return self._loaded_model
+
+    def _load_deepdem_smp_unet_model(self) -> LoadedPyTorchModel:
+        result = load_deepdem_smp_unet_checkpoint(
+            self._config.checkpoint_path,
+            device=self._config.device,
+            config=DeepDEMSMPUnetConfig(),
+        )
+        metadata = dict(result.metadata)
+        checkpoint_path = Path(str(metadata["checkpoint_path"]))
+        checkpoint_keys = tuple(str(key) for key in metadata.get("checkpoint_keys", ()))
+        inspection = PyTorchCheckpointInspection(
+            checkpoint_path=checkpoint_path,
+            checkpoint_sha256=str(metadata["checkpoint_sha256"]),
+            checkpoint_size_bytes=int(metadata["checkpoint_size_bytes"]),
+            device=self._config.device,
+            raw_checkpoint_type=str(metadata.get("raw_checkpoint_type", "dict")),
+            has_executable_model=False,
+            checkpoint_keys=checkpoint_keys,
+            metadata=metadata,
+        )
+        return LoadedPyTorchModel(model=result.model, inspection=inspection)
+
+    def _uses_deepdem_smp_unet(self) -> bool:
+        return self._config.effective_architecture == DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
 
     def _validate_model_input(self, model_input: ModelInput) -> None:
         if model_input.channel_count != self._schema.channel_count:
@@ -339,6 +404,11 @@ def _is_torch_callable_model(candidate: object) -> TypeGuard[TorchCallableModel]
     return callable(candidate) and hasattr(candidate, "eval")
 
 
+def _shape_to_tuple(value: object) -> tuple[int, ...]:
+    """Return tensor-like shape metadata without importing framework types."""
+    return tuple(int(dimension) for dimension in getattr(value, "shape", ()))
+
+
 def _output_to_grid(
     raw_output: object, *, expected_shape: tuple[int, int]
 ) -> tuple[tuple[float, ...], ...]:
@@ -431,6 +501,7 @@ __all__ = [
     "DEFAULT_CHECKPOINT_PATH",
     "DEFAULT_MODEL_ID",
     "DEFAULT_MODEL_VERSION",
+    "DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE",
     "LoadedPyTorchModel",
     "PyTorchCheckpointInspection",
     "PyTorchCheckpointLoader",
