@@ -930,3 +930,38 @@ make security-python
 
 O scan de secrets depende do Gitleaks CLI ou do GitHub Action. Para validar o gate sem risco, use uma branch descartável com um secret fake reconhecido, confirme que o job `security` falha e apague a branch sem merge.
 
+
+## Docker API e worker
+
+O Sprint 10 adiciona um `Dockerfile` multi-stage com targets separados para API e worker. Essa separação é operacional: ambos continuam usando o mesmo pacote Python e a mesma arquitetura modular, sem transformar o domínio em microserviços.
+
+Targets disponíveis:
+
+| Target | Comando de entrada | Uso |
+|---|---|---|
+| `api` | `python -m uvicorn dtm_sr.interfaces.api.app:create_app --factory --host 0.0.0.0 --port 8000` | Servir a API REST pública. |
+| `worker` | `python -m dtm_sr.interfaces.worker` | Processo de worker para execução assíncrona quando a fila persistente for conectada. |
+
+Build local:
+
+```bash
+docker build --target api -t dtm-sr-api:local .
+docker build --target worker -t dtm-sr-worker:local .
+```
+
+Ou via `Makefile`:
+
+```bash
+make docker-build-api
+make docker-build-worker
+make docker-healthcheck-api
+```
+
+Smoke da API:
+
+```bash
+docker run --rm -p 8000:8000 -e AUTH_REQUIRED=false dtm-sr-api:local
+curl http://127.0.0.1:8000/api/v1/health
+```
+
+A imagem instala dependências geoespaciais de sistema, incluindo GDAL, PROJ e GEOS, e roda com usuário não-root `dtmsr` (`uid=10001`). Checkpoints, notebooks, `.env`, artifacts locais e `node_modules` são excluídos pelo `.dockerignore`.
