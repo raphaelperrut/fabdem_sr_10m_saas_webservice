@@ -699,3 +699,21 @@ Configuração padrão do artefato final:
 - CRS e transform preservados de `ModelOutput.target_grid`.
 
 Após a escrita, o exportador tenta materializar o arquivo com o driver COG do GDAL quando disponível. Em ambientes sem esse driver, mantém um GeoTIFF interno tilado, comprimido e reabrível como fallback de infraestrutura. Em ambos os casos, ele reabre o raster em memória e valida `width`, `height`, `count`, CRS e transform antes de devolver os bytes para storage. Falhas de exportação usam `COG_EXPORT_ERROR`.
+
+## Metadata e QA report
+
+A camada `application.qa` contém `QAReportBuilder`, responsável por gerar dois relatórios JSON
+associados ao artefato final `fabdem_sr_10m.tif`.
+
+- `metadata.json`: metadata técnica versionada para rastreabilidade de máquina.
+- `qa_report.json`: relatório interpretável com modelo, hash, inputs, estatísticas, warnings,
+  cenas Sentinel e checksums.
+
+Os schemas são versionados por constantes explícitas:
+
+- `metadata.v1` para metadata técnica.
+- `qa-report.v1` para QA interpretável.
+
+O builder não abre raster, não acessa storage e não chama provider externo. Ele recebe DTOs,
+metadados e estatísticas já produzidos pelo pipeline, mantendo a separação entre aplicação,
+infraestrutura e interfaces.
