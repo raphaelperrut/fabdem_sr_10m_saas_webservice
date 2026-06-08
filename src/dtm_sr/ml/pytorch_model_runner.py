@@ -274,11 +274,25 @@ class PyTorchModelRunner(SuperResolutionModel):
         )
         metadata = dict(result.metadata)
         checkpoint_path = Path(str(metadata["checkpoint_path"]))
-        checkpoint_keys = tuple(str(key) for key in metadata.get("checkpoint_keys", ()))
+
+        checkpoint_keys_value = metadata.get("checkpoint_keys", ())
+        checkpoint_keys = (
+            tuple(str(key) for key in checkpoint_keys_value)
+            if isinstance(checkpoint_keys_value, (list, tuple))
+            else ()
+        )
+
+        checkpoint_size_bytes_value = metadata["checkpoint_size_bytes"]
+        checkpoint_size_bytes = (
+            checkpoint_size_bytes_value
+            if isinstance(checkpoint_size_bytes_value, int)
+            else int(str(checkpoint_size_bytes_value))
+        )
+
         inspection = PyTorchCheckpointInspection(
             checkpoint_path=checkpoint_path,
             checkpoint_sha256=str(metadata["checkpoint_sha256"]),
-            checkpoint_size_bytes=int(metadata["checkpoint_size_bytes"]),
+            checkpoint_size_bytes=checkpoint_size_bytes,
             device=self._config.device,
             raw_checkpoint_type=str(metadata.get("raw_checkpoint_type", "dict")),
             has_executable_model=False,

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from typing import cast
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -49,7 +50,7 @@ class FakeSMPUnet(torch.nn.Module):
         self.projection = torch.nn.Conv2d(in_channels, classes, kernel_size=1)
 
     def forward(self, tensor: torch.Tensor) -> torch.Tensor:
-        return self.projection(tensor)
+        return cast(torch.Tensor, self.projection(tensor))
 
 
 def _install_fake_smp(monkeypatch: pytest.MonkeyPatch) -> None:
