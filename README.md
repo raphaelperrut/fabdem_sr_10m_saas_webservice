@@ -796,8 +796,8 @@ Arquivos principais:
 
 - `frontend/index.html`: shell da aplicação.
 - `frontend/src/api-client.js`: client para `POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e download público por artifact.
-- `frontend/src/components.js`: componentes de upload, timeline, resultados e erro padronizado.
-- `frontend/src/app.js`: orquestração de estado, upload e polling automático.
+- `frontend/src/components.js`: componentes de upload, timeline, preview simples, metadados, resultados e erro padronizado.
+- `frontend/src/app.js`: orquestração de estado, upload, polling automático e carregamento de `metadata.json`/`qa_report.json` via endpoint público.
 
 Execução local:
 
@@ -806,4 +806,4 @@ cd frontend
 python -m http.server 5173
 ```
 
-A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads usam `artifact.links.download`, retornado pela API pública.
+A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads e preview usam `artifact.links.download`, retornado pela API pública. O preview aparece apenas quando existe artifact de thumbnail/hillshade/imagem e não adiciona ferramentas de edição cartográfica ao MVP. Warnings e metadados essenciais aparecem antes dos links de download.

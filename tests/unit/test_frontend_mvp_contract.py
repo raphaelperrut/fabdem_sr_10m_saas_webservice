@@ -97,3 +97,39 @@ def test_frontend_result_screen_uses_download_links_from_api() -> None:
     assert "apiClient.downloadUrl" in components
     assert "downloadUrl(downloadPath)" in api_client
     assert "encodeURIComponent(jobId)" in api_client
+
+
+def test_preview_renders_when_thumbnail_available() -> None:
+    """The result screen renders a lightweight backend-generated preview artifact."""
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+    readme = read_text(README)
+
+    assert 'data-component="result-preview"' in components
+    assert "findPreviewArtifact" in components
+    assert "thumbnail" in components
+    assert "hillshade" in components
+    assert 'contentType.startsWith("image/")' in components
+    assert "apiClient.downloadUrl(previewArtifact.links.download)" in components
+    assert "Preview simples" in components
+    assert "Não há ferramentas de edição cartográfica" in components
+    assert "metadata.json" in app
+    assert "qa_report.json" in app
+    assert "preview leve" in readme
+
+
+def test_metadata_panel_shows_resolution_and_warnings() -> None:
+    """The metadata panel exposes CRS, resolution, area and warnings before download."""
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+
+    assert 'data-component="metadata-panel"' in components
+    assert "Metadados essenciais" in components
+    assert "Área" in components
+    assert "Resolução" in components
+    assert "CRS" in components
+    assert "Warnings antes do download" in components
+    assert "extractGrid" in components
+    assert "extractWarnings" in components
+    assert "apiClient.downloadJson(metadataArtifact.links.download)" in app
+    assert "apiClient.downloadJson(qaReportArtifact.links.download)" in app
