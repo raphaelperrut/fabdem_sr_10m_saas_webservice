@@ -229,3 +229,17 @@ def test_ui_shows_actionable_401_error() -> None:
     assert "error.status === 401" in components
     assert "Informe o token local correto" in components
     assert "ui_shows_actionable_401_error" in spec
+
+
+def test_ui_exposes_temporary_cleanup_action() -> None:
+    """The frontend exposes an authenticated cleanup button for leftover temp files."""
+    api_client = read_text(API_CLIENT)
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+
+    assert "cleanupTemporaryFiles()" in api_client
+    assert 'request("/maintenance/temporary-files/cleanup", { method: "POST" })' in api_client
+    assert 'data-clean-temp-files="true"' in components
+    assert "Limpar temporários" in components
+    assert "apiClient.cleanupTemporaryFiles()" in app
+    assert "attachCleanupHandler" in app

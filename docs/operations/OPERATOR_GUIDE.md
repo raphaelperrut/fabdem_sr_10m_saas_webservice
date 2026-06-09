@@ -77,7 +77,8 @@ python scripts/run_real_local_pipeline.py \
   --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
   --stac-collection-id sentinel-2-l2a \
   --bbox -46.80,-23.75,-46.70,-23.65 \
-  --export-input-stack \
+  --tile-size 128 \
+  --tile-overlap 16 \
   --dry-run
 ```
 
@@ -96,10 +97,14 @@ python scripts/run_real_local_pipeline.py \
   --max-cloud-cover 30 \
   --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
   --stac-collection-id sentinel-2-l2a \
-  --export-input-stack
+  --bbox -46.80,-23.75,-46.70,-23.65 \
+  --tile-size 128 \
+  --tile-overlap 16
 ```
 
 Sem `--dry-run`, o CLI executa o mesmo núcleo real usado pelo `RealPipelineWorker`: leitura FABDEM, transformação da AOI de busca STAC para WGS84, busca Sentinel-2, alinhamento raster, NDVI, `StackBuilder`, DeepDEM, tiled inference, validação, export COG e relatórios. O diretório de saída deve conter `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando `--export-input-stack` for usado, `input_stack_10m.tif`.
+
+O `--bbox` do CLI é uma AOI em WGS84 (`min_lon,min_lat,max_lon,max_lat`) e limita tanto a busca STAC quanto a janela FABDEM processada. Para evitar execuções acidentais de tiles FABDEM inteiros em 10 m, o CLI estima o número de pixels do target grid e aplica `--max-output-pixels` por padrão. Use `--allow-large-run` apenas quando houver disco/RAM suficiente e a execução full-tile for intencional.
 
 Notas operacionais para alinhamento real:
 
@@ -183,7 +188,7 @@ API_BASE_URL=http://127.0.0.1:8000/api/v1
 Token local=dev-token
 ```
 
-A UI envia `Authorization: Bearer <token>` em criação de job, polling, listagem de artifacts, preview, metadata, QA report e download do COG. Links de download continuam apontando apenas para o endpoint público `/api/v1/jobs/{job_id}/artifacts/{artifact_id}/download`; nenhum path interno de storage deve aparecer na interface.
+A UI envia `Authorization: Bearer <token>` em criação de job, polling, listagem de artifacts, preview, metadata, QA report, download do COG e limpeza explícita de temporários. Links de download continuam apontando apenas para o endpoint público `/api/v1/jobs/{job_id}/artifacts/{artifact_id}/download`; nenhum path interno de storage deve aparecer na interface. O botão "Limpar temporários" chama `/api/v1/maintenance/temporary-files/cleanup` e remove apenas filhos dos diretórios temporários configurados por `UPLOAD_TEMP_ROOT` e `CLEANUP_TEMP_ROOTS`; artifacts finais não são apagados.
 
 Erros esperados:
 

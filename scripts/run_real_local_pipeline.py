@@ -71,7 +71,32 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--export-input-stack",
         action="store_true",
-        help="Persist input_stack_10m.tif during full execution.",
+        help="Persist input_stack_10m.tif during full execution. Off by default to save disk.",
+    )
+    parser.add_argument(
+        "--tile-size",
+        type=int,
+        default=int(os.environ.get("REAL_PIPELINE_TILE_SIZE", "128")),
+        help=(
+            "Tiled inference core tile size in pixels. Defaults to REAL_PIPELINE_TILE_SIZE or 128."
+        ),
+    )
+    parser.add_argument(
+        "--tile-overlap",
+        type=int,
+        default=int(os.environ.get("REAL_PIPELINE_TILE_OVERLAP", "16")),
+        help="Tiled inference overlap in pixels. Defaults to REAL_PIPELINE_TILE_OVERLAP or 16.",
+    )
+    parser.add_argument(
+        "--max-output-pixels",
+        type=int,
+        default=int(os.environ.get("REAL_PIPELINE_MAX_OUTPUT_PIXELS", "25000000")),
+        help="Safety limit for estimated output pixels. Defaults to 25,000,000.",
+    )
+    parser.add_argument(
+        "--allow-large-run",
+        action="store_true",
+        help="Disable the output-pixel safety limit for an explicit full-tile run.",
     )
     parser.add_argument(
         "--dry-run",
@@ -98,6 +123,9 @@ def main() -> int:
             bbox=args.bbox,
             export_input_stack=bool(args.export_input_stack),
             dry_run=bool(args.dry_run),
+            tile_size=int(args.tile_size),
+            tile_overlap=int(args.tile_overlap),
+            max_output_pixels=(None if args.allow_large_run else int(args.max_output_pixels)),
         )
         result = run_real_local_pipeline(config)
     except RealLocalPipelineError as exc:

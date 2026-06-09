@@ -119,6 +119,7 @@ export function renderResultArtifacts(root, artifactsResponse, apiClient, previe
       </p>
       ${renderResultPreviewMarkup(artifacts, apiClient, previewContext.previewUrl)}
       ${renderMetadataPanelMarkup(previewContext.metadata, previewContext.qaReport)}
+      ${renderCleanupPanelMarkup(previewContext.cleanupResult, previewContext.isCleaningTemporaryFiles)}
       <ul class="artifact-list">
         ${artifactItems || '<li class="empty-state">Nenhum artifact registrado ainda.</li>'}
       </ul>
@@ -188,6 +189,22 @@ export function findJsonArtifact(artifacts, filename) {
 
 export function isReportArtifact(artifact) {
   return JSON_ARTIFACT_FILENAMES.has(String(artifact.filename || "").toLowerCase());
+}
+
+function renderCleanupPanelMarkup(cleanupResult = null, isCleaning = false) {
+  const summary = cleanupResult
+    ? `<p class="microcopy">Limpeza concluída: ${escapeHtml(cleanupResult.deleted_file_count || 0)} arquivo(s) e ${escapeHtml(cleanupResult.deleted_dir_count || 0)} diretório(s) removidos.</p>`
+    : `<p class="microcopy">Remove arquivos temporários remanescentes configurados no backend. Não apaga artifacts finais do job.</p>`;
+
+  return `
+    <section class="cleanup-panel" data-component="cleanup-panel">
+      <h3>Limpeza operacional</h3>
+      ${summary}
+      <button type="button" data-clean-temp-files="true" ${isCleaning ? "disabled" : ""}>
+        ${isCleaning ? "Limpando..." : "Limpar temporários"}
+      </button>
+    </section>
+  `;
 }
 
 function renderResultPreviewMarkup(artifacts, apiClient, previewUrl = null) {

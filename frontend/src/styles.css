@@ -126,7 +126,8 @@ button:disabled {
 }
 
 .result-preview,
-.metadata-panel {
+.metadata-panel,
+.cleanup-panel {
   box-shadow: none;
   margin: 16px 0;
   padding: 16px;

@@ -32,6 +32,10 @@ class AppSettings(BaseSettings):
         validation_alias="UPLOAD_MAX_SIZE_BYTES",
     )
     upload_temp_root: Path | None = Field(default=None, validation_alias="UPLOAD_TEMP_ROOT")
+    cleanup_temp_roots: str = Field(
+        default="var/tmp,var/cache/tmp",
+        validation_alias="CLEANUP_TEMP_ROOTS",
+    )
     max_job_area_square_units: float = 100_000_000.0
     expected_fabdem_resolution: tuple[float, float] = (30.0, 30.0)
     resolution_tolerance: tuple[float, float] = (3.0, 3.0)
@@ -99,6 +103,17 @@ class AppSettings(BaseSettings):
         default="dtmsr-local-password",
         validation_alias="MINIO_ROOT_PASSWORD",
     )
+
+    @property
+    def cleanup_roots(self) -> tuple[Path, ...]:
+        """Return temp roots eligible for explicit local cleanup."""
+        roots: list[Path] = []
+        if self.upload_temp_root is not None:
+            roots.append(self.upload_temp_root)
+        roots.extend(
+            Path(root.strip()) for root in self.cleanup_temp_roots.split(",") if root.strip()
+        )
+        return tuple(roots)
 
     @property
     def is_production(self) -> bool:

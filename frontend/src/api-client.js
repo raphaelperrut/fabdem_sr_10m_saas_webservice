@@ -72,6 +72,10 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
       return requestDownload(downloadPath);
     },
 
+    cleanupTemporaryFiles() {
+      return request("/maintenance/temporary-files/cleanup", { method: "POST" });
+    },
+
     downloadUrl(downloadPath) {
       return resolveDownloadUrl(downloadPath, baseUrl);
     },

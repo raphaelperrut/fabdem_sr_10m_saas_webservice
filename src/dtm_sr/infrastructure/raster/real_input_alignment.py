@@ -24,7 +24,8 @@ from dtm_sr.application.processing.stack_builder import (
     StackBuilder,
     StackBuilderRequest,
 )
-from dtm_sr.domain import GridSpec, NodataPolicy, RasterSpec
+from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, RasterSpec
+from dtm_sr.domain.geospatial import Bounds
 
 SENTINEL2_MODEL_BANDS: tuple[str, ...] = ("B02", "B03", "B04", "B08")
 SENTINEL2_MODEL_CHANNEL_BY_BAND: Mapping[str, str] = MappingProxyType(
@@ -189,9 +190,18 @@ class RasterioRealInputStackBuilder:
         self._ndvi_calculator = ndvi_calculator or NDVICalculator()
         self._stack_builder = stack_builder or StackBuilder()
 
-    def read_fabdem(self, path: Path) -> FabdemReadResult:
+    def read_fabdem(
+        self,
+        path: Path,
+        *,
+        processing_aoi: AreaOfInterest | None = None,
+    ) -> FabdemReadResult:
         """Read a FABDEM GeoTIFF and resample it to a deterministic 10 m grid."""
-        return read_fabdem(path, grid_alignment=self._grid_alignment)
+        return read_fabdem(
+            path,
+            grid_alignment=self._grid_alignment,
+            processing_aoi=processing_aoi,
+        )
 
     def align_sentinel2(
         self,
@@ -259,12 +269,18 @@ def read_fabdem(
     path: Path,
     *,
     grid_alignment: GridAlignmentService | None = None,
+    processing_aoi: AreaOfInterest | None = None,
 ) -> FabdemReadResult:
     """Read FABDEM and produce the `dem_base` channel on a 10 m target grid."""
     rasterio = _rasterio()
     try:
         with rasterio.open(path) as dataset:
-            raster_spec = _raster_spec_from_dataset(dataset)
+            source_spec = _raster_spec_from_dataset(dataset)
+            raster_spec = _raster_spec_for_processing_aoi(
+                dataset=dataset,
+                source_spec=source_spec,
+                processing_aoi=processing_aoi,
+            )
             target = (grid_alignment or GridAlignmentService()).build_target_grid(raster_spec)
             values, invalid_mask = _reproject_dataset_band(
                 dataset=dataset,
@@ -306,6 +322,11 @@ def read_fabdem(
         metadata={
             "covered_bounds": target.covered_bounds,
             "source_bounds": raster_spec.bounds,
+            "processing_aoi": (
+                {"bounds": processing_aoi.bounds, "crs": processing_aoi.crs}
+                if processing_aoi is not None
+                else None
+            ),
             "nodata_value": raster_spec.nodata_policy.nodata_value,
         },
     )
@@ -355,6 +376,118 @@ def align_sentinel2_scene(
             "bands": metadata_by_band,
         },
     )
+
+
+def _raster_spec_for_processing_aoi(
+    *,
+    dataset: Any,
+    source_spec: RasterSpec,
+    processing_aoi: AreaOfInterest | None,
+) -> RasterSpec:
+    if processing_aoi is None:
+        return source_spec
+
+    rasterio_windows = import_module("rasterio.windows")
+    target_bounds = _processing_aoi_bounds_in_source_crs(
+        processing_aoi=processing_aoi,
+        source_crs=source_spec.crs,
+    )
+    clipped_bounds = _intersect_bounds(target_bounds, source_spec.bounds)
+    if clipped_bounds is None:
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.INVALID_RASTER_GEOMETRY,
+            RasterAlignmentStep.READ_FABDEM,
+            "Processing bbox does not intersect the FABDEM raster bounds.",
+            {
+                "processing_aoi": {"bounds": processing_aoi.bounds, "crs": processing_aoi.crs},
+                "fabdem_bounds": source_spec.bounds,
+                "fabdem_crs": source_spec.crs,
+                "processing_bounds_in_fabdem_crs": target_bounds,
+            },
+            retryable=False,
+        )
+
+    window = rasterio_windows.from_bounds(*clipped_bounds, transform=dataset.transform)
+    window = window.round_offsets().round_lengths()
+    if int(window.width) <= 0 or int(window.height) <= 0:
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.INVALID_RASTER_GEOMETRY,
+            RasterAlignmentStep.READ_FABDEM,
+            "Processing bbox produced an empty FABDEM read window.",
+            {"processing_bounds_in_fabdem_crs": clipped_bounds},
+            retryable=False,
+        )
+
+    window_bounds = rasterio_windows.bounds(window, dataset.transform)
+    window_transform = dataset.window_transform(window)
+    return RasterSpec(
+        crs=source_spec.crs,
+        transform=(
+            float(window_transform.a),
+            float(window_transform.b),
+            float(window_transform.c),
+            float(window_transform.d),
+            float(window_transform.e),
+            float(window_transform.f),
+        ),
+        width=int(window.width),
+        height=int(window.height),
+        resolution=source_spec.resolution,
+        bounds=(
+            float(window_bounds[0]),
+            float(window_bounds[1]),
+            float(window_bounds[2]),
+            float(window_bounds[3]),
+        ),
+        nodata_policy=source_spec.nodata_policy,
+    )
+
+
+def _processing_aoi_bounds_in_source_crs(
+    *,
+    processing_aoi: AreaOfInterest,
+    source_crs: str,
+) -> Bounds:
+    if _same_crs(processing_aoi.crs, source_crs):
+        return processing_aoi.bounds
+    try:
+        transformed = _rasterio_warp().transform_bounds(
+            processing_aoi.crs,
+            source_crs,
+            processing_aoi.min_x,
+            processing_aoi.min_y,
+            processing_aoi.max_x,
+            processing_aoi.max_y,
+            densify_pts=21,
+        )
+        return tuple(float(value) for value in transformed)  # type: ignore[return-value]
+    except Exception as exc:
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.AOI_TRANSFORM_FAILED,
+            RasterAlignmentStep.TRANSFORM_AOI_TO_WGS84,
+            "Processing AOI could not be transformed to the FABDEM CRS.",
+            {
+                "source_crs": processing_aoi.crs,
+                "target_crs": source_crs,
+                "bounds": processing_aoi.bounds,
+                "cause": exc.__class__.__name__,
+            },
+            retryable=False,
+        ) from exc
+
+
+def _intersect_bounds(left: Bounds, right: Bounds) -> Bounds | None:
+    min_x = max(left[0], right[0])
+    min_y = max(left[1], right[1])
+    max_x = min(left[2], right[2])
+    max_y = min(left[3], right[3])
+    if min_x >= max_x or min_y >= max_y:
+        return None
+    return (min_x, min_y, max_x, max_y)
+
+
+def _same_crs(left: str, right: str) -> bool:
+    return left.strip().lower().replace(" ", "") == right.strip().lower().replace(" ", "")
 
 
 def _align_sentinel_asset(

@@ -111,10 +111,12 @@ python scripts/run_real_local_pipeline.py \
   --max-cloud-cover 30 \
   --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
   --stac-collection-id sentinel-2-l2a \
-  --export-input-stack
+  --bbox -46.80,-23.75,-46.70,-23.65 \
+  --tile-size 128 \
+  --tile-overlap 16
 ```
 
-Para uma validação barata e hermética em CI, adicione `--dry-run`. O modo completo grava `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando solicitado, `input_stack_10m.tif`.
+Para uma validação barata e hermética em CI, adicione `--dry-run`. O modo completo grava `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json` e `qa_report.json`; `input_stack_10m.tif` só é gravado quando `--export-input-stack` for solicitado. No CLI, `--bbox` é uma AOI WGS84 que limita tanto a busca STAC quanto a janela FABDEM processada. O limite defensivo `--max-output-pixels` evita full-tile acidental; use `--allow-large-run` apenas para uma execução explicitamente grande.
 
 Extras opcionais planejados:
 
@@ -644,7 +646,7 @@ O canal `nodata_mask` usa `1.0` para pixels válidos e `0.0` para pixels inváli
 
 ## Export opcional do input stack para auditoria
 
-O `input_stack_10m.tif` é um artefato opcional para depuração técnica, beta científico e revisão de QA. Ele não deve ser obrigatório em produção, porque pode aumentar custo de storage e expor intermediários volumosos.
+O `input_stack_10m.tif` é um artefato opcional para depuração técnica, beta científico e revisão de QA. Ele não deve ser obrigatório em produção, porque pode aumentar custo de storage e expor intermediários volumosos. O CLI mantém esse export desligado por padrão; habilite somente com `--export-input-stack`.
 
 A exportação é controlada por `InputStackArtifactExportPolicy`:
 
@@ -705,7 +707,7 @@ Configuração padrão:
 - `max_tile_memory_mb=256.0` como limite defensivo por tile;
 - `bytes_per_value=4` para estimativa de memória de `float32`.
 
-O planner trata bordas com tiles menores quando a dimensão final não é múltipla de `tile_size`. O merge preserva exatamente a dimensão final do `ModelOutput`, e cada tile emite logs estruturados com `tile_index`, janela de entrada, memória estimada, `job_id` e `correlation_id` quando informados.
+O planner trata bordas com tiles menores quando a dimensão final não é múltipla de `tile_size`. O merge preserva exatamente a dimensão final do `ModelOutput`, e cada tile emite logs estruturados com `tile_index`, janela de entrada, memória estimada, `job_id` e `correlation_id` quando informados. No CLI real, `--tile-size` e `--tile-overlap` permitem ajustar essa etapa sem alterar código.
 
 A estratégia `average` também está disponível para cenários em que se deseja média simples nas regiões sobrepostas. A configuração padrão permanece `crop_overlap`, porque ela evita usar pixels de borda interna quando há overlap suficiente.
 

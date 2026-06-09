@@ -81,7 +81,8 @@ Ação recomendada:
 - consulte `failure_report.json` no `--output-dir`;
 - use `step`, `code`, `message` e `retryable` para decidir correção ou nova tentativa;
 - rode novamente com `--dry-run` para isolar erro de configuração;
-- use `--bbox` em WGS84 para limitar a busca STAC sem alterar o CRS do grid raster;
+- use `--bbox` em WGS84 para limitar a busca STAC e também a janela FABDEM processada pelo CLI;
+- revise `--max-output-pixels` ou use `--allow-large-run` somente quando a execução grande for intencional;
 - valide `metadata.json` e `qa_report.json` apenas quando `status=succeeded`.
 
 ## Pipeline real local falha por checkpoint incompatível
@@ -136,9 +137,22 @@ Causa provável: AOI grande, muitos tiles, input stack exportado ou execução C
 Ação recomendada:
 
 - use um recorte FABDEM pequeno para o gate real local;
-- reduza AOI via `bbox` quando aplicável;
-- desative `EXPORT_INPUT_STACK` se o artifact intermediário não for necessário;
+- reduza AOI via `--bbox`, que no CLI limita STAC e processamento raster;
+- desative `--export-input-stack` se o artifact intermediário não for necessário;
+- ajuste `--tile-size` e `--tile-overlap` para reduzir memória por inferência;
+- mantenha `--max-output-pixels` ativo para evitar full-tile acidental;
 - execute em máquina com mais RAM antes de considerar falha de produto.
+
+## Limpeza de temporários pela UI não remove arquivos esperados
+
+Causa provável: o diretório não está listado em `UPLOAD_TEMP_ROOT` ou `CLEANUP_TEMP_ROOTS`, ou o arquivo é um artifact final registrado e não deve ser removido pela rotina de limpeza.
+
+Ação recomendada:
+
+- configure apenas diretórios temporários em `CLEANUP_TEMP_ROOTS`;
+- não inclua `var/artifacts` se quiser preservar downloads finais;
+- use o botão "Limpar temporários" após baixar artifacts finais;
+- confirme a resposta `temporary-cleanup.v1` para ver contagem de arquivos, diretórios, caminhos ignorados e erros.
 
 ### FABDEM CRS ausente ou inválido antes da busca STAC
 

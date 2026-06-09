@@ -14,6 +14,7 @@ from dtm_sr.application.workers.fake_worker import (
     WorkerLogEvent,
 )
 from dtm_sr.application.workers.real_pipeline_execution import (
+    RealPipelineCostEstimate,
     RealPipelineExecutionConfig,
     RealPipelineExecutionRequest,
     RealPipelineExecutionResult,
@@ -51,6 +52,7 @@ __all__ = [
     "RealInputStackBuilder",
     "RealPipelineWorker",
     "RealPipelineWorkerConfig",
+    "RealPipelineCostEstimate",
     "RealPipelineExecutionConfig",
     "RealPipelineExecutionRequest",
     "RealPipelineExecutionResult",
