@@ -107,7 +107,8 @@ Notas operacionais para alinhamento real:
 - FABDEM é reamostrado para uma grade determinística de 10 m baseada nos bounds do raster;
 - bandas Sentinel-2 são abertas pelos `hrefs` recebidos do STAC e alinhadas ao mesmo CRS, transform, width e height;
 - asset keys `B02/B03/B04/B08` e `blue/green/red/nir` são aceitas;
-- a escala de reflectância `0.0001` é aplicada pelo `StackBuilder` conforme `input_schema.json`, evitando dupla escala.
+- a escala de reflectância `0.0001` é aplicada pelo `StackBuilder` conforme `input_schema.json`, evitando dupla escala;
+- o STAC recebe somente bbox em `EPSG:4326`/CRS84 (`min_lon, min_lat, max_lon, max_lat`); quando o FABDEM está em CRS projetado, o worker transforma apenas a AOI de busca, preservando o target grid e todo alinhamento raster no CRS do FABDEM.
 
 ## Worker real local consumindo jobs
 

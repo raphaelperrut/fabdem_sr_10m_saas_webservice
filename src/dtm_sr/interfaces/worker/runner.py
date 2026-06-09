@@ -124,6 +124,7 @@ def _build_real_worker(config: WorkerRuntimeConfig, container: AppContainer) -> 
     from dtm_sr.application.validation import OutputValidator
     from dtm_sr.infrastructure.raster import (
         CogExporter,
+        RasterioAoiToWgs84Transformer,
         RasterioInputStackGeoTiffExporter,
         RasterioRealInputStackBuilder,
     )
@@ -148,6 +149,7 @@ def _build_real_worker(config: WorkerRuntimeConfig, container: AppContainer) -> 
         output_exporter=CogExporter(),
         output_validator=OutputValidator(),
         input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
         config=RealPipelineWorkerConfig(
             temporal_start=temporal_start,
             temporal_end=today,

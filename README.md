@@ -542,7 +542,7 @@ STAC_COLLECTION_ID=sentinel-2-l2a
 STAC_AUTH_TOKEN=
 ```
 
-A variável `STAC_AUTH_TOKEN` é opcional e deve ser fornecida somente por `.env` local ou secret do GitHub Actions. Ela não deve ser commitada. O adapter inicial espera AOI em `EPSG:4326`/CRS84 para consulta `bbox` STAC; reprojeção automática entra em sprint posterior de alinhamento.
+A variável `STAC_AUTH_TOKEN` é opcional e deve ser fornecida somente por `.env` local ou secret do GitHub Actions. Ela não deve ser commitada. O adapter STAC espera AOI em `EPSG:4326`/CRS84 para consulta `bbox`. O worker real transforma somente os bounds de busca derivados do FABDEM para WGS84; o target grid, o alinhamento raster e o output final permanecem no CRS do FABDEM.
 
 O workflow manual `.github/workflows/sentinel-provider-smoke.yml` executa `scripts/smoke_stac_sentinel.py` via `workflow_dispatch`. Ele não roda em pull requests e não faz parte do quality gate padrão. O retorno do provider continua sendo `SceneMetadata`/`BandAsset`, com metadados de aquisição preservados para futura inclusão no QA report.
 
@@ -611,7 +611,7 @@ Limitações atuais:
 - cloud masking avançado ainda não foi implementado;
 - assets remotos precisam estar acessíveis diretamente pelo `href` STAC ou já assinados pelo provider;
 - mosaico/composição multi-cena ainda não está implementado;
-- reprojeção de bbox WGS84 para CRS do FABDEM no CLI completo fica para a integração posterior do pipeline/worker.
+- o worker real transforma a AOI do FABDEM para WGS84 apenas para a busca STAC; nenhuma reprojeção do raster FABDEM ocorre antes da etapa explícita de alinhamento.
 
 ## StackBuilder multibanda
 

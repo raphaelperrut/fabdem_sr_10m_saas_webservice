@@ -127,3 +127,17 @@ Ação recomendada:
 - reduza AOI via `bbox` quando aplicável;
 - desative `EXPORT_INPUT_STACK` se o artifact intermediário não for necessário;
 - execute em máquina com mais RAM antes de considerar falha de produto.
+
+### FABDEM CRS ausente ou inválido antes da busca STAC
+
+Sintoma: job real falha em `acquiring_sentinel` com `REAL_RASTER_FABDEM_CRS_MISSING` ou `REAL_RASTER_AOI_TRANSFORM_FAILED`.
+
+Causa provável: o GeoTIFF FABDEM não tem CRS gravado, usa CRS inválido ou não pode ter seus bounds transformados para `EPSG:4326` para a consulta STAC.
+
+Ações:
+
+- valide o CRS do FABDEM com `gdalinfo` ou Rasterio antes do upload;
+- gere o recorte FABDEM com CRS explícito e projetado apropriado;
+- confirme que o bounds do raster é coerente com a área de interesse;
+- não reprojete manualmente o raster para WGS84 só para contornar STAC: o raster deve permanecer em CRS adequado ao grid de 10 m e somente a AOI de busca STAC é transformada pelo worker.
+

@@ -1,5 +1,11 @@
 """Raster infrastructure adapters."""
 
+from dtm_sr.infrastructure.raster.aoi_transform import (
+    DEFAULT_TRANSFORM_BOUNDS_DENSIFY_POINTS,
+    STAC_WGS84_CRS,
+    RasterioAoiToWgs84Transformer,
+    transform_aoi_to_wgs84,
+)
 from dtm_sr.infrastructure.raster.ascii_grid_output_exporter import (
     AsciiGridModelOutputExporter,
     AsciiGridOutputExportOptions,
@@ -34,6 +40,10 @@ from dtm_sr.infrastructure.raster.real_input_alignment import (
 )
 
 __all__ = [
+    "transform_aoi_to_wgs84",
+    "RasterioAoiToWgs84Transformer",
+    "STAC_WGS84_CRS",
+    "DEFAULT_TRANSFORM_BOUNDS_DENSIFY_POINTS",
     "AsciiGridModelOutputExporter",
     "AsciiGridOutputExportOptions",
     "CogExporter",
