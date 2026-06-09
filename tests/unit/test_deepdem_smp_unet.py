@@ -4,10 +4,9 @@ from __future__ import annotations
 
 import json
 import sys
-from typing import cast
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 import torch
