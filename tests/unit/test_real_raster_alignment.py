@@ -4,16 +4,21 @@ from __future__ import annotations
 
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
 
 from dtm_sr.application.ports import BandAsset, SceneMetadata
-from dtm_sr.domain import GridSpec
+from dtm_sr.domain import AreaOfInterest, GridSpec
 from dtm_sr.infrastructure.raster import (
+    RasterAlignmentError,
+    RasterAlignmentErrorCode,
+    RasterAlignmentStep,
     RasterioRealInputStackBuilder,
     align_sentinel2_scene,
     read_fabdem,
+    transform_aoi_to_wgs84,
 )
 
 rasterio = cast(Any, pytest.importorskip("rasterio"))
@@ -141,3 +146,38 @@ def test_real_stack_builder_receives_7_aligned_channels(tmp_path: Path) -> None:
     assert result.stack.values[1][0][0] == pytest.approx(0.1)
     assert result.stack.values[4][0][0] == pytest.approx(0.13)
     assert result.stack.values[6] == ((1.0, 1.0), (1.0, 1.0))
+
+
+def test_fabdem_projected_aoi_transforms_to_wgs84_for_stac_query() -> None:
+    aoi = AreaOfInterest(
+        bounds=(500_000.0, 7_499_980.0, 500_020.0, 7_500_000.0),
+        crs=VALID_CRS,
+    )
+
+    transformed = transform_aoi_to_wgs84(aoi)
+
+    min_lon, min_lat, max_lon, max_lat = transformed.bounds
+    assert transformed.crs == "EPSG:4326"
+    assert min_lon < max_lon
+    assert min_lat < max_lat
+    assert -60.0 < min_lon < -40.0
+    assert -25.0 < min_lat < -5.0
+    assert -60.0 < max_lon < -40.0
+    assert -25.0 < max_lat < -5.0
+
+
+def test_missing_fabdem_crs_fails_with_actionable_error() -> None:
+    raw_aoi = cast(
+        AreaOfInterest,
+        SimpleNamespace(bounds=(500_000.0, 7_499_980.0, 500_020.0, 7_500_000.0), crs=""),
+    )
+
+    with pytest.raises(RasterAlignmentError) as exc_info:
+        transform_aoi_to_wgs84(raw_aoi)
+
+    error = exc_info.value
+    assert error.code is RasterAlignmentErrorCode.FABDEM_CRS_MISSING
+    assert error.step is RasterAlignmentStep.TRANSFORM_AOI_TO_WGS84
+    assert error.retryable is False
+    assert "FABDEM CRS" in error.message
+    assert error.details["target_crs"] == "EPSG:4326"

@@ -28,7 +28,7 @@ from dtm_sr.application.processing import InputStack, TiledSuperResolutionRunner
 from dtm_sr.application.qa import QAReportBuilder, QAReportRequest
 from dtm_sr.application.validation import OutputValidationRequest, OutputValidator
 from dtm_sr.application.workers.fake_worker import WorkerEventSink, WorkerLogEvent
-from dtm_sr.domain import FailureReason, JobId, JobStatus, ProcessingStep
+from dtm_sr.domain import AreaOfInterest, FailureReason, JobId, JobStatus, ProcessingStep
 
 DEFAULT_REAL_OUTPUT_ARTIFACT_TYPE = "fabdem_sr_10m"
 DEFAULT_REAL_METADATA_ARTIFACT_TYPE = "metadata"
@@ -48,6 +48,29 @@ class RealInputStackBuilder(Protocol):
 
     def build_from_aligned(self, *, fabdem: Any, sentinel2: Any) -> Any:
         """Build the final input stack from already aligned inputs."""
+
+
+class AoiToWgs84Transformer(Protocol):
+    """Port-like protocol for converting raster AOI bounds to STAC WGS84 bounds."""
+
+    def transform(self, aoi: AreaOfInterest) -> AreaOfInterest:
+        """Return the AOI in EPSG:4326/CRS84 lon-lat bounds."""
+
+
+class _RequireWgs84AoiTransformer:
+    """Safe fallback that prevents silently sending projected coordinates to STAC."""
+
+    def transform(self, aoi: AreaOfInterest) -> AreaOfInterest:
+        crs = aoi.crs.strip().lower()
+        if crs in {"epsg:4326", "ogc:crs84", "crs84"}:
+            return AreaOfInterest(bounds=aoi.bounds, crs="EPSG:4326")
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "RealPipelineWorker requires an AOI transformer before querying STAC with "
+            "projected FABDEM bounds.",
+            {"source_crs": aoi.crs, "source_bounds": aoi.bounds, "target_crs": "EPSG:4326"},
+            retryable=False,
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,6 +114,7 @@ class RealPipelineWorker:
         output_validator: OutputValidator | None = None,
         qa_report_builder: QAReportBuilder | None = None,
         input_stack_exporter: InputStackExporter | None = None,
+        aoi_transformer: AoiToWgs84Transformer | None = None,
         config: RealPipelineWorkerConfig,
         event_sink: WorkerEventSink | None = None,
         logger: logging.Logger | None = None,
@@ -104,6 +128,7 @@ class RealPipelineWorker:
         self._output_validator = output_validator or OutputValidator()
         self._qa_report_builder = qa_report_builder or QAReportBuilder()
         self._input_stack_exporter = input_stack_exporter
+        self._aoi_transformer = aoi_transformer or _RequireWgs84AoiTransformer()
         self._config = config
         self._event_sink = event_sink
         self._logger = logger or logging.getLogger("dtm_sr.worker.real_pipeline")
@@ -325,9 +350,10 @@ class RealPipelineWorker:
 
     def _fetch_scene(self, fabdem: Any) -> SceneMetadata:
         raster_spec = fabdem.raster_spec
+        stac_aoi = self._aoi_transformer.transform(raster_spec.aoi)
         return self._imagery_provider.fetch_sentinel2(
             SceneQuery(
-                aoi=raster_spec.aoi,
+                aoi=stac_aoi,
                 temporal_start=self._config.temporal_start,
                 temporal_end=self._config.temporal_end,
                 max_cloud_cover_percent=self._config.max_cloud_cover_percent,
@@ -596,6 +622,7 @@ def _enum_or_text(value: object) -> str:
 
 
 __all__ = [
+    "AoiToWgs84Transformer",
     "DEFAULT_REAL_INPUT_STACK_ARTIFACT_TYPE",
     "DEFAULT_REAL_METADATA_ARTIFACT_TYPE",
     "DEFAULT_REAL_OUTPUT_ARTIFACT_TYPE",

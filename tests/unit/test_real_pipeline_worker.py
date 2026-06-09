@@ -9,13 +9,14 @@ from typing import Any, cast
 
 import pytest
 
-from dtm_sr.application.ports import BandAsset, SceneMetadata
+from dtm_sr.application.ports import BandAsset, SceneMetadata, SceneQuery
 from dtm_sr.application.processing import TiledSuperResolutionRunner
 from dtm_sr.application.workers import RealPipelineWorker, RealPipelineWorkerConfig
 from dtm_sr.domain import Job, JobId, JobStatus
 from dtm_sr.infrastructure.providers import FakeSentinelProvider
 from dtm_sr.infrastructure.raster import (
     CogExporter,
+    RasterioAoiToWgs84Transformer,
     RasterioInputStackGeoTiffExporter,
     RasterioRealInputStackBuilder,
 )
@@ -57,6 +58,7 @@ def test_worker_real_failure_records_step_and_code(tmp_path: Path) -> None:
         input_stack_builder=RasterioRealInputStackBuilder(),
         tiled_runner=TiledSuperResolutionRunner(FakeSuperResolutionModel()),
         output_exporter=CogExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
         config=_config(),
     )
 
@@ -112,6 +114,45 @@ def test_worker_real_registers_cog_metadata_and_qa_artifacts(tmp_path: Path) -> 
     assert qa_report["summary"]["sentinel_scene_count"] == 1
 
 
+def test_real_worker_uses_wgs84_aoi_for_sentinel_scene_query(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(repository, storage, tmp_path)
+    provider = _RecordingSceneProvider(_scene(tmp_path))
+    worker = _worker_with_provider(repository, storage, provider)
+
+    worker.process(job_id, correlation_id="corr-wgs84-aoi")
+
+    assert provider.last_query is not None
+    query_aoi = provider.last_query.aoi
+    min_lon, min_lat, max_lon, max_lat = query_aoi.bounds
+    assert query_aoi.crs == "EPSG:4326"
+    assert min_lon < max_lon
+    assert min_lat < max_lat
+    assert -60.0 < min_lon < -40.0
+    assert -25.0 < min_lat < -5.0
+
+
+def test_real_worker_preserves_fabdem_crs_for_target_grid(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(repository, storage, tmp_path)
+    worker = _worker(repository, storage, _scene(tmp_path))
+
+    worker.process(job_id, correlation_id="corr-preserve-crs")
+
+    metadata_artifact = next(
+        artifact
+        for artifact in repository.list_artifacts(job_id)
+        if artifact.artifact_type == "metadata"
+    )
+    metadata = json.loads(
+        storage.load_bytes(job_id=str(job_id), artifact_id=metadata_artifact.artifact_id)
+    )
+    assert metadata["input"]["specs"]["target_grid"]["crs"] == VALID_CRS
+    assert metadata["input"]["specs"]["raster_spec"]["crs"] == VALID_CRS
+
+
 def _worker(
     repository: InMemoryJobRepository,
     storage: LocalArtifactStorage,
@@ -127,6 +168,7 @@ def _worker(
         tiled_runner=TiledSuperResolutionRunner(FakeSuperResolutionModel()),
         output_exporter=CogExporter(),
         input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
         config=_config(export_input_stack=export_input_stack),
     )
 
@@ -161,6 +203,34 @@ def _queued_job_with_input(
     )
     repository.add_artifact(job_id, artifact)
     return job_id
+
+
+def _worker_with_provider(
+    repository: InMemoryJobRepository,
+    storage: LocalArtifactStorage,
+    provider: Any,
+) -> RealPipelineWorker:
+    return RealPipelineWorker(
+        repository=repository,
+        storage=storage,
+        imagery_provider=provider,
+        input_stack_builder=RasterioRealInputStackBuilder(),
+        tiled_runner=TiledSuperResolutionRunner(FakeSuperResolutionModel()),
+        output_exporter=CogExporter(),
+        input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
+        config=_config(),
+    )
+
+
+class _RecordingSceneProvider:
+    def __init__(self, scene: SceneMetadata) -> None:
+        self._scene = scene
+        self.last_query: SceneQuery | None = None
+
+    def fetch_sentinel2(self, query: SceneQuery) -> SceneMetadata:
+        self.last_query = query
+        return self._scene
 
 
 class _StaticSceneProvider:
