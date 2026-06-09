@@ -586,7 +586,32 @@ Regras de reamostragem iniciais:
 | Variável contínua | `bilinear` |
 | Máscara/nodata/cloud | `nearest` |
 
-O serviço não executa reprojeção, recorte ou reamostragem diretamente. Ele apenas constrói a grade alvo, valida compatibilidade de CRS/transform/resolução/dimensões e produz um plano de alinhamento para adapters geoespaciais posteriores. Desalinhamento acima da tolerância gera `INVALID_GRID_ALIGNMENT` antes de construir stack ou executar inferência.
+O serviço não executa reprojeção, recorte ou reamostragem diretamente. Ele constrói a grade alvo, valida compatibilidade de CRS/transform/resolução/dimensões e produz planos de alinhamento. A execução concreta com Rasterio fica isolada no adapter de infraestrutura `RasterioRealInputStackBuilder`, que lê FABDEM, abre assets STAC Sentinel-2 e reamostra/reprojeta as bandas para a grade alvo. Desalinhamento acima da tolerância gera `INVALID_GRID_ALIGNMENT` antes de construir stack ou executar inferência.
+
+## Leitura e alinhamento real FABDEM/Sentinel-2
+
+O adapter `dtm_sr.infrastructure.raster.RasterioRealInputStackBuilder` implementa o boundary real geoespacial do Sprint 13. Ele depende do extra `geo` e mantém `rasterio`/`numpy` fora do domínio e da aplicação.
+
+Fluxo implementado:
+
+1. abre o GeoTIFF FABDEM com Rasterio;
+2. cria `RasterSpec` e target `GridSpec` determinístico de 10 m a partir dos bounds do FABDEM;
+3. reamostra o FABDEM para `dem_base` usando `bilinear`;
+4. abre assets Sentinel-2 `B02`, `B03`, `B04` e `B08` vindos de `SceneMetadata`;
+5. aceita asset keys STAC canônicos (`B02`, `B03`, `B04`, `B08`) e semânticos (`blue`, `green`, `red`, `nir`) quando o provider expõe esses nomes;
+6. reamostra/reprojeta as bandas Sentinel para o mesmo CRS, transform, width e height do target grid;
+7. propaga nodata por máscara booleana por canal;
+8. calcula NDVI a partir de Red/B04 e NIR/B08;
+9. entrega `StackBuilderRequest` ao `StackBuilder`, que produz o stack final de 7 canais.
+
+A escala Sentinel-2 permanece centralizada no `input_schema.json`: os assets são alinhados como valores brutos do provider e o `StackBuilder` aplica o fator `sentinel2_reflectance_scale_factor = 0.0001` exatamente uma vez nos canais `red`, `green`, `blue` e `nir`. O NDVI é calculado antes da escala final do stack; como Red e NIR compartilham o mesmo fator, a razão é preservada.
+
+Limitações atuais:
+
+- cloud masking avançado ainda não foi implementado;
+- assets remotos precisam estar acessíveis diretamente pelo `href` STAC ou já assinados pelo provider;
+- mosaico/composição multi-cena ainda não está implementado;
+- reprojeção de bbox WGS84 para CRS do FABDEM no CLI completo fica para a integração posterior do pipeline/worker.
 
 ## StackBuilder multibanda
 

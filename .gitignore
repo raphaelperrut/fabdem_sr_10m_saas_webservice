@@ -22,6 +22,7 @@ models/*.onnx
 /storage/artifacts/
 outputs/
 /docs_iniciais/
+var/
 
 # OS/editor
 .DS_Store

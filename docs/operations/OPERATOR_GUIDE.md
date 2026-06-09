@@ -99,4 +99,12 @@ python scripts/run_real_local_pipeline.py \
   --export-input-stack
 ```
 
-Enquanto os adapters reais de leitura FABDEM, alinhamento Sentinel-2 e construção de stack forem implementados no S13-I03, a execução sem `--dry-run` valida arquivos locais e falha com erro codificado no step bloqueado. Essa falha é intencional e evita misturar problemas de CLI/configuração com a implementação geoespacial ainda pendente.
+A leitura FABDEM, o alinhamento Sentinel-2 e a construção do input stack real agora ficam disponíveis no adapter `RasterioRealInputStackBuilder`, usado como boundary geoespacial para os próximos passos do pipeline. A execução completa do CLI sem `--dry-run` ainda pode falhar antes de gerar o COG final enquanto aquisição STAC, inferência e exportação forem conectadas ao worker/pipeline, mas as falhas devem manter `step`, `code`, `message` e `retryable` acionáveis.
+
+Notas operacionais para alinhamento real:
+
+- instale o extra `geo` para habilitar Rasterio/NumPy;
+- FABDEM é reamostrado para uma grade determinística de 10 m baseada nos bounds do raster;
+- bandas Sentinel-2 são abertas pelos `hrefs` recebidos do STAC e alinhadas ao mesmo CRS, transform, width e height;
+- asset keys `B02/B03/B04/B08` e `blue/green/red/nir` são aceitas;
+- a escala de reflectância `0.0001` é aplicada pelo `StackBuilder` conforme `input_schema.json`, evitando dupla escala.

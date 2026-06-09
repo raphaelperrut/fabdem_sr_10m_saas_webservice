@@ -201,19 +201,21 @@ def run_real_local_pipeline(config: RealLocalPipelineConfig) -> RealLocalPipelin
 
     failure = RealLocalPipelineError(
         RealLocalPipelineErrorCode.STEP_NOT_AVAILABLE,
-        RealLocalPipelineStep.READ_FABDEM,
+        RealLocalPipelineStep.RUN_MODEL,
         (
-            "Real FABDEM reading, Sentinel-2 alignment and stack construction are not "
-            "available yet in this sprint slice. Run with --dry-run now, then implement "
-            "S13-I03 before executing the full local pipeline."
+            "Real raster alignment is available, but the standalone CLI full execution "
+            "is not wired to Sentinel acquisition, model inference and artifact export yet. "
+            "Use --dry-run for configuration checks or call RasterioRealInputStackBuilder "
+            "from tests/manual harnesses until the worker/pipeline composition is connected."
         ),
         {
-            "next_issue": "S13-I03",
+            "next_issue": "S13-I04",
             "run_config_path": str(run_config_path),
+            "available_adapter": "dtm_sr.infrastructure.raster.RasterioRealInputStackBuilder",
             "blocked_steps": [
-                RealLocalPipelineStep.READ_FABDEM.value,
-                RealLocalPipelineStep.ALIGN_INPUTS.value,
-                RealLocalPipelineStep.BUILD_INPUT_STACK.value,
+                RealLocalPipelineStep.ACQUIRE_SENTINEL.value,
+                RealLocalPipelineStep.RUN_MODEL.value,
+                RealLocalPipelineStep.EXPORT_OUTPUTS.value,
             ],
         },
         retryable=False,
