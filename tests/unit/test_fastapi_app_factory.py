@@ -62,3 +62,27 @@ def test_app_factory_uses_test_dependencies(tmp_path: Path) -> None:
     assert app.state.container.job_repository is repository
     assert app.state.container.artifact_storage is storage
     assert app.state.container.input_validator is validator
+
+
+def test_app_factory_configures_local_cors_origins(tmp_path: Path) -> None:
+    settings = AppSettings(
+        app_env="test",
+        job_repository_backend="memory",
+        local_storage_root=tmp_path / "artifacts",
+        cors_allowed_origins="http://127.0.0.1:4173,http://localhost:4173",
+    )
+    app = create_app(settings=settings)
+    client = TestClient(app)
+
+    response = client.options(
+        "/api/v1/jobs",
+        headers={
+            "Origin": "http://127.0.0.1:4173",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Authorization,Content-Type",
+        },
+    )
+
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "http://127.0.0.1:4173"
+    assert "Authorization" in response.headers["access-control-allow-headers"]

@@ -14,16 +14,34 @@ A tela de resultado exibe um preview leve quando a API registra um artifact de t
 
 O painel de metadados mostra área aproximada, resolução, CRS e warnings antes dos botões de download. Quando `metadata.json` e `qa_report.json` estão disponíveis, a UI baixa esses JSONs pelo endpoint público de artifact e preenche o painel sem acessar storage interno.
 
-## Execução local
+## Execução local contra API real
 
-Com a API rodando em `http://localhost:8000`, sirva os arquivos estáticos em outro terminal:
+Com a API rodando em `http://127.0.0.1:8000`, sirva os arquivos estáticos em outro terminal:
 
 ```bash
 cd frontend
-python -m http.server 5173
+npm run serve
 ```
 
-Abra `http://localhost:5173` no navegador. Para usar outra base de API, defina `window.DTM_SR_API_BASE_URL` antes de carregar `src/app.js`.
+Abra `http://127.0.0.1:4173` no navegador e configure na tela:
+
+```text
+API_BASE_URL=http://127.0.0.1:8000/api/v1
+Token local=dev-token
+```
+
+A UI também aceita configuração pré-carregada antes de `src/app.js`:
+
+```html
+<script>
+  window.DTM_SR_CONFIG = {
+    API_BASE_URL: "http://127.0.0.1:8000/api/v1",
+    API_TOKEN: "dev-token",
+  };
+</script>
+```
+
+O token é enviado em todas as chamadas API como `Authorization: Bearer <token>`. Downloads e preview usam `fetch` autenticado sobre o endpoint público de artifact; a UI não acessa paths internos de storage.
 
 ## Regras de fronteira
 
@@ -47,7 +65,10 @@ npm run test:e2e
 
 Cenários obrigatórios:
 
-- `e2e_user_submits_job_and_downloads_fake_result`: upload de fixture em memória, status fake, artifacts e download do raster fake;
+- `ui_uses_configured_api_base_url`: upload usando API base URL configurada;
+- `ui_sends_authorization_header`: todas as chamadas API mockadas recebem `Authorization`;
+- `ui_download_links_use_public_artifact_endpoint`: download usa endpoint público resolvido pela API base;
+- `ui_shows_actionable_401_error`: erro de token/auth mostra próxima ação;
 - `e2e_invalid_upload_shows_actionable_error`: erro `INVALID_RASTER` com próxima ação recomendada.
 
 Em CI, falhas retêm screenshot, vídeo, trace e HTML report como artifacts de diagnóstico.

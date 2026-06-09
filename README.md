@@ -836,18 +836,33 @@ O Sprint 08 adiciona um frontend MVP estático em `frontend/`. Ele consome somen
 Arquivos principais:
 
 - `frontend/index.html`: shell da aplicação.
-- `frontend/src/api-client.js`: client para `POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e download público por artifact.
-- `frontend/src/components.js`: componentes de upload, timeline, preview simples, metadados, resultados e erro padronizado.
+- `frontend/src/api-client.js`: client para `POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e downloads públicos autenticados por artifact.
+- `frontend/src/config.js`: configuração local de `API_BASE_URL` e token interno.
+- `frontend/src/components.js`: componentes de configuração, upload, timeline, preview simples, metadados, resultados e erro padronizado.
 - `frontend/src/app.js`: orquestração de estado, upload, polling automático e carregamento de `metadata.json`/`qa_report.json` via endpoint público.
 
-Execução local:
+Execução local contra API real com auth:
 
 ```bash
+# backend
+AUTH_REQUIRED=true \
+INTERNAL_AUTH_TOKENS=dev-token:local-user \
+CORS_ALLOWED_ORIGINS=http://127.0.0.1:4173,http://localhost:4173 \
+uvicorn dtm_sr.interfaces.api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+
+# frontend
 cd frontend
-python -m http.server 5173
+npm run serve
 ```
 
-A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads e preview usam `artifact.links.download`, retornado pela API pública. O preview aparece apenas quando existe artifact de thumbnail/hillshade/imagem e não adiciona ferramentas de edição cartográfica ao MVP. Warnings e metadados essenciais aparecem antes dos links de download.
+Na UI, use:
+
+```text
+API_BASE_URL=http://127.0.0.1:8000/api/v1
+Token local=dev-token
+```
+
+A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads e preview usam `artifact.links.download`, retornado pela API pública, resolvido contra `API_BASE_URL` e baixado via `fetch` autenticado com `Authorization: Bearer <token>`. O preview aparece apenas quando existe artifact de thumbnail/hillshade/imagem e não adiciona ferramentas de edição cartográfica ao MVP. Warnings e metadados essenciais aparecem antes dos links de download.
 
 ## Frontend E2E com Playwright
 
@@ -855,7 +870,10 @@ O Sprint 08 adiciona testes E2E de frontend com Playwright em `frontend/e2e/`. E
 
 Cenários cobertos:
 
-- usuário envia uma fixture, acompanha status fake e baixa `fabdem_sr_10m.tif` via endpoint público;
+- usuário configura API base URL local, envia uma fixture, acompanha status fake e baixa `fabdem_sr_10m.tif` via endpoint público;
+- todas as chamadas mockadas enviam `Authorization: Bearer <token>`;
+- download público é resolvido por `API_BASE_URL` e não expõe storage interno;
+- erro `401` mostra ação para corrigir token/auth;
 - upload inválido exibe erro acionável usando o envelope público da API.
 
 Execução local:

@@ -154,3 +154,39 @@ Artifacts esperados em sucesso:
 - `input_stack_10m.tif` com artifact type `input_stack_10m`, quando `EXPORT_INPUT_STACK=true`.
 
 Falhas de STAC, abertura de asset, alinhamento, checkpoint, inferência, validação ou exportação preservam `FailureReason` com `code`, `message`, `retryable` e `details.step`. O download dos artifacts continua passando pelo endpoint público `/api/v1/jobs/{job_id}/artifacts/{artifact_id}/download`.
+
+## UI local contra API real
+
+Para operar a UI estática contra a API local real com autenticação ligada, use dois terminais.
+
+Backend:
+
+```bash
+AUTH_REQUIRED=true \
+INTERNAL_AUTH_TOKENS=dev-token:local-user \
+CORS_ALLOWED_ORIGINS=http://127.0.0.1:4173,http://localhost:4173 \
+uvicorn dtm_sr.interfaces.api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm run serve
+```
+
+Abra `http://127.0.0.1:4173` e configure:
+
+```text
+API_BASE_URL=http://127.0.0.1:8000/api/v1
+Token local=dev-token
+```
+
+A UI envia `Authorization: Bearer <token>` em criação de job, polling, listagem de artifacts, preview, metadata, QA report e download do COG. Links de download continuam apontando apenas para o endpoint público `/api/v1/jobs/{job_id}/artifacts/{artifact_id}/download`; nenhum path interno de storage deve aparecer na interface.
+
+Erros esperados:
+
+- `401`: revise o token local e `INTERNAL_AUTH_TOKENS`;
+- `404`: confirme API base URL e se o job/artifact pertence ao mesmo owner;
+- `422`: corrija o raster ou parâmetros enviados;
+- `500`: consulte logs da API/worker local.

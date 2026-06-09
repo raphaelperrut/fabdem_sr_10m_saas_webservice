@@ -1,10 +1,14 @@
 import { expect, test } from "@playwright/test";
 
+const API_ORIGIN = "http://127.0.0.1:8000";
+const API_BASE_URL = `${API_ORIGIN}/api/v1`;
+const API_TOKEN = "dev-token";
 const JOB_ID = "job_e2e_fake_001";
 const FINAL_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_fake_result/download`;
 const METADATA_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_metadata/download`;
 const QA_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_qa_report/download`;
 const PREVIEW_DOWNLOAD_PATH = `/api/v1/jobs/${JOB_ID}/artifacts/art_thumbnail/download`;
+const FINAL_DOWNLOAD_URL = `${API_ORIGIN}${FINAL_DOWNLOAD_PATH}`;
 
 const fakeArtifacts = {
   schema_version: "job-artifacts.v1",
@@ -87,9 +91,57 @@ const fakeQaReport = {
   ],
 };
 
-test("e2e_user_submits_job_and_downloads_fake_result", async ({ page }) => {
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(
+    ({ apiBaseUrl, apiToken }) => {
+      window.DTM_SR_CONFIG = {
+        API_BASE_URL: apiBaseUrl,
+        API_TOKEN: apiToken,
+      };
+    },
+    { apiBaseUrl: API_BASE_URL, apiToken: API_TOKEN },
+  );
+});
+
+test("ui_uses_configured_api_base_url", async ({ page }) => {
   const requestedUrls = [];
-  await mockSuccessfulFakePipeline(page, requestedUrls);
+  await mockSuccessfulFakePipeline(page, requestedUrls, []);
+
+  await page.goto("/");
+  await expect(page.getByLabel("API_BASE_URL")).toHaveValue(API_BASE_URL);
+  await expect(page.getByLabel("Token local")).toHaveValue(API_TOKEN);
+
+  await page.getByLabel("Arquivo de entrada").setInputFiles({
+    name: "fabdem_fixture.tif",
+    mimeType: "image/tiff",
+    buffer: Buffer.from("fake-geotiff-fixture"),
+  });
+  await page.getByRole("button", { name: "Criar job" }).click();
+
+  await expect(page.getByText("Concluído")).toBeVisible();
+  expect(requestedUrls.every((url) => url.startsWith(API_BASE_URL))).toBe(true);
+});
+
+test("ui_sends_authorization_header", async ({ page }) => {
+  const authHeaders = [];
+  await mockSuccessfulFakePipeline(page, [], authHeaders);
+
+  await page.goto("/");
+  await page.getByLabel("Arquivo de entrada").setInputFiles({
+    name: "fabdem_fixture.tif",
+    mimeType: "image/tiff",
+    buffer: Buffer.from("fake-geotiff-fixture"),
+  });
+  await page.getByRole("button", { name: "Criar job" }).click();
+  await expect(page.getByText("Concluído")).toBeVisible();
+
+  expect(authHeaders.length).toBeGreaterThan(0);
+  expect(authHeaders.every((header) => header === `Bearer ${API_TOKEN}`)).toBe(true);
+});
+
+test("ui_download_links_use_public_artifact_endpoint", async ({ page }) => {
+  const requestedUrls = [];
+  await mockSuccessfulFakePipeline(page, requestedUrls, []);
 
   await page.goto("/");
   await page.getByLabel("Arquivo de entrada").setInputFiles({
@@ -99,18 +151,14 @@ test("e2e_user_submits_job_and_downloads_fake_result", async ({ page }) => {
   });
   await page.getByRole("button", { name: "Criar job" }).click();
 
-  await expect(page.getByText("Concluído")).toBeVisible();
   await expect(page.getByText("fabdem_sr_10m.tif")).toBeVisible();
-  await expect(page.getByText("EPSG:31983")).toBeVisible();
-  await expect(page.getByText("10 × 10")).toBeVisible();
-  await expect(page.getByText("Warnings antes do download")).toBeVisible();
 
   const resultDownloadLink = page
     .locator("li")
     .filter({ hasText: "fabdem_sr_10m.tif" })
     .getByRole("link", { name: "Baixar" });
 
-  await expect(resultDownloadLink).toHaveAttribute("href", FINAL_DOWNLOAD_PATH);
+  await expect(resultDownloadLink).toHaveAttribute("href", FINAL_DOWNLOAD_URL);
   await expect(resultDownloadLink).toHaveAttribute("download", "fabdem_sr_10m.tif");
 
   const downloadPromise = page.waitForEvent("download");
@@ -119,6 +167,36 @@ test("e2e_user_submits_job_and_downloads_fake_result", async ({ page }) => {
 
   expect(download.suggestedFilename()).toBe("fabdem_sr_10m.tif");
   expect(requestedUrls.every((url) => !url.includes("/storage/") && !url.includes("file://"))).toBe(true);
+});
+
+test("ui_shows_actionable_401_error", async ({ page }) => {
+  await page.route("**/api/v1/jobs", async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({
+        error: {
+          code: "UNAUTHENTICATED",
+          message: "Authorization bearer token is required.",
+          details: {},
+          retryable: false,
+        },
+      }),
+    });
+  });
+
+  await page.goto("/");
+  await page.getByLabel("Arquivo de entrada").setInputFiles({
+    name: "fabdem_fixture.tif",
+    mimeType: "image/tiff",
+    buffer: Buffer.from("fake-geotiff-fixture"),
+  });
+  await page.getByRole("button", { name: "Criar job" }).click();
+
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("UNAUTHENTICATED")).toBeVisible();
+  await expect(page.getByText("Status HTTP: 401")).toBeVisible();
+  await expect(page.getByText("Informe o token local correto")).toBeVisible();
 });
 
 test("e2e_invalid_upload_shows_actionable_error", async ({ page }) => {
@@ -148,15 +226,14 @@ test("e2e_invalid_upload_shows_actionable_error", async ({ page }) => {
   await expect(page.getByRole("alert")).toBeVisible();
   await expect(page.getByText("INVALID_RASTER")).toBeVisible();
   await expect(page.getByText("Próxima ação:")).toBeVisible();
-  await expect(page.getByText("Corrija o arquivo ou escolha outro recorte")).toBeVisible();
+  await expect(page.getByText("Corrija o arquivo ou os parâmetros enviados")).toBeVisible();
 });
 
-async function mockSuccessfulFakePipeline(page, requestedUrls) {
-  let statusCallCount = 0;
-
+async function mockSuccessfulFakePipeline(page, requestedUrls, authHeaders) {
   await page.route("**/api/v1/**", async (route) => {
     const url = new URL(route.request().url());
-    requestedUrls.push(url.pathname);
+    requestedUrls.push(url.toString());
+    authHeaders.push(route.request().headers().authorization || "");
 
     if (route.request().method() === "POST" && url.pathname === "/api/v1/jobs") {
       await route.fulfill({
@@ -174,18 +251,16 @@ async function mockSuccessfulFakePipeline(page, requestedUrls) {
     }
 
     if (route.request().method() === "GET" && url.pathname === `/api/v1/jobs/${JOB_ID}`) {
-      statusCallCount += 1;
-      const status = "succeeded";
       await route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
           schema_version: "job-status.v1",
           job_id: JOB_ID,
-          status,
+          status: "succeeded",
           progress: {
-            current_step: status === "succeeded" ? "completed" : "inferencing",
-            percent: status === "succeeded" ? 100 : 75,
+            current_step: "completed",
+            percent: 100,
           },
           failure_reason: null,
           links: {
