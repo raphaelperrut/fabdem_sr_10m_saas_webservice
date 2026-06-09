@@ -20,6 +20,18 @@ from dtm_sr.infrastructure.raster.input_stack_geotiff_exporter import (
     channel_statistics_for_stack,
 )
 from dtm_sr.infrastructure.raster.rasterio_inspector import RasterioRasterInspector
+from dtm_sr.infrastructure.raster.real_input_alignment import (
+    AlignedRasterBand,
+    FabdemReadResult,
+    RasterAlignmentError,
+    RasterAlignmentErrorCode,
+    RasterAlignmentStep,
+    RasterioRealInputStackBuilder,
+    RealInputStackResult,
+    Sentinel2AlignmentResult,
+    align_sentinel2_scene,
+    read_fabdem,
+)
 
 __all__ = [
     "AsciiGridModelOutputExporter",
@@ -34,6 +46,16 @@ __all__ = [
     "InputStackGeoTiffExportOptions",
     "RasterioInputStackGeoTiffExporter",
     "RasterioRasterInspector",
+    "AlignedRasterBand",
+    "FabdemReadResult",
+    "RasterAlignmentError",
+    "RasterAlignmentErrorCode",
+    "RasterAlignmentStep",
+    "RasterioRealInputStackBuilder",
+    "RealInputStackResult",
+    "Sentinel2AlignmentResult",
+    "align_sentinel2_scene",
+    "read_fabdem",
     "band_tags_for_stack",
     "channel_statistics_for_stack",
 ]

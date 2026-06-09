@@ -154,3 +154,48 @@ def test_container_builds_stac_provider_only_when_feature_flag_is_enabled() -> N
     )
 
     assert isinstance(container.satellite_provider, StacSentinelProvider)
+
+
+def test_sentinel_asset_key_mapping_supports_b02_and_semantic_names() -> None:
+    class SemanticAssetClient:
+        def search(
+            self,
+            *,
+            api_url: str,
+            payload: Mapping[str, Any],
+            headers: Mapping[str, str],
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            del api_url, payload, headers, timeout_seconds
+            return {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "id": "S2A_SEMANTIC_ASSET_KEYS",
+                        "collection": "sentinel-2-l2a",
+                        "properties": {
+                            "datetime": "2024-08-01T10:00:00Z",
+                            "eo:cloud_cover": 1.0,
+                        },
+                        "assets": {
+                            "blue": {"href": "https://example.test/blue.tif", "gsd": 10},
+                            "green": {"href": "https://example.test/green.tif", "gsd": 10},
+                            "red": {"href": "https://example.test/red.tif", "gsd": 10},
+                            "nir": {"href": "https://example.test/nir.tif", "gsd": 10},
+                        },
+                    }
+                ],
+            }
+
+    provider = StacSentinelProvider(
+        StacSentinelProviderConfig(api_url="https://stac.example.test"),
+        client=SemanticAssetClient(),
+    )
+
+    scene = provider.fetch_sentinel2(scene_query())
+
+    assert set(scene.bands) == {"B02", "B03", "B04", "B08"}
+    assert scene.bands["B02"].metadata["asset_key"] == "blue"
+    assert scene.bands["B03"].metadata["asset_key"] == "green"
+    assert scene.bands["B04"].metadata["asset_key"] == "red"
+    assert scene.bands["B08"].metadata["asset_key"] == "nir"

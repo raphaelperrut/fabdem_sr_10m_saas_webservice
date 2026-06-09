@@ -1,0 +1,581 @@
+"""Rasterio adapters for real FABDEM/Sentinel-2 input alignment."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from enum import StrEnum
+from importlib import import_module
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+from dtm_sr.application.ports import BandAsset, SceneMetadata
+from dtm_sr.application.processing import (
+    GridAlignmentService,
+    MaskGrid,
+    NDVICalculator,
+    NDVIResult,
+    NumericGrid,
+)
+from dtm_sr.application.processing.stack_builder import (
+    AlignedBandData,
+    InputStack,
+    StackBuilder,
+    StackBuilderRequest,
+)
+from dtm_sr.domain import GridSpec, NodataPolicy, RasterSpec
+
+SENTINEL2_MODEL_BANDS: tuple[str, ...] = ("B02", "B03", "B04", "B08")
+SENTINEL2_MODEL_CHANNEL_BY_BAND: Mapping[str, str] = MappingProxyType(
+    {
+        "B02": "blue",
+        "B03": "green",
+        "B04": "red",
+        "B08": "nir",
+    }
+)
+
+
+class RasterAlignmentStep(StrEnum):
+    """Stable step identifiers for actionable raster alignment failures."""
+
+    READ_FABDEM = "read_fabdem"
+    OPEN_SENTINEL_ASSET = "open_sentinel_asset"
+    ALIGN_INPUTS = "align_inputs"
+    BUILD_INPUT_STACK = "build_input_stack"
+
+
+class RasterAlignmentErrorCode(StrEnum):
+    """Stable error codes emitted by real raster alignment adapters."""
+
+    OPTIONAL_DEPENDENCY_MISSING = "REAL_RASTER_OPTIONAL_DEPENDENCY_MISSING"
+    FABDEM_OPEN_FAILED = "REAL_RASTER_FABDEM_OPEN_FAILED"
+    SENTINEL_ASSET_MISSING = "REAL_RASTER_SENTINEL_ASSET_MISSING"
+    SENTINEL_ASSET_OPEN_FAILED = "REAL_RASTER_SENTINEL_ASSET_OPEN_FAILED"
+    INVALID_RASTER_GEOMETRY = "REAL_RASTER_INVALID_GEOMETRY"
+    STACK_BUILD_FAILED = "REAL_RASTER_STACK_BUILD_FAILED"
+
+
+class RasterAlignmentError(RuntimeError):
+    """Coded raster alignment failure suitable for CLI/worker propagation."""
+
+    def __init__(
+        self,
+        code: RasterAlignmentErrorCode,
+        step: RasterAlignmentStep,
+        message: str,
+        details: Mapping[str, Any] | None = None,
+        *,
+        retryable: bool,
+    ) -> None:
+        self.code = code
+        self.step = step
+        self.message = message
+        self.details = MappingProxyType(dict(details or {}))
+        self.retryable = retryable
+        super().__init__(f"{code.value} at {step.value}: {message}")
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a serializable failure payload."""
+        return {
+            "code": self.code.value,
+            "step": self.step.value,
+            "message": self.message,
+            "details": dict(self.details),
+            "retryable": self.retryable,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class AlignedRasterBand:
+    """One real raster band resampled/reprojected to the model target grid."""
+
+    band_id: str
+    channel_name: str
+    grid: GridSpec
+    values: NumericGrid
+    invalid_mask: MaskGrid
+    asset: BandAsset | None = None
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+
+    def as_stack_band(self) -> AlignedBandData:
+        """Return the application-layer stack DTO for Sentinel-2 channels."""
+        if self.asset is None:
+            raise RasterAlignmentError(
+                RasterAlignmentErrorCode.STACK_BUILD_FAILED,
+                RasterAlignmentStep.BUILD_INPUT_STACK,
+                "Sentinel-2 aligned band is missing its source asset metadata.",
+                {"band_id": self.band_id, "channel_name": self.channel_name},
+                retryable=False,
+            )
+        return AlignedBandData(
+            asset=self.asset,
+            values=self.values,
+            invalid_mask=self.invalid_mask,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class FabdemReadResult:
+    """FABDEM band aligned to the deterministic 10 m target model grid."""
+
+    raster_spec: RasterSpec
+    target_grid: GridSpec
+    dem_base: AlignedRasterBand
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+
+
+@dataclass(frozen=True, slots=True)
+class Sentinel2AlignmentResult:
+    """Sentinel-2 bands and NDVI aligned to the target model grid."""
+
+    blue: AlignedRasterBand
+    green: AlignedRasterBand
+    red: AlignedRasterBand
+    nir: AlignedRasterBand
+    ndvi: NDVIResult
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+
+    @property
+    def bands_by_channel(self) -> Mapping[str, AlignedRasterBand]:
+        """Return aligned Sentinel-2 bands keyed by model channel name."""
+        return MappingProxyType(
+            {
+                "blue": self.blue,
+                "green": self.green,
+                "red": self.red,
+                "nir": self.nir,
+            }
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RealInputStackResult:
+    """Real aligned inputs plus final application input stack."""
+
+    fabdem: FabdemReadResult
+    sentinel2: Sentinel2AlignmentResult
+    stack: InputStack
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+
+
+class RasterioRealInputStackBuilder:
+    """Build DeepDEM/FABDEM/Sentinel-2 input stacks from real raster assets."""
+
+    def __init__(
+        self,
+        *,
+        grid_alignment: GridAlignmentService | None = None,
+        ndvi_calculator: NDVICalculator | None = None,
+        stack_builder: StackBuilder | None = None,
+    ) -> None:
+        self._grid_alignment = grid_alignment or GridAlignmentService()
+        self._ndvi_calculator = ndvi_calculator or NDVICalculator()
+        self._stack_builder = stack_builder or StackBuilder()
+
+    def read_fabdem(self, path: Path) -> FabdemReadResult:
+        """Read a FABDEM GeoTIFF and resample it to a deterministic 10 m grid."""
+        return read_fabdem(path, grid_alignment=self._grid_alignment)
+
+    def align_sentinel2(
+        self,
+        *,
+        scene: SceneMetadata,
+        target_grid: GridSpec,
+    ) -> Sentinel2AlignmentResult:
+        """Open Sentinel-2 assets and align B02/B03/B04/B08 to the target grid."""
+        return align_sentinel2_scene(
+            scene=scene,
+            target_grid=target_grid,
+            ndvi_calculator=self._ndvi_calculator,
+        )
+
+    def build(self, *, fabdem_path: Path, scene: SceneMetadata) -> RealInputStackResult:
+        """Build the final 7-channel application input stack from real assets."""
+        fabdem = self.read_fabdem(fabdem_path)
+        sentinel2 = self.align_sentinel2(scene=scene, target_grid=fabdem.target_grid)
+        try:
+            stack = self._stack_builder.build(
+                StackBuilderRequest(
+                    raster_spec=fabdem.raster_spec,
+                    target_grid=fabdem.target_grid,
+                    dem_base=fabdem.dem_base.values,
+                    dem_invalid_mask=fabdem.dem_base.invalid_mask,
+                    red=sentinel2.red.as_stack_band(),
+                    green=sentinel2.green.as_stack_band(),
+                    blue=sentinel2.blue.as_stack_band(),
+                    nir=sentinel2.nir.as_stack_band(),
+                    ndvi=sentinel2.ndvi,
+                )
+            )
+        except Exception as exc:
+            raise RasterAlignmentError(
+                RasterAlignmentErrorCode.STACK_BUILD_FAILED,
+                RasterAlignmentStep.BUILD_INPUT_STACK,
+                "Aligned real inputs could not be converted into the model input stack.",
+                {"cause": exc.__class__.__name__},
+                retryable=False,
+            ) from exc
+
+        return RealInputStackResult(
+            fabdem=fabdem,
+            sentinel2=sentinel2,
+            stack=stack,
+            metadata={
+                "schema_channel_order": stack.channel_order,
+                "target_grid_crs": stack.target_grid.crs,
+                "target_grid_width": stack.target_grid.width,
+                "target_grid_height": stack.target_grid.height,
+            },
+        )
+
+
+def read_fabdem(
+    path: Path,
+    *,
+    grid_alignment: GridAlignmentService | None = None,
+) -> FabdemReadResult:
+    """Read FABDEM and produce the `dem_base` channel on a 10 m target grid."""
+    rasterio = _rasterio()
+    try:
+        with rasterio.open(path) as dataset:
+            raster_spec = _raster_spec_from_dataset(dataset)
+            target = (grid_alignment or GridAlignmentService()).build_target_grid(raster_spec)
+            values, invalid_mask = _reproject_dataset_band(
+                dataset=dataset,
+                target_grid=target.grid,
+                src_nodata=_dataset_nodata(dataset),
+                resampling="bilinear",
+                step=RasterAlignmentStep.READ_FABDEM,
+                code=RasterAlignmentErrorCode.FABDEM_OPEN_FAILED,
+            )
+    except RasterAlignmentError:
+        raise
+    except Exception as exc:
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.FABDEM_OPEN_FAILED,
+            RasterAlignmentStep.READ_FABDEM,
+            "FABDEM GeoTIFF could not be opened, read or aligned.",
+            {"path": str(path), "cause": exc.__class__.__name__},
+            retryable=False,
+        ) from exc
+
+    dem = AlignedRasterBand(
+        band_id="FABDEM",
+        channel_name="dem_base",
+        grid=target.grid,
+        values=values,
+        invalid_mask=invalid_mask,
+        metadata={
+            "source_path": str(path),
+            "source_crs": raster_spec.crs,
+            "source_resolution": raster_spec.resolution,
+            "target_resolution": target.grid.resolution,
+            "resampling": "bilinear",
+        },
+    )
+    return FabdemReadResult(
+        raster_spec=raster_spec,
+        target_grid=target.grid,
+        dem_base=dem,
+        metadata={
+            "covered_bounds": target.covered_bounds,
+            "source_bounds": raster_spec.bounds,
+            "nodata_value": raster_spec.nodata_policy.nodata_value,
+        },
+    )
+
+
+def align_sentinel2_scene(
+    *,
+    scene: SceneMetadata,
+    target_grid: GridSpec,
+    ndvi_calculator: NDVICalculator | None = None,
+) -> Sentinel2AlignmentResult:
+    """Align Sentinel-2 B02/B03/B04/B08 assets and calculate NDVI."""
+    bands_by_channel: dict[str, AlignedRasterBand] = {}
+    metadata_by_band: dict[str, Mapping[str, Any]] = {}
+    for band_id in SENTINEL2_MODEL_BANDS:
+        asset = _resolve_scene_asset(scene, band_id)
+        channel_name = SENTINEL2_MODEL_CHANNEL_BY_BAND[band_id]
+        aligned = _align_sentinel_asset(
+            asset=asset,
+            channel_name=channel_name,
+            target_grid=target_grid,
+        )
+        bands_by_channel[channel_name] = aligned
+        metadata_by_band[band_id] = aligned.metadata
+
+    calculator = ndvi_calculator or NDVICalculator()
+    ndvi = calculator.calculate(
+        red=bands_by_channel["red"].values,
+        nir=bands_by_channel["nir"].values,
+        red_nodata_mask=bands_by_channel["red"].invalid_mask,
+        nir_nodata_mask=bands_by_channel["nir"].invalid_mask,
+    )
+    return Sentinel2AlignmentResult(
+        blue=bands_by_channel["blue"],
+        green=bands_by_channel["green"],
+        red=bands_by_channel["red"],
+        nir=bands_by_channel["nir"],
+        ndvi=ndvi,
+        metadata={
+            "scene_id": scene.scene_id,
+            "provider": scene.provider,
+            "source_product": scene.source_product,
+            "reflectance_scale_policy": (
+                "Sentinel-2 assets are aligned as provider raw values; StackBuilder applies "
+                "the input_schema.json sentinel2_reflectance_scale_factor exactly once."
+            ),
+            "bands": metadata_by_band,
+        },
+    )
+
+
+def _align_sentinel_asset(
+    *,
+    asset: BandAsset,
+    channel_name: str,
+    target_grid: GridSpec,
+) -> AlignedRasterBand:
+    rasterio = _rasterio()
+    try:
+        with rasterio.open(asset.uri) as dataset:
+            values, invalid_mask = _reproject_dataset_band(
+                dataset=dataset,
+                target_grid=target_grid,
+                src_nodata=_asset_or_dataset_nodata(asset, dataset),
+                resampling="bilinear",
+                step=RasterAlignmentStep.OPEN_SENTINEL_ASSET,
+                code=RasterAlignmentErrorCode.SENTINEL_ASSET_OPEN_FAILED,
+            )
+    except RasterAlignmentError:
+        raise
+    except Exception as exc:
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.SENTINEL_ASSET_OPEN_FAILED,
+            RasterAlignmentStep.OPEN_SENTINEL_ASSET,
+            "Sentinel-2 band asset could not be opened, read or aligned.",
+            {
+                "band_id": asset.band_id,
+                "channel_name": channel_name,
+                "uri": asset.uri,
+                "cause": exc.__class__.__name__,
+            },
+            retryable=True,
+        ) from exc
+
+    return AlignedRasterBand(
+        band_id=asset.band_id,
+        channel_name=channel_name,
+        grid=target_grid,
+        values=values,
+        invalid_mask=invalid_mask,
+        asset=asset,
+        metadata={
+            "uri": asset.uri,
+            "resolution_m": asset.resolution_m,
+            "scale_factor": asset.scale_factor,
+            "unit": asset.unit,
+            "resampling": "bilinear",
+            "target_crs": target_grid.crs,
+            **dict(asset.metadata),
+        },
+    )
+
+
+def _resolve_scene_asset(scene: SceneMetadata, band_id: str) -> BandAsset:
+    asset = scene.bands.get(band_id)
+    if asset is not None:
+        return asset
+
+    channel_name = SENTINEL2_MODEL_CHANNEL_BY_BAND[band_id]
+    alias_asset = scene.bands.get(channel_name)
+    if alias_asset is not None:
+        return alias_asset
+
+    raise RasterAlignmentError(
+        RasterAlignmentErrorCode.SENTINEL_ASSET_MISSING,
+        RasterAlignmentStep.OPEN_SENTINEL_ASSET,
+        "Sentinel-2 scene is missing a required model band asset.",
+        {
+            "scene_id": scene.scene_id,
+            "band_id": band_id,
+            "accepted_asset_keys": (band_id, channel_name),
+            "available_asset_keys": tuple(sorted(scene.bands)),
+        },
+        retryable=True,
+    )
+
+
+def _reproject_dataset_band(
+    *,
+    dataset: Any,
+    target_grid: GridSpec,
+    src_nodata: float | None,
+    resampling: str,
+    step: RasterAlignmentStep,
+    code: RasterAlignmentErrorCode,
+) -> tuple[NumericGrid, MaskGrid]:
+    np = _numpy()
+    warp = _rasterio_warp()
+    destination = np.full((target_grid.height, target_grid.width), np.nan, dtype="float32")
+    try:
+        warp.reproject(
+            source=_rasterio().band(dataset, 1),
+            destination=destination,
+            src_transform=dataset.transform,
+            src_crs=dataset.crs,
+            src_nodata=src_nodata,
+            dst_transform=_affine_from_grid(target_grid),
+            dst_crs=target_grid.crs,
+            dst_nodata=np.nan,
+            resampling=_resampling(resampling),
+        )
+    except Exception as exc:
+        raise RasterAlignmentError(
+            code,
+            step,
+            "Raster band could not be reprojected/resampled to the target grid.",
+            {
+                "target_crs": target_grid.crs,
+                "target_width": target_grid.width,
+                "target_height": target_grid.height,
+                "cause": exc.__class__.__name__,
+            },
+            retryable=step is RasterAlignmentStep.OPEN_SENTINEL_ASSET,
+        ) from exc
+
+    invalid = np.logical_not(np.isfinite(destination))
+    values = _array_to_numeric_grid(destination)
+    mask = _array_to_mask_grid(invalid)
+    return values, mask
+
+
+def _raster_spec_from_dataset(dataset: Any) -> RasterSpec:
+    crs = "" if dataset.crs is None else str(dataset.crs)
+    transform = dataset.transform
+    bounds = dataset.bounds
+    nodata_value = _dataset_nodata(dataset)
+    return RasterSpec(
+        crs=crs,
+        transform=(
+            float(transform.a),
+            float(transform.b),
+            float(transform.c),
+            float(transform.d),
+            float(transform.e),
+            float(transform.f),
+        ),
+        width=int(dataset.width),
+        height=int(dataset.height),
+        resolution=(abs(float(dataset.res[0])), abs(float(dataset.res[1]))),
+        bounds=(
+            float(bounds.left),
+            float(bounds.bottom),
+            float(bounds.right),
+            float(bounds.top),
+        ),
+        nodata_policy=NodataPolicy(nodata_value=nodata_value, nodata_ratio=0.0),
+    )
+
+
+def _array_to_numeric_grid(array: Any) -> NumericGrid:
+    rows: list[tuple[float, ...]] = []
+    for row in array.tolist():
+        rows.append(tuple(float(value) for value in row))
+    return tuple(rows)
+
+
+def _array_to_mask_grid(array: Any) -> MaskGrid:
+    rows: list[tuple[bool, ...]] = []
+    for row in array.tolist():
+        rows.append(tuple(bool(value) for value in row))
+    return tuple(rows)
+
+
+def _dataset_nodata(dataset: Any) -> float | None:
+    nodata = getattr(dataset, "nodata", None)
+    return float(nodata) if nodata is not None else None
+
+
+def _asset_or_dataset_nodata(asset: BandAsset, dataset: Any) -> float | None:
+    if asset.nodata_value is not None:
+        return float(asset.nodata_value)
+    return _dataset_nodata(dataset)
+
+
+def _affine_from_grid(grid: GridSpec) -> Any:
+    affine_module = import_module("affine")
+    return affine_module.Affine(*grid.transform)
+
+
+def _resampling(name: str) -> Any:
+    enums = import_module("rasterio.enums")
+    return getattr(enums.Resampling, name)
+
+
+def _rasterio() -> Any:
+    try:
+        return import_module("rasterio")
+    except ImportError as exc:  # pragma: no cover - depends on optional environment
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.OPTIONAL_DEPENDENCY_MISSING,
+            RasterAlignmentStep.ALIGN_INPUTS,
+            "Rasterio optional dependency is required for real FABDEM/Sentinel-2 alignment.",
+            {"extra": "geo"},
+            retryable=False,
+        ) from exc
+
+
+def _rasterio_warp() -> Any:
+    try:
+        return import_module("rasterio.warp")
+    except ImportError as exc:  # pragma: no cover - depends on optional environment
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.OPTIONAL_DEPENDENCY_MISSING,
+            RasterAlignmentStep.ALIGN_INPUTS,
+            "Rasterio warp support is required for real raster alignment.",
+            {"extra": "geo"},
+            retryable=False,
+        ) from exc
+
+
+def _numpy() -> Any:
+    try:
+        return import_module("numpy")
+    except ImportError as exc:  # pragma: no cover - depends on optional environment
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.OPTIONAL_DEPENDENCY_MISSING,
+            RasterAlignmentStep.ALIGN_INPUTS,
+            "NumPy optional dependency is required for real raster alignment.",
+            {"extra": "geo"},
+            retryable=False,
+        ) from exc
+
+
+__all__ = [
+    "AlignedRasterBand",
+    "FabdemReadResult",
+    "RasterAlignmentError",
+    "RasterAlignmentErrorCode",
+    "RasterAlignmentStep",
+    "RasterioRealInputStackBuilder",
+    "RealInputStackResult",
+    "Sentinel2AlignmentResult",
+    "align_sentinel2_scene",
+    "read_fabdem",
+]

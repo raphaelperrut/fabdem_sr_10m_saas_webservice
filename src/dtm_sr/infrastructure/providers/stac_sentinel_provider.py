@@ -307,7 +307,10 @@ class StacSentinelProvider(SatelliteImageryProvider):
         missing: list[str] = []
         for band_id in required_bands:
             asset_key = self._config.asset_keys.get(band_id, band_id)
-            raw_asset = assets.get(asset_key)
+            asset_key, raw_asset = _select_asset_by_candidate_keys(
+                assets,
+                candidate_keys=_candidate_asset_keys(band_id, asset_key),
+            )
             if raw_asset is None:
                 missing.append(band_id)
                 continue
@@ -339,6 +342,30 @@ class StacSentinelProvider(SatelliteImageryProvider):
                 retryable=True,
             )
         return bands
+
+
+def _candidate_asset_keys(band_id: str, configured_asset_key: str) -> tuple[str, ...]:
+    alias = SENTINEL2_BAND_ALIASES.get(band_id)
+    candidates = [configured_asset_key, band_id]
+    if alias is not None:
+        candidates.append(alias)
+    deduplicated: list[str] = []
+    for candidate in candidates:
+        if candidate not in deduplicated:
+            deduplicated.append(candidate)
+    return tuple(deduplicated)
+
+
+def _select_asset_by_candidate_keys(
+    assets: Mapping[str, Any],
+    *,
+    candidate_keys: tuple[str, ...],
+) -> tuple[str, Any | None]:
+    for candidate_key in candidate_keys:
+        raw_asset = assets.get(candidate_key)
+        if raw_asset is not None:
+            return candidate_key, raw_asset
+    return candidate_keys[0], None
 
 
 class DisabledRealSentinelProvider(SatelliteImageryProvider):
