@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "check": "node --check src/api-client.js && node --check src/components.js && node --check src/app.js && node --check e2e/serve.mjs && node --check playwright.config.js && node --check e2e/frontend-mvp.spec.js",
+    "check": "node --check src/api-client.js && node --check src/config.js && node --check src/components.js && node --check src/app.js && node --check e2e/serve.mjs && node --check playwright.config.js && node --check e2e/frontend-mvp.spec.js",
     "serve": "node e2e/serve.mjs",
     "test:e2e": "playwright test",
     "test:e2e:headed": "playwright test --headed"
