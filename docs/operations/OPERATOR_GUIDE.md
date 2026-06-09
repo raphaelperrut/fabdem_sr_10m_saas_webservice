@@ -190,3 +190,17 @@ Erros esperados:
 - `404`: confirme API base URL e se o job/artifact pertence ao mesmo owner;
 - `422`: corrija o raster ou parâmetros enviados;
 - `500`: consulte logs da API/worker local.
+
+## Evidência para go/no-go real local
+
+Ao concluir um teste real local, registre a evidência em [BETA_GO_NO_GO.md](../release/BETA_GO_NO_GO.md#real-local-pipeline) antes de solicitar `GO` operacional. O registro mínimo deve conter commit SHA, comando exato, `job_id`, provider STAC, janela temporal, hash do checkpoint, artifacts baixados e assinaturas.
+
+Artifacts mínimos para anexar ou referenciar:
+
+- `fabdem_sr_10m.tif`;
+- `metadata.json`;
+- `qa_report.json`;
+- `input_stack_10m.tif`, quando `EXPORT_INPUT_STACK=true`;
+- `run_config.json`, quando o teste envolver o CLI local.
+
+Não registre `GO` científico apenas porque o pipeline local gerou artifacts. Sem benchmark real publicado, a decisão científica permanece experimental.

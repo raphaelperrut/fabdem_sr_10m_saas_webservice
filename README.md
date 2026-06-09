@@ -1203,3 +1203,9 @@ python -m dtm_sr.interfaces.worker
 ```
 
 `MODEL_PATH` continua aceito como fallback de `MODEL_CHECKPOINT_PATH`. Para CI e desenvolvimento rápido, mantenha `WORKER_MODE=fake`; o fake worker segue determinístico e sem dependências geoespaciais ou ML pesadas.
+
+## Go/no-go do pipeline real local
+
+O Sprint 13 diferencia validação operacional local de benchmark científico. Antes de declarar beta `GO`, preencha o gate [Real Local Pipeline](docs/release/BETA_GO_NO_GO.md#real-local-pipeline) com evidências assináveis: comando executado, `job_id`, hash do checkpoint, provider STAC, janela temporal, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando habilitado, `input_stack_10m.tif`.
+
+A validação real local confirma integração operacional. Ela não autoriza claims de qualidade científica, equivalência a LiDAR, substituição de MDT oficial ou melhoria hidrológica sem benchmark publicado em [SCIENTIFIC_BENCHMARK.md](docs/science/SCIENTIFIC_BENCHMARK.md).
