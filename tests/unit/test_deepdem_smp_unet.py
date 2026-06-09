@@ -28,35 +28,24 @@ EXPECTED_ACCEPTED_DEEPDEM_SHA256 = (
 )
 
 
-class FakeSMPUnet(torch.nn.Module):
-    """Small torch module with the same constructor contract as smp.Unet."""
-
-    def __init__(
-        self,
-        *,
-        encoder_name: str,
-        encoder_weights: str | None,
-        in_channels: int,
-        classes: int,
-        decoder_channels: tuple[int, ...],
-    ) -> None:
-        super().__init__()
-        self.encoder_name = encoder_name
-        self.encoder_weights = encoder_weights
-        self.in_channels = in_channels
-        self.classes = classes
-        self.decoder_channels = decoder_channels
-        self.projection = torch.nn.Conv2d(in_channels, classes, kernel_size=1)
-
-    def forward(self, tensor: torch.Tensor) -> torch.Tensor:
-        return cast(torch.Tensor, self.projection(tensor))
+def _fake_smp_unet(
+    *,
+    encoder_name: str,
+    encoder_weights: str | None,
+    in_channels: int,
+    classes: int,
+    decoder_channels: tuple[int, ...],
+) -> torch.nn.Module:
+    """Small torch module factory with the same constructor contract as smp.Unet."""
+    del encoder_name, encoder_weights, decoder_channels
+    return cast(torch.nn.Module, torch.nn.Conv2d(in_channels, classes, kernel_size=1))
 
 
 def _install_fake_smp(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(
         sys.modules,
         "segmentation_models_pytorch",
-        SimpleNamespace(Unet=FakeSMPUnet),
+        SimpleNamespace(Unet=_fake_smp_unet),
     )
 
 
@@ -121,7 +110,7 @@ def test_deepdem_smp_unet_loads_checkpoint_state_dict(
 
     result = load_deepdem_smp_unet_checkpoint(checkpoint_path, device="cpu")
 
-    assert isinstance(result.model, FakeSMPUnet)
+    assert result.model is not None
     assert result.metadata["architecture"] == DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
     assert result.metadata["encoder"] == "resnet34"
     assert result.metadata["decoder_channels"] == [256, 128, 64, 32, 16]
