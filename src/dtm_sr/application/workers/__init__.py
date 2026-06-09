@@ -13,6 +13,13 @@ from dtm_sr.application.workers.fake_worker import (
     WorkerEventSink,
     WorkerLogEvent,
 )
+from dtm_sr.application.workers.real_pipeline_execution import (
+    RealPipelineExecutionConfig,
+    RealPipelineExecutionRequest,
+    RealPipelineExecutionResult,
+    RealPipelineExecutor,
+    build_real_pipeline_reports,
+)
 from dtm_sr.application.workers.real_pipeline_worker import (
     DEFAULT_REAL_INPUT_STACK_ARTIFACT_TYPE,
     DEFAULT_REAL_METADATA_ARTIFACT_TYPE,
@@ -44,4 +51,9 @@ __all__ = [
     "RealInputStackBuilder",
     "RealPipelineWorker",
     "RealPipelineWorkerConfig",
+    "RealPipelineExecutionConfig",
+    "RealPipelineExecutionRequest",
+    "RealPipelineExecutionResult",
+    "RealPipelineExecutor",
+    "build_real_pipeline_reports",
 ]

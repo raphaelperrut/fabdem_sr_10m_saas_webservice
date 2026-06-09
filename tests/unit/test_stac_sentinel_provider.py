@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import date
+from email.message import Message
+from io import BytesIO
 from typing import Any
+from urllib.error import HTTPError
 
 import pytest
 
@@ -97,7 +100,50 @@ def test_stac_provider_uses_mock_client_and_returns_scene_metadata() -> None:
     assert client.payload is not None
     assert client.payload["bbox"] == [-47.95, -15.90, -47.90, -15.85]
     assert client.payload["collections"] == ["sentinel-2-l2a"]
+    assert client.payload["datetime"] == "2024-08-01T00:00:00Z/2024-08-31T23:59:59Z"
     assert client.payload["query"] == {"eo:cloud_cover": {"lte": 20.0}}
+
+
+def test_urllib_stac_search_client_reports_http_error_body(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dtm_sr.infrastructure.providers.stac_sentinel_provider as stac_provider_module
+    from dtm_sr.infrastructure.providers.stac_sentinel_provider import UrllibStacSearchClient
+
+    def raise_http_error(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+        raise HTTPError(
+            url="https://stac.example.test/search",
+            code=400,
+            msg="Bad Request",
+            hdrs=Message(),
+            fp=BytesIO(b'{"code":"BadRequest","description":"datetime value is invalid"}'),
+        )
+
+    monkeypatch.setattr(stac_provider_module, "urlopen", raise_http_error)
+    client = UrllibStacSearchClient()
+
+    with pytest.raises(ProviderError) as exc_info:
+        client.search(
+            api_url="https://stac.example.test",
+            payload={
+                "collections": ["sentinel-2-l2a"],
+                "bbox": [-55.9, -22.9, -55.8, -22.8],
+                "datetime": "2024-08-01T00:00:00Z/2024-08-31T23:59:59Z",
+                "limit": 1,
+            },
+            headers={},
+            timeout_seconds=30.0,
+        )
+
+    assert exc_info.value.code is ProviderErrorCode.PROVIDER_UNAVAILABLE
+    assert exc_info.value.details["status_code"] == 400
+    assert exc_info.value.details["provider_url"] == "https://stac.example.test"
+    assert exc_info.value.details["request_url"] == "https://stac.example.test/search"
+    assert exc_info.value.details["collection_id"] == ("sentinel-2-l2a",)
+    assert exc_info.value.details["request_bbox"] == (-55.9, -22.9, -55.8, -22.8)
+    assert exc_info.value.details["request_datetime"] == "2024-08-01T00:00:00Z/2024-08-31T23:59:59Z"
+    assert "datetime value is invalid" in str(exc_info.value.details["response_body_preview"])
 
 
 def test_stac_provider_missing_credential_configuration_is_coded() -> None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
-from math import ceil, isfinite
+from math import ceil, cos, isfinite, radians
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.domain import AreaOfInterest, GridSpec, RasterSpec
@@ -12,6 +12,7 @@ from dtm_sr.domain.geospatial import AffineTransform, Bounds, Resolution
 
 DEFAULT_TARGET_RESOLUTION_M = 10.0
 DEFAULT_ALIGNMENT_TOLERANCE_M = 1.0e-6
+MIN_METERS_PER_DEGREE_LON = 1.0e-6
 
 
 class ResamplingMethod(StrEnum):
@@ -129,20 +130,29 @@ class GridAlignmentService:
         return self._policy
 
     def build_target_grid(self, source: RasterSpec) -> TargetGrid:
-        """Build a 10 m target grid covering the source FABDEM AOI."""
+        """Build a 10 m target grid covering the source FABDEM AOI.
+
+        Projected CRSs use the target resolution directly because their grid
+        units are metres in the real local pipeline. Geographic WGS84/CRS84
+        inputs store affine pixel sizes in degrees, so the 10 m policy is
+        converted to approximate degree pixel sizes at the AOI centroid. This
+        keeps GeoTIFF extents comparable to the FABDEM source instead of
+        accidentally creating 10-degree pixels.
+        """
         resolution = self._policy.target_resolution_m
         aoi = source.aoi
-        width = max(1, ceil(aoi.width / resolution))
-        height = max(1, ceil(aoi.height / resolution))
+        pixel_width, pixel_height = _target_pixel_size_in_crs_units(source, resolution)
+        width = max(1, ceil(aoi.width / pixel_width))
+        height = max(1, ceil(aoi.height / pixel_height))
         transform: AffineTransform = (
-            resolution,
+            pixel_width,
             0.0,
             aoi.min_x,
             0.0,
-            -resolution,
+            -pixel_height,
             aoi.max_y,
         )
-        target_resolution: Resolution = (resolution, resolution)
+        target_resolution: Resolution = (pixel_width, pixel_height)
         grid = GridSpec(
             crs=source.crs,
             transform=transform,
@@ -152,8 +162,8 @@ class GridAlignmentService:
         )
         covered_bounds: Bounds = (
             aoi.min_x,
-            aoi.max_y - (height * resolution),
-            aoi.min_x + (width * resolution),
+            aoi.max_y - (height * pixel_height),
+            aoi.min_x + (width * pixel_width),
             aoi.max_y,
         )
         return TargetGrid(grid=grid, aoi=aoi, covered_bounds=covered_bounds)
@@ -277,6 +287,44 @@ class GridAlignmentService:
             },
             retryable=False,
         )
+
+
+def _target_pixel_size_in_crs_units(source: RasterSpec, target_resolution_m: float) -> Resolution:
+    if not _is_wgs84_geographic_crs(source.crs):
+        return (target_resolution_m, target_resolution_m)
+
+    center_lat = (source.aoi.min_y + source.aoi.max_y) / 2.0
+    meters_per_degree_lon = max(
+        abs(_meters_per_degree_longitude(center_lat)),
+        MIN_METERS_PER_DEGREE_LON,
+    )
+    meters_per_degree_lat = abs(_meters_per_degree_latitude(center_lat))
+    return (
+        target_resolution_m / meters_per_degree_lon,
+        target_resolution_m / meters_per_degree_lat,
+    )
+
+
+def _is_wgs84_geographic_crs(crs: str) -> bool:
+    normalized = crs.strip().lower().replace(" ", "")
+    return normalized in {"epsg:4326", "ogc:crs84", "crs84", "wgs84"}
+
+
+def _meters_per_degree_latitude(latitude_degrees: float) -> float:
+    latitude = radians(latitude_degrees)
+    return (
+        111_132.92
+        - (559.82 * cos(2.0 * latitude))
+        + (1.175 * cos(4.0 * latitude))
+        - (0.0023 * cos(6.0 * latitude))
+    )
+
+
+def _meters_per_degree_longitude(latitude_degrees: float) -> float:
+    latitude = radians(latitude_degrees)
+    return (
+        (111_412.84 * cos(latitude)) - (93.5 * cos(3.0 * latitude)) + (0.118 * cos(5.0 * latitude))
+    )
 
 
 def _tuple_close(expected: tuple[float, ...], actual: tuple[float, ...], tolerance: float) -> bool:
