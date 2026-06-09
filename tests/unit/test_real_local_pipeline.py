@@ -10,7 +10,13 @@ from typing import Any, cast
 
 import pytest
 
-from dtm_sr.application.ports import BandAsset, SceneMetadata, SceneQuery
+from dtm_sr.application.ports import (
+    BandAsset,
+    ModelInput,
+    ModelOutput,
+    SceneMetadata,
+    SceneQuery,
+)
 from dtm_sr.application.processing import TiledSuperResolutionRunner
 from dtm_sr.application.workers import RealPipelineExecutionConfig, RealPipelineExecutor
 from dtm_sr.application.workers.real_pipeline_worker import RealPipelineWorker
@@ -149,6 +155,45 @@ def test_real_local_pipeline_full_run_writes_expected_artifacts_with_fixtures(
     assert qa_report["summary"]["final_artifact"] == "fabdem_sr_10m.tif"
 
 
+def test_real_local_pipeline_final_output_adds_deepdem_residual_to_dem_base(
+    tmp_path: Path,
+) -> None:
+    fabdem_path = _write_fabdem(tmp_path)
+    checkpoint_path = _write_checkpoint_placeholder(tmp_path)
+    provider = _RecordingSceneProvider(_scene(tmp_path))
+    config = _config(
+        tmp_path,
+        fabdem_path=fabdem_path,
+        checkpoint_path=checkpoint_path,
+        dry_run=False,
+        export_input_stack=True,
+        bbox=None,
+    )
+
+    result = run_real_local_pipeline(
+        config,
+        executor=_executor(
+            provider,
+            export_input_stack=True,
+            model=_ConstantResidualModel(residual_meters=1.5),
+        ),
+    )
+
+    assert result.status == "succeeded"
+    with rasterio.open(tmp_path / "run" / "fabdem_sr_10m.tif") as dataset:
+        output = dataset.read(1)
+    with rasterio.open(tmp_path / "run" / "input_stack_10m.tif") as dataset:
+        dem_base = dataset.read(1)
+
+    np.testing.assert_allclose(output, dem_base + 1.5, rtol=0.0, atol=1.0e-6)
+
+    metadata = json.loads((tmp_path / "run" / "metadata.json").read_text(encoding="utf-8"))
+    source_metadata = metadata["output"]["export_metadata"]["source_metadata"]
+    assert source_metadata["output_semantics"] == "absolute_dem_meters"
+    assert source_metadata["postprocessing"]["operation"] == "dem_base_plus_model_residual"
+    assert source_metadata["raw_model_output_semantics"] == "residual_dem_meters"
+
+
 def test_real_local_pipeline_geographic_fabdem_exports_non_degenerate_bounds(
     tmp_path: Path,
 ) -> None:
@@ -191,10 +236,10 @@ def test_real_local_pipeline_geographic_fabdem_exports_non_degenerate_bounds(
 
 
 def test_real_local_pipeline_full_run_uses_wgs84_bbox_for_stac(tmp_path: Path) -> None:
-    fabdem_path = _write_fabdem(tmp_path)
+    fabdem_path = _write_geographic_fabdem(tmp_path)
     checkpoint_path = _write_checkpoint_placeholder(tmp_path)
-    provider = _RecordingSceneProvider(_scene(tmp_path))
-    bbox = "-47.95,-15.90,-47.90,-15.85"
+    provider = _RecordingSceneProvider(_geographic_scene(tmp_path))
+    bbox = "-55.90,-22.80055,-55.89972,-22.80028"
     config = _config(
         tmp_path,
         fabdem_path=fabdem_path,
@@ -208,8 +253,42 @@ def test_real_local_pipeline_full_run_uses_wgs84_bbox_for_stac(tmp_path: Path) -
 
     assert provider.last_query is not None
     assert provider.last_query.aoi.crs == "EPSG:4326"
-    assert provider.last_query.aoi.bounds == (-47.95, -15.90, -47.90, -15.85)
-    assert result.metadata["stac_aoi"] == [-47.95, -15.90, -47.90, -15.85]
+    assert provider.last_query.aoi.bounds == (-55.90, -22.80055, -55.89972, -22.80028)
+    assert result.metadata["stac_aoi"] == [-55.9, -22.80055, -55.89972, -22.80028]
+    assert result.metadata["processing_aoi"] == [-55.9, -22.80055, -55.89972, -22.80028]
+    assert result.metadata["output_shape"][0] < 10
+    assert result.metadata["output_shape"][1] < 10
+
+
+def test_real_local_pipeline_blocks_large_runs_without_explicit_override(tmp_path: Path) -> None:
+    fabdem_path = _write_geographic_fabdem(tmp_path)
+    checkpoint_path = _write_checkpoint_placeholder(tmp_path)
+    provider = _RecordingSceneProvider(_geographic_scene(tmp_path))
+    config = RealLocalPipelineConfig.from_values(
+        fabdem_path=fabdem_path,
+        checkpoint_path=checkpoint_path,
+        output_dir=tmp_path / "run",
+        device="cpu",
+        temporal_start="2024-08-01",
+        temporal_end="2024-08-31",
+        max_cloud_cover_percent=30.0,
+        stac_api_url="https://earth-search.aws.element84.com/v1",
+        stac_collection_id="sentinel-2-l2a",
+        bbox=None,
+        export_input_stack=False,
+        dry_run=False,
+        max_output_pixels=1,
+    )
+
+    with pytest.raises(RealLocalPipelineError) as exc_info:
+        run_real_local_pipeline(
+            config,
+            executor=_executor(provider, export_input_stack=False, max_output_pixels=1),
+        )
+
+    assert exc_info.value.code == "QUOTA_EXCEEDED"
+    assert exc_info.value.retryable is False
+    assert "max_output_pixels" in exc_info.value.details
 
 
 def test_real_local_pipeline_dry_run_remains_hermetic(tmp_path: Path) -> None:
@@ -261,11 +340,17 @@ def test_real_local_pipeline_and_worker_share_real_execution_service() -> None:
     assert worker_signature.parameters["executor"].default is None
 
 
-def _executor(provider: Any, *, export_input_stack: bool) -> RealPipelineExecutor:
+def _executor(
+    provider: Any,
+    *,
+    export_input_stack: bool,
+    max_output_pixels: int | None = None,
+    model: Any | None = None,
+) -> RealPipelineExecutor:
     return RealPipelineExecutor(
         imagery_provider=provider,
         input_stack_builder=RasterioRealInputStackBuilder(),
-        tiled_runner=TiledSuperResolutionRunner(FakeSuperResolutionModel()),
+        tiled_runner=TiledSuperResolutionRunner(model or FakeSuperResolutionModel()),
         output_exporter=CogExporter(),
         input_stack_exporter=RasterioInputStackGeoTiffExporter(),
         aoi_transformer=RasterioAoiToWgs84Transformer(),
@@ -274,8 +359,29 @@ def _executor(provider: Any, *, export_input_stack: bool) -> RealPipelineExecuto
             temporal_end=date(2024, 8, 31),
             max_cloud_cover_percent=30.0,
             export_input_stack=export_input_stack,
+            max_output_pixels=max_output_pixels,
         ),
     )
+
+
+class _ConstantResidualModel:
+    def __init__(self, *, residual_meters: float) -> None:
+        self._residual_meters = residual_meters
+
+    def predict(self, model_input: ModelInput) -> ModelOutput:
+        height = model_input.target_grid.height
+        width = model_input.target_grid.width
+        values = tuple(tuple(self._residual_meters for _ in range(width)) for _ in range(height))
+        return ModelOutput(
+            model_id="deepdem-fabdem-s2-v0",
+            model_version="0.1.0-test",
+            target_grid=model_input.target_grid,
+            values=values,
+            metadata={
+                "runner": "unit-test-residual",
+                "output_semantics": "residual_dem_meters",
+            },
+        )
 
 
 class _RecordingSceneProvider:

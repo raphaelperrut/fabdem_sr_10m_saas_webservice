@@ -38,7 +38,12 @@ from dtm_sr.domain import AreaOfInterest, FailureReason, ProcessingStep
 class RealInputStackBuilder(Protocol):
     """Port-like protocol for real FABDEM/Sentinel-2 stack builders."""
 
-    def read_fabdem(self, path: Path) -> Any:
+    def read_fabdem(
+        self,
+        path: Path,
+        *,
+        processing_aoi: AreaOfInterest | None = None,
+    ) -> Any:
         """Read FABDEM and return a result exposing raster_spec and target_grid."""
 
     def align_sentinel2(self, *, scene: SceneMetadata, target_grid: Any) -> Any:
@@ -72,6 +77,37 @@ class _RequireWgs84AoiTransformer:
 
 
 @dataclass(frozen=True, slots=True)
+class RealPipelineCostEstimate:
+    """Estimated resource cost for one real pipeline target grid."""
+
+    target_grid_width: int
+    target_grid_height: int
+    target_pixel_count: int
+    channel_count: int
+    estimated_output_bytes: int
+    estimated_input_stack_bytes: int
+    export_input_stack: bool
+
+    @property
+    def estimated_total_bytes(self) -> int:
+        """Return rough disk footprint before compression and temporary overhead."""
+        return self.estimated_output_bytes + self.estimated_input_stack_bytes
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-serializable estimate."""
+        return {
+            "target_grid_width": self.target_grid_width,
+            "target_grid_height": self.target_grid_height,
+            "target_pixel_count": self.target_pixel_count,
+            "channel_count": self.channel_count,
+            "estimated_output_bytes": self.estimated_output_bytes,
+            "estimated_input_stack_bytes": self.estimated_input_stack_bytes,
+            "estimated_total_bytes": self.estimated_total_bytes,
+            "export_input_stack": self.export_input_stack,
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class RealPipelineExecutionConfig:
     """Configuration for shared real-pipeline execution."""
 
@@ -79,12 +115,15 @@ class RealPipelineExecutionConfig:
     temporal_end: Any
     max_cloud_cover_percent: float = 30.0
     export_input_stack: bool = False
+    max_output_pixels: int | None = None
 
     def __post_init__(self) -> None:
         if self.temporal_start > self.temporal_end:
             raise ValueError("temporal_start must be before or equal to temporal_end.")
         if not 0.0 <= float(self.max_cloud_cover_percent) <= 100.0:
             raise ValueError("max_cloud_cover_percent must be between 0 and 100.")
+        if self.max_output_pixels is not None and self.max_output_pixels <= 0:
+            raise ValueError("max_output_pixels must be greater than zero when configured.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +134,7 @@ class RealPipelineExecutionRequest:
     job_id: str
     correlation_id: str
     stac_aoi_override: AreaOfInterest | None = None
+    processing_aoi_override: AreaOfInterest | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +152,8 @@ class RealPipelineExecutionResult:
     output_export: ModelOutputExportResult
     input_stack_export: InputStackExportResult | None
     stac_aoi: AreaOfInterest
+    processing_aoi: AreaOfInterest | None
+    cost_estimate: RealPipelineCostEstimate
 
 
 RealPipelineStepCallback = Callable[[ProcessingStep, Mapping[str, Any]], None]
@@ -153,7 +195,15 @@ class RealPipelineExecutor:
         on_step_completed: RealPipelineStepCallback | None = None,
     ) -> RealPipelineExecutionResult:
         """Execute the real pipeline and return generated artifacts in memory."""
-        fabdem = self._input_stack_builder.read_fabdem(request.fabdem_path)
+        fabdem = self._input_stack_builder.read_fabdem(
+            request.fabdem_path,
+            processing_aoi=request.processing_aoi_override,
+        )
+        cost_estimate = _estimate_cost(
+            fabdem.target_grid,
+            export_input_stack=self._config.export_input_stack,
+        )
+        self._ensure_within_cost_limits(cost_estimate)
         stac_aoi = self._resolve_stac_aoi(fabdem=fabdem, override=request.stac_aoi_override)
         self._notify(
             on_step_completed,
@@ -196,6 +246,7 @@ class RealPipelineExecutor:
             {
                 "stack_shape": stack.shape,
                 "input_stack_exported": input_stack_export is not None,
+                "cost_estimate": cost_estimate.as_dict(),
             },
         )
 
@@ -204,11 +255,15 @@ class RealPipelineExecutor:
             job_id=request.job_id,
             correlation_id=request.correlation_id,
         )
-        model_output = tiled_result.output
+        raw_model_output = tiled_result.output
+        model_output = finalize_residual_model_output(stack=stack, raw_output=raw_model_output)
         self._notify(
             on_step_completed,
             ProcessingStep.INFERENCING,
-            {"tile_count": tiled_result.plan.tile_count},
+            {
+                "tile_count": tiled_result.plan.tile_count,
+                "output_semantics": model_output.metadata.get("output_semantics"),
+            },
         )
 
         validation_report = self._output_validator.validate(
@@ -243,6 +298,29 @@ class RealPipelineExecutor:
             output_export=output_export,
             input_stack_export=input_stack_export,
             stac_aoi=stac_aoi,
+            processing_aoi=request.processing_aoi_override,
+            cost_estimate=cost_estimate,
+        )
+
+    def _ensure_within_cost_limits(self, estimate: RealPipelineCostEstimate) -> None:
+        max_output_pixels = self._config.max_output_pixels
+        if max_output_pixels is None or estimate.target_pixel_count <= max_output_pixels:
+            return
+        raise ApplicationError(
+            ApplicationErrorCode.QUOTA_EXCEEDED,
+            "Estimated output grid exceeds the configured local processing pixel limit.",
+            {
+                "target_pixel_count": estimate.target_pixel_count,
+                "max_output_pixels": max_output_pixels,
+                "target_grid_width": estimate.target_grid_width,
+                "target_grid_height": estimate.target_grid_height,
+                "estimated_total_bytes": estimate.estimated_total_bytes,
+                "hint": (
+                    "Use --bbox to process a smaller AOI or --allow-large-run "
+                    "for an explicit full-tile run."
+                ),
+            },
+            retryable=False,
         )
 
     def _resolve_stac_aoi(
@@ -279,6 +357,99 @@ class RealPipelineExecutor:
     ) -> None:
         if callback is not None:
             callback(step, details)
+
+
+def finalize_residual_model_output(*, stack: InputStack, raw_output: ModelOutput) -> ModelOutput:
+    """Convert model residual output into a final DEM in meters.
+
+    The DeepDEM/FABDEM/Sentinel-2 v0 contract declares a single residual output
+    channel. Real model runners therefore emit a residual correction grid, while
+    the final user artifact must be an absolute DEM/DTM grid in meters. The CI
+    fake model already emits an absolute DEM and is kept as a pass-through to
+    preserve deterministic legacy tests.
+    """
+    if _is_absolute_dem_output(raw_output):
+        return raw_output
+
+    dem_base = _stack_channel_values(stack, "dem_base")
+    residual = raw_output.values
+    values = tuple(
+        tuple(
+            float(base_value) + float(residual_value)
+            for base_value, residual_value in zip(base_row, residual_row, strict=True)
+        )
+        for base_row, residual_row in zip(dem_base, residual, strict=True)
+    )
+    raw_stats = _grid_statistics(residual)
+    final_stats = _grid_statistics(values)
+    metadata = {
+        **dict(raw_output.metadata),
+        "raw_model_output_semantics": raw_output.metadata.get(
+            "output_semantics",
+            "residual_dem_meters",
+        ),
+        "output_semantics": "absolute_dem_meters",
+        "postprocessing": {
+            "operation": "dem_base_plus_model_residual",
+            "base_channel": "dem_base",
+            "residual_unit": "meter",
+            "output_unit": "meter",
+        },
+        "raw_model_output_statistics": raw_stats,
+        "final_model_output_statistics": final_stats,
+    }
+    return ModelOutput(
+        model_id=raw_output.model_id,
+        model_version=raw_output.model_version,
+        target_grid=raw_output.target_grid,
+        values=values,
+        metadata=metadata,
+    )
+
+
+def _is_absolute_dem_output(output: ModelOutput) -> bool:
+    explicit_semantics = str(output.metadata.get("output_semantics", "")).lower()
+    if explicit_semantics in {"absolute_dem_meters", "dem_meters", "absolute_dem"}:
+        return True
+    return output.model_id.startswith("fake-")
+
+
+def _stack_channel_values(stack: InputStack, channel_name: str) -> tuple[tuple[float, ...], ...]:
+    try:
+        channel_index = stack.channel_order.index(channel_name)
+    except ValueError as exc:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_INPUT_STACK,
+            "Required stack channel for model output post-processing is missing.",
+            {"channel": channel_name, "channel_order": stack.channel_order},
+            retryable=False,
+        ) from exc
+    return tuple(tuple(float(value) for value in row) for row in stack.values[channel_index])
+
+
+def _grid_statistics(values: Any) -> dict[str, float | int]:
+    count = 0
+    mean = 0.0
+    m2 = 0.0
+    min_value: float | None = None
+    max_value: float | None = None
+    for row in values:
+        for raw_value in row:
+            value = float(raw_value)
+            count += 1
+            min_value = value if min_value is None else min(min_value, value)
+            max_value = value if max_value is None else max(max_value, value)
+            delta = value - mean
+            mean += delta / count
+            m2 += delta * (value - mean)
+    variance = m2 / count if count else 0.0
+    return {
+        "count": count,
+        "min": float(min_value if min_value is not None else 0.0),
+        "max": float(max_value if max_value is not None else 0.0),
+        "mean": mean,
+        "std": variance**0.5,
+    }
 
 
 def stack_from_result(stack_result: Any) -> InputStack:
@@ -355,13 +526,42 @@ def build_real_pipeline_reports(
             model_metadata=dict(result.model_output.metadata),
             input_specs=input_specs(result.stack_result),
             input_statistics=input_statistics(result.stack, input_stack_artifact),
-            output_metadata=dict(result.output_export.metadata),
+            output_metadata={
+                **dict(result.output_export.metadata),
+                "processing_aoi": (
+                    {"bounds": result.processing_aoi.bounds, "crs": result.processing_aoi.crs}
+                    if result.processing_aoi is not None
+                    else None
+                ),
+                "cost_estimate": result.cost_estimate.as_dict(),
+            },
             sentinel_scenes=(result.scene,),
             warnings=tuple(result.validation_report.warnings),
             related_artifacts=tuple(
                 artifact for artifact in (input_stack_artifact,) if artifact is not None
             ),
         )
+    )
+
+
+def _estimate_cost(
+    grid: Any,
+    *,
+    export_input_stack: bool,
+    channel_count: int = 7,
+    bytes_per_value: int = 4,
+) -> RealPipelineCostEstimate:
+    pixel_count = int(grid.width) * int(grid.height)
+    output_bytes = pixel_count * bytes_per_value
+    stack_bytes = pixel_count * channel_count * bytes_per_value if export_input_stack else 0
+    return RealPipelineCostEstimate(
+        target_grid_width=int(grid.width),
+        target_grid_height=int(grid.height),
+        target_pixel_count=pixel_count,
+        channel_count=channel_count,
+        estimated_output_bytes=output_bytes,
+        estimated_input_stack_bytes=stack_bytes,
+        export_input_stack=export_input_stack,
     )
 
 
@@ -432,6 +632,7 @@ def _enum_or_text(value: object) -> str:
 __all__ = [
     "AoiToWgs84Transformer",
     "RealInputStackBuilder",
+    "RealPipelineCostEstimate",
     "RealPipelineExecutionConfig",
     "RealPipelineExecutionRequest",
     "RealPipelineExecutionResult",
@@ -439,6 +640,7 @@ __all__ = [
     "RealPipelineStepCallback",
     "build_real_pipeline_reports",
     "failure_reason_from_exception",
+    "finalize_residual_model_output",
     "input_specs",
     "input_statistics",
     "stack_from_result",

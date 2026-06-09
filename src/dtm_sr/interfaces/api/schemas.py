@@ -18,6 +18,7 @@ from dtm_sr.domain import JobStatus, ProcessingStep
 
 JOB_STATUS_SCHEMA_VERSION = "job-status.v1"
 JOB_ARTIFACTS_SCHEMA_VERSION = "job-artifacts.v1"
+CLEANUP_RESPONSE_SCHEMA_VERSION = "temporary-cleanup.v1"
 
 
 class HealthResponse(BaseModel):
@@ -241,6 +242,33 @@ class JobArtifactsResponse(BaseModel):
             artifacts=[
                 ArtifactResponse.from_dto(artifact, api_prefix=api_prefix) for artifact in artifacts
             ],
+        )
+
+
+class TemporaryCleanupResponse(BaseModel):
+    """Response returned after explicit local temporary-file cleanup."""
+
+    model_config = ConfigDict(frozen=True)
+
+    schema_version: str = CLEANUP_RESPONSE_SCHEMA_VERSION
+    status: str
+    deleted_file_count: int
+    deleted_dir_count: int
+    deleted_paths: list[str]
+    skipped_paths: list[str]
+    errors: list[dict[str, Any]]
+
+    @classmethod
+    def from_result(cls, result: Any) -> TemporaryCleanupResponse:
+        """Build cleanup response from infrastructure cleanup result."""
+        payload = result.as_dict()
+        return cls(
+            status="completed" if not payload["errors"] else "completed_with_errors",
+            deleted_file_count=int(payload["deleted_file_count"]),
+            deleted_dir_count=int(payload["deleted_dir_count"]),
+            deleted_paths=list(payload["deleted_paths"]),
+            skipped_paths=list(payload["skipped_paths"]),
+            errors=list(payload["errors"]),
         )
 
 

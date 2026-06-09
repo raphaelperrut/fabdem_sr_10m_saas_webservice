@@ -21,6 +21,8 @@ const state = {
   metadata: null,
   qaReport: null,
   previewObjectUrl: null,
+  cleanupResult: null,
+  isCleaningTemporaryFiles: false,
   error: null,
   pollHandle: null,
 };
@@ -47,11 +49,14 @@ function render() {
     metadata: state.metadata,
     qaReport: state.qaReport,
     previewUrl: state.previewObjectUrl,
+    cleanupResult: state.cleanupResult,
+    isCleaningTemporaryFiles: state.isCleaningTemporaryFiles,
   });
   renderErrorState(errorRoot, state.error);
   attachConfigHandler();
   attachUploadHandler();
   attachDownloadHandlers();
+  attachCleanupHandler();
 }
 
 function attachConfigHandler() {
@@ -81,6 +86,7 @@ function attachUploadHandler() {
     state.error = null;
     state.metadata = null;
     state.qaReport = null;
+    state.cleanupResult = null;
     revokePreviewObjectUrl();
     render();
 
@@ -116,6 +122,26 @@ function attachDownloadHandlers() {
         render();
       }
     });
+  });
+}
+
+function attachCleanupHandler() {
+  const button = document.querySelector("[data-clean-temp-files]");
+  if (!button) return;
+
+  button.addEventListener("click", async () => {
+    state.isCleaningTemporaryFiles = true;
+    state.error = null;
+    render();
+
+    try {
+      state.cleanupResult = await apiClient.cleanupTemporaryFiles();
+    } catch (error) {
+      state.error = error;
+    } finally {
+      state.isCleaningTemporaryFiles = false;
+      render();
+    }
   });
 }
 

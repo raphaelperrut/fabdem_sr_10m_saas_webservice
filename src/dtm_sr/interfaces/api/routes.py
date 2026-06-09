@@ -20,6 +20,7 @@ from dtm_sr.application import (
     ListArtifacts,
     ListArtifactsQuery,
 )
+from dtm_sr.infrastructure.storage import TemporaryFileCleaner
 from dtm_sr.interfaces.api.auth import AuthenticatedUser, get_current_user
 from dtm_sr.interfaces.api.dependencies import AppContainer, get_container, get_settings
 from dtm_sr.interfaces.api.schemas import (
@@ -28,6 +29,7 @@ from dtm_sr.interfaces.api.schemas import (
     JobArtifactsResponse,
     JobCreateResponse,
     JobStatusResponse,
+    TemporaryCleanupResponse,
 )
 from dtm_sr.interfaces.api.settings import AppSettings
 from dtm_sr.interfaces.api.upload_security import (
@@ -38,6 +40,7 @@ from dtm_sr.interfaces.api.upload_security import (
 router = APIRouter()
 health_router = APIRouter(tags=["health"])
 jobs_router = APIRouter(tags=["jobs"])
+maintenance_router = APIRouter(tags=["maintenance"])
 _LOGGER = logging.getLogger(__name__)
 
 
@@ -185,6 +188,30 @@ def download_job_artifact(
     )
 
 
+@maintenance_router.post(
+    "/maintenance/temporary-files/cleanup",
+    response_model=TemporaryCleanupResponse,
+    responses={401: {"model": ApiErrorResponse, "description": "Authentication failed."}},
+)
+def cleanup_temporary_files(
+    container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+) -> TemporaryCleanupResponse:
+    """Remove leftover local temporary files from explicitly configured temp roots."""
+    result = TemporaryFileCleaner(container.settings.cleanup_roots).cleanup()
+    _LOGGER.info(
+        "temporary_files_cleanup_requested",
+        extra={
+            "event": "temporary_files_cleanup_requested",
+            "owner_id": current_user.owner_id,
+            "deleted_file_count": result.deleted_file_count,
+            "deleted_dir_count": result.deleted_dir_count,
+            "error_count": len(result.errors),
+        },
+    )
+    return TemporaryCleanupResponse.from_result(result)
+
+
 def _content_disposition(filename: str) -> str:
     display_name = Path(filename).name.strip() or "artifact.bin"
     safe_name = display_name.replace("\\", "_").replace('"', "_")
@@ -213,3 +240,4 @@ def _log_artifact_download(
 
 router.include_router(health_router)
 router.include_router(jobs_router)
+router.include_router(maintenance_router)

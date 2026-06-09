@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from dtm_sr.application.ports import ArtifactMetadata
+from dtm_sr.application.processing import TilePlanner, TilePlannerConfig
 from dtm_sr.application.workers.real_pipeline_execution import (
     RealPipelineExecutionConfig,
     RealPipelineExecutionRequest,
@@ -106,6 +107,9 @@ class RealLocalPipelineConfig:
     bbox: tuple[float, float, float, float] | None = None
     export_input_stack: bool = False
     dry_run: bool = False
+    tile_size: int = 128
+    tile_overlap: int = 16
+    max_output_pixels: int | None = 25_000_000
     architecture: str = DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
 
     @classmethod
@@ -125,6 +129,9 @@ class RealLocalPipelineConfig:
         export_input_stack: bool = False,
         dry_run: bool = False,
         architecture: str = DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE,
+        tile_size: int = 128,
+        tile_overlap: int = 16,
+        max_output_pixels: int | None = 25_000_000,
     ) -> RealLocalPipelineConfig:
         """Build config while normalizing CLI primitive values."""
         return cls(
@@ -141,6 +148,9 @@ class RealLocalPipelineConfig:
             export_input_stack=export_input_stack,
             dry_run=dry_run,
             architecture=architecture,
+            tile_size=int(tile_size),
+            tile_overlap=int(tile_overlap),
+            max_output_pixels=max_output_pixels,
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -160,6 +170,9 @@ class RealLocalPipelineConfig:
             "export_input_stack": self.export_input_stack,
             "dry_run": self.dry_run,
             "architecture": self.architecture,
+            "tile_size": self.tile_size,
+            "tile_overlap": self.tile_overlap,
+            "max_output_pixels": self.max_output_pixels,
         }
 
 
@@ -241,6 +254,7 @@ def run_real_local_pipeline(
                 job_id=LOCAL_PIPELINE_JOB_ID,
                 correlation_id="local-cli",
                 stac_aoi_override=_bbox_override_aoi(config),
+                processing_aoi_override=_bbox_override_aoi(config),
             ),
             on_step_completed=on_step_completed,
         )
@@ -264,6 +278,10 @@ def run_real_local_pipeline(
             "stac_aoi_crs": result.stac_aoi.crs,
             "target_grid_crs": result.stack.target_grid.crs,
             "output_shape": result.model_output.shape,
+            "processing_aoi": (
+                list(result.processing_aoi.bounds) if result.processing_aoi is not None else None
+            ),
+            "cost_estimate": result.cost_estimate.as_dict(),
         },
     )
 
@@ -301,7 +319,12 @@ def _build_default_executor(config: RealLocalPipelineConfig) -> RealPipelineExec
     return RealPipelineExecutor(
         imagery_provider=imagery_provider,
         input_stack_builder=RasterioRealInputStackBuilder(),
-        tiled_runner=TiledSuperResolutionRunner(model),
+        tiled_runner=TiledSuperResolutionRunner(
+            model,
+            planner=TilePlanner(
+                TilePlannerConfig(tile_size=config.tile_size, overlap=config.tile_overlap)
+            ),
+        ),
         output_exporter=CogExporter(),
         output_validator=OutputValidator(),
         input_stack_exporter=RasterioInputStackGeoTiffExporter(),
@@ -311,6 +334,7 @@ def _build_default_executor(config: RealLocalPipelineConfig) -> RealPipelineExec
             temporal_end=config.temporal_end,
             max_cloud_cover_percent=config.max_cloud_cover_percent,
             export_input_stack=config.export_input_stack,
+            max_output_pixels=config.max_output_pixels,
         ),
     )
 
@@ -439,6 +463,25 @@ def _validate_config(
         raise _invalid_config("Output directory must not be empty.", {"field": "output_dir"})
     if not config.device.strip():
         raise _invalid_config("Device must not be empty.", {"field": "device"})
+    if config.tile_size <= 0:
+        raise _invalid_config(
+            "Tile size must be greater than zero.",
+            {"field": "tile_size", "value": config.tile_size},
+        )
+    if config.tile_overlap < 0 or config.tile_overlap >= config.tile_size:
+        raise _invalid_config(
+            "Tile overlap must be non-negative and lower than tile size.",
+            {
+                "field": "tile_overlap",
+                "tile_overlap": config.tile_overlap,
+                "tile_size": config.tile_size,
+            },
+        )
+    if config.max_output_pixels is not None and config.max_output_pixels <= 0:
+        raise _invalid_config(
+            "Max output pixels must be greater than zero or disabled with --allow-large-run.",
+            {"field": "max_output_pixels", "value": config.max_output_pixels},
+        )
     if config.temporal_start > config.temporal_end:
         raise _invalid_config(
             "Temporal start must be before or equal to temporal end.",
