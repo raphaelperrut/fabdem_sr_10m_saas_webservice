@@ -9,6 +9,7 @@ FRONTEND = ROOT / "frontend"
 INDEX_HTML = FRONTEND / "index.html"
 API_CLIENT = FRONTEND / "src" / "api-client.js"
 COMPONENTS = FRONTEND / "src" / "components.js"
+CONFIG = FRONTEND / "src" / "config.js"
 APP = FRONTEND / "src" / "app.js"
 README = FRONTEND / "README.md"
 
@@ -76,7 +77,7 @@ def test_component_error_state() -> None:
 def test_frontend_uses_only_public_api_contracts() -> None:
     """The UI must not call internal endpoints or expose storage paths."""
     combined = "\n".join(
-        read_text(path) for path in (INDEX_HTML, API_CLIENT, COMPONENTS, APP, README)
+        read_text(path) for path in (INDEX_HTML, API_CLIENT, CONFIG, COMPONENTS, APP, README)
     )
 
     for endpoint in PUBLIC_ENDPOINTS:
@@ -84,7 +85,7 @@ def test_frontend_uses_only_public_api_contracts() -> None:
     for forbidden in FORBIDDEN_ENDPOINT_FRAGMENTS:
         assert forbidden not in combined
     assert "artifact.links.download" in combined
-    assert 'downloadPath.startsWith("/api/v1/jobs/")' in combined
+    assert 'resolved.pathname.startsWith("/api/v1/jobs/")' in combined
 
 
 def test_frontend_result_screen_uses_download_links_from_api() -> None:
@@ -110,9 +111,10 @@ def test_preview_renders_when_thumbnail_available() -> None:
     assert "thumbnail" in components
     assert "hillshade" in components
     assert 'contentType.startsWith("image/")' in components
-    assert "apiClient.downloadUrl(previewArtifact.links.download)" in components
+    assert "previewContext.previewUrl" in components
     assert "Preview simples" in components
     assert "Não há ferramentas de edição cartográfica" in components
+    assert "loadPreviewObjectUrl(previewArtifact.links.download)" in app
     assert "metadata.json" in app
     assert "qa_report.json" in app
     assert "preview leve" in readme
@@ -148,7 +150,10 @@ def test_playwright_e2e_is_configured_for_fake_pipeline() -> None:
     assert 'screenshot: "only-on-failure"' in config
     assert 'trace: "retain-on-failure"' in config
     assert "frontend-e2e-server listening" in server
-    assert "e2e_user_submits_job_and_downloads_fake_result" in spec
+    assert "ui_uses_configured_api_base_url" in spec
+    assert "ui_sends_authorization_header" in spec
+    assert "ui_download_links_use_public_artifact_endpoint" in spec
+    assert "ui_shows_actionable_401_error" in spec
     assert "e2e_invalid_upload_shows_actionable_error" in spec
     assert "page.route" in spec
     assert "Sentinel" not in spec
@@ -166,3 +171,61 @@ def test_pull_request_workflow_runs_frontend_e2e() -> None:
     assert "playwright-diagnostics" in workflow
     assert "frontend/playwright-report" in workflow
     assert "frontend/test-results" in workflow
+
+
+def test_ui_uses_configured_api_base_url() -> None:
+    """The UI can target a local API running on a different origin."""
+    index = read_text(INDEX_HTML)
+    config = read_text(CONFIG)
+    app = read_text(APP)
+    readme = read_text(README)
+
+    assert 'id="config-root"' in index
+    assert "DTM_SR_API_BASE_URL" in config
+    assert "DTM_SR_CONFIG?.API_BASE_URL" in config
+    assert "dtm_sr.api_base_url" in config
+    assert "createApiClient(state.config.apiBaseUrl" in app
+    assert "http://127.0.0.1:8000/api/v1" in readme
+
+
+def test_ui_sends_authorization_header() -> None:
+    """The frontend sends local bearer tokens on all API fetch requests."""
+    api_client = read_text(API_CLIENT)
+    config = read_text(CONFIG)
+    components = read_text(COMPONENTS)
+
+    assert "DTM_SR_API_TOKEN" in config
+    assert "dtm_sr.api_token" in config
+    assert 'headers.set("Authorization", `Bearer ${bearerToken}`)' in api_client
+    assert "withAuth(options, bearerToken)" in api_client
+    assert "withAuth({}, bearerToken)" in api_client
+    assert "Authorization: Bearer &lt;token&gt;" in components
+
+
+def test_ui_download_links_use_public_artifact_endpoint() -> None:
+    """Downloads resolve public API artifact URLs and fetch blobs with auth."""
+    api_client = read_text(API_CLIENT)
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+
+    assert "resolveDownloadUrl(downloadPath, baseUrl)" in api_client
+    assert 'resolved.pathname.startsWith("/api/v1/jobs/")' in api_client
+    assert "downloadBlob(downloadPath)" in api_client
+    assert "data-download-path" in components
+    assert "apiClient.downloadBlob(downloadPath)" in app
+    assert "triggerBrowserDownload" in app
+    assert "/storage/" not in components
+    assert "file://" not in components
+
+
+def test_ui_shows_actionable_401_error() -> None:
+    """401 responses explain token/auth configuration instead of generic failure."""
+    api_client = read_text(API_CLIENT)
+    components = read_text(COMPONENTS)
+    spec = read_text(FRONTEND / "e2e" / "frontend-mvp.spec.js")
+
+    assert "status === 401" in api_client
+    assert 'return "Token local ausente ou inválido."' in api_client
+    assert "error.status === 401" in components
+    assert "Informe o token local correto" in components
+    assert "ui_shows_actionable_401_error" in spec

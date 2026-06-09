@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from dtm_sr import __version__
@@ -28,6 +29,14 @@ def create_app(
         debug=not resolved_settings.is_production,
     )
     app.state.container = resolved_container
+    if resolved_settings.cors_origins:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=list(resolved_settings.cors_origins),
+            allow_credentials=True,
+            allow_methods=["GET", "POST", "OPTIONS"],
+            allow_headers=["Authorization", "Content-Type", "X-Correlation-ID"],
+        )
     app.add_exception_handler(ApplicationError, _application_error_handler)
     app.add_exception_handler(RequestValidationError, _request_validation_error_handler)
     app.include_router(api_router, prefix=resolved_settings.api_prefix)

@@ -64,6 +64,10 @@ class AppSettings(BaseSettings):
         validation_alias="INTERNAL_AUTH_TOKENS",
     )
     default_owner_id: str = Field(default="anonymous", validation_alias="DEFAULT_OWNER_ID")
+    cors_allowed_origins: str = Field(
+        default="",
+        validation_alias="CORS_ALLOWED_ORIGINS",
+    )
     sentinel_provider: str = Field(default="fake", validation_alias="SENTINEL_PROVIDER")
     enable_real_sentinel_provider: bool = Field(
         default=False,
@@ -100,3 +104,10 @@ class AppSettings(BaseSettings):
     def is_production(self) -> bool:
         """Return True when the runtime environment is production."""
         return self.app_env.lower() == "production"
+
+    @property
+    def cors_origins(self) -> tuple[str, ...]:
+        """Return normalized CORS origins configured at the interface boundary."""
+        return tuple(
+            origin.strip() for origin in self.cors_allowed_origins.split(",") if origin.strip()
+        )

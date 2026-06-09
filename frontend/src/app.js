@@ -1,6 +1,9 @@
 import { createApiClient } from "./api-client.js";
+import { loadRuntimeConfig, saveRuntimeConfig } from "./config.js";
 import {
   findJsonArtifact,
+  findPreviewArtifact,
+  renderApiConfiguration,
   renderErrorState,
   renderJobTimeline,
   renderResultArtifacts,
@@ -11,16 +14,20 @@ import {
 const POLL_INTERVAL_MS = 3000;
 
 const state = {
+  config: loadRuntimeConfig(),
   isSubmitting: false,
   job: null,
   artifacts: null,
   metadata: null,
   qaReport: null,
+  previewObjectUrl: null,
   error: null,
   pollHandle: null,
 };
 
-const apiClient = createApiClient(window.DTM_SR_API_BASE_URL || "/api/v1");
+let apiClient = buildApiClient();
+
+const configRoot = document.querySelector("#config-root");
 const uploadRoot = document.querySelector("#upload-root");
 const timelineRoot = document.querySelector("#timeline-root");
 const resultRoot = document.querySelector("#result-root");
@@ -28,15 +35,39 @@ const errorRoot = document.querySelector("#error-root");
 
 render();
 
+function buildApiClient() {
+  return createApiClient(state.config.apiBaseUrl, state.config.apiToken);
+}
+
 function render() {
+  renderApiConfiguration(configRoot, state.config);
   renderUploadForm(uploadRoot, state);
   renderJobTimeline(timelineRoot, state.job);
   renderResultArtifacts(resultRoot, state.artifacts, apiClient, {
     metadata: state.metadata,
     qaReport: state.qaReport,
+    previewUrl: state.previewObjectUrl,
   });
   renderErrorState(errorRoot, state.error);
+  attachConfigHandler();
   attachUploadHandler();
+  attachDownloadHandlers();
+}
+
+function attachConfigHandler() {
+  const form = document.querySelector("#api-config-form");
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const formData = new FormData(form);
+    state.config = {
+      apiBaseUrl: String(formData.get("apiBaseUrl") || "").trim(),
+      apiToken: String(formData.get("apiToken") || "").trim(),
+    };
+    saveRuntimeConfig(state.config);
+    apiClient = buildApiClient();
+    state.error = null;
+    render();
+  });
 }
 
 function attachUploadHandler() {
@@ -50,6 +81,7 @@ function attachUploadHandler() {
     state.error = null;
     state.metadata = null;
     state.qaReport = null;
+    revokePreviewObjectUrl();
     render();
 
     try {
@@ -67,6 +99,23 @@ function attachUploadHandler() {
       state.isSubmitting = false;
       render();
     }
+  });
+}
+
+function attachDownloadHandlers() {
+  document.querySelectorAll("[data-download-link]").forEach((link) => {
+    link.addEventListener("click", async (event) => {
+      event.preventDefault();
+      const downloadPath = link.getAttribute("data-download-path");
+      const filename = link.getAttribute("data-filename") || link.getAttribute("download");
+      try {
+        const download = await apiClient.downloadBlob(downloadPath);
+        triggerBrowserDownload(download.blob, download.filename || filename || "artifact.bin");
+      } catch (error) {
+        state.error = error;
+        render();
+      }
+    });
   });
 }
 
@@ -103,6 +152,7 @@ async function loadResultReports(artifactsResponse) {
   const artifacts = artifactsResponse?.artifacts || [];
   const metadataArtifact = findJsonArtifact(artifacts, "metadata.json");
   const qaReportArtifact = findJsonArtifact(artifacts, "qa_report.json");
+  const previewArtifact = findPreviewArtifact(artifacts);
 
   state.metadata = metadataArtifact
     ? await apiClient.downloadJson(metadataArtifact.links.download)
@@ -110,4 +160,31 @@ async function loadResultReports(artifactsResponse) {
   state.qaReport = qaReportArtifact
     ? await apiClient.downloadJson(qaReportArtifact.links.download)
     : null;
+  state.previewObjectUrl = previewArtifact
+    ? await loadPreviewObjectUrl(previewArtifact.links.download)
+    : null;
+}
+
+async function loadPreviewObjectUrl(downloadPath) {
+  revokePreviewObjectUrl();
+  const download = await apiClient.downloadBlob(downloadPath);
+  return window.URL.createObjectURL(download.blob);
+}
+
+function revokePreviewObjectUrl() {
+  if (state.previewObjectUrl) {
+    window.URL.revokeObjectURL(state.previewObjectUrl);
+    state.previewObjectUrl = null;
+  }
+}
+
+function triggerBrowserDownload(blob, filename) {
+  const objectUrl = window.URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 0);
 }

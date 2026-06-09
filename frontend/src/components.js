@@ -18,6 +18,45 @@ const STEP_LABELS = {
 const PREVIEW_ARTIFACT_TYPES = new Set(["thumbnail", "hillshade", "preview", "result_thumbnail"]);
 const JSON_ARTIFACT_FILENAMES = new Set(["metadata.json", "qa_report.json"]);
 
+export function renderApiConfiguration(root, config) {
+  root.innerHTML = `
+    <section class="api-configuration" data-component="api-configuration">
+      <p class="step-label">Configuração local</p>
+      <h2>Conectar API local</h2>
+      <p>
+        Para execução local real, use a API em <code>http://127.0.0.1:8000/api/v1</code>
+        e informe o token interno configurado no backend.
+      </p>
+      <form id="api-config-form">
+        <label for="api-base-url">API_BASE_URL</label>
+        <input
+          id="api-base-url"
+          name="apiBaseUrl"
+          type="url"
+          value="${escapeAttribute(config.apiBaseUrl)}"
+          placeholder="http://127.0.0.1:8000/api/v1"
+          required
+        />
+        <label for="api-token">Token local</label>
+        <input
+          id="api-token"
+          name="apiToken"
+          type="password"
+          value="${escapeAttribute(config.apiToken)}"
+          placeholder="dev-token"
+          autocomplete="off"
+        />
+        <button type="submit">Salvar configuração</button>
+      </form>
+      <p class="microcopy">
+        O token é mantido apenas no navegador local e enviado como
+        <code>Authorization: Bearer &lt;token&gt;</code>.
+      </p>
+    </section>
+  `;
+}
+
+
 export function renderUploadForm(root, state) {
   root.innerHTML = `
     <section class="upload-form" data-component="upload-form">
@@ -78,7 +117,7 @@ export function renderResultArtifacts(root, artifactsResponse, apiClient, previe
         Baixe o raster final, metadata técnica e QA report quando estiverem registrados.
         Downloads usam apenas o endpoint público de artefatos.
       </p>
-      ${renderResultPreviewMarkup(artifacts, apiClient)}
+      ${renderResultPreviewMarkup(artifacts, apiClient, previewContext.previewUrl)}
       ${renderMetadataPanelMarkup(previewContext.metadata, previewContext.qaReport)}
       <ul class="artifact-list">
         ${artifactItems || '<li class="empty-state">Nenhum artifact registrado ainda.</li>'}
@@ -102,16 +141,15 @@ export function renderErrorState(root, error) {
     return;
   }
 
-  const nextAction = error.retryable
-    ? "Revise a entrada e tente novamente. Se persistir, acompanhe o status do job."
-    : "Corrija o arquivo ou escolha outro recorte antes de criar um novo job.";
+  const nextAction = nextActionForError(error);
 
   root.innerHTML = `
     <section class="error-state" data-component="error-state" role="alert">
       <h2>Não foi possível continuar</h2>
+      <p><strong>Status HTTP:</strong> ${escapeHtml(error.status || "não informado")}</p>
       <p><strong>Código:</strong> ${escapeHtml(error.code || "UNKNOWN_ERROR")}</p>
       <p>${escapeHtml(error.message || "Erro inesperado.")}</p>
-      <p><strong>Próxima ação:</strong> ${nextAction}</p>
+      <p><strong>Próxima ação:</strong> ${escapeHtml(nextAction)}</p>
     </section>
   `;
 }
@@ -152,7 +190,7 @@ export function isReportArtifact(artifact) {
   return JSON_ARTIFACT_FILENAMES.has(String(artifact.filename || "").toLowerCase());
 }
 
-function renderResultPreviewMarkup(artifacts, apiClient) {
+function renderResultPreviewMarkup(artifacts, apiClient, previewUrl = null) {
   const previewArtifact = findPreviewArtifact(artifacts);
   if (!previewArtifact) {
     return `
@@ -163,7 +201,15 @@ function renderResultPreviewMarkup(artifacts, apiClient) {
     `;
   }
 
-  const previewUrl = apiClient.downloadUrl(previewArtifact.links.download);
+  if (!previewUrl) {
+    return `
+      <section class="result-preview empty-preview" data-component="result-preview">
+        <h3>Preview simples</h3>
+        <p>Preview identificado, mas ainda não carregado. O download autenticado permanece disponível.</p>
+      </section>
+    `;
+  }
+
   return `
     <section class="result-preview" data-component="result-preview">
       <h3>Preview simples</h3>
@@ -246,9 +292,38 @@ function renderArtifactItem(artifact, apiClient) {
     <li>
       <strong>${escapeHtml(filename)}</strong>
       <span>${escapeHtml(artifact.type)} · ${formatBytes(artifact.size_bytes)}</span>
-      <a href="${downloadUrl}" download="${escapeHtml(filename)}">Baixar</a>
+      <a
+        href="${downloadUrl}"
+        download="${escapeHtml(filename)}"
+        data-download-link="true"
+        data-download-path="${escapeAttribute(artifact.links.download)}"
+        data-filename="${escapeAttribute(filename)}"
+      >Baixar</a>
     </li>
   `;
+}
+
+function nextActionForError(error) {
+  if (error.status === 401 || error.code === "UNAUTHENTICATED") {
+    return "Informe o token local correto e verifique AUTH_REQUIRED/INTERNAL_AUTH_TOKENS no backend.";
+  }
+  if (error.status === 404 || error.code === "NOT_FOUND") {
+    return "Verifique se a API base URL aponta para o backend correto e se o job/artifact ainda existe.";
+  }
+  if (error.status === 422 || error.code === "INVALID_REQUEST" || error.code === "INVALID_RASTER") {
+    return "Corrija o arquivo ou os parâmetros enviados antes de criar um novo job.";
+  }
+  if (error.status >= 500) {
+    return "Consulte os logs da API/worker local e tente novamente após corrigir a falha do serviço.";
+  }
+  if (error.retryable) {
+    return "Revise a entrada e tente novamente. Se persistir, acompanhe o status do job.";
+  }
+  return "Corrija o arquivo ou escolha outro recorte antes de criar um novo job.";
+}
+
+function escapeAttribute(value) {
+  return escapeHtml(value).replaceAll("`", "&#096;");
 }
 
 function formatBytes(sizeBytes) {
