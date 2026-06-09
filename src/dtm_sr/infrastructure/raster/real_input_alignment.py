@@ -207,6 +207,15 @@ class RasterioRealInputStackBuilder:
         """Build the final 7-channel application input stack from real assets."""
         fabdem = self.read_fabdem(fabdem_path)
         sentinel2 = self.align_sentinel2(scene=scene, target_grid=fabdem.target_grid)
+        return self.build_from_aligned(fabdem=fabdem, sentinel2=sentinel2)
+
+    def build_from_aligned(
+        self,
+        *,
+        fabdem: FabdemReadResult,
+        sentinel2: Sentinel2AlignmentResult,
+    ) -> RealInputStackResult:
+        """Build the final 7-channel stack from already aligned real inputs."""
         try:
             stack = self._stack_builder.build(
                 StackBuilderRequest(

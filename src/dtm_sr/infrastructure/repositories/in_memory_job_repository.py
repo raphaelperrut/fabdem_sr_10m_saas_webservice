@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactMetadata
-from dtm_sr.domain import FailureReason, Job, JobId
+from dtm_sr.domain import FailureReason, Job, JobId, JobStatus
 
 
 class InMemoryJobRepository:
@@ -49,6 +49,13 @@ class InMemoryJobRepository:
             for job_id, recorded_owner in self._owners.items()
             if recorded_owner == normalized_owner_id and job_id in self._jobs
         )
+
+    def list_by_status(self, status: JobStatus, *, limit: int | None = None) -> tuple[Job, ...]:
+        """Return detached job snapshots matching one lifecycle status."""
+        matches = [_copy_job(job) for job in self._jobs.values() if job.status is status]
+        if limit is not None:
+            return tuple(matches[: max(0, limit)])
+        return tuple(matches)
 
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
         """Register artifact metadata for an existing job."""

@@ -108,3 +108,49 @@ Notas operacionais para alinhamento real:
 - bandas Sentinel-2 são abertas pelos `hrefs` recebidos do STAC e alinhadas ao mesmo CRS, transform, width e height;
 - asset keys `B02/B03/B04/B08` e `blue/green/red/nir` são aceitas;
 - a escala de reflectância `0.0001` é aplicada pelo `StackBuilder` conforme `input_schema.json`, evitando dupla escala.
+
+## Worker real local consumindo jobs
+
+O `RealPipelineWorker` consome jobs `queued` do `JobRepository`, carrega o artifact `input_raster` pelo `ArtifactStorage`, executa o pipeline real local e registra artifacts públicos no próprio job. O fake worker permanece disponível para CI e smoke barato com `WORKER_MODE=fake`.
+
+Configuração mínima para execução real local sem Docker, usando Postgres/local storage configurados no `.env`:
+
+```bash
+WORKER_MODE=real
+MODEL_CHECKPOINT_PATH=models/deepdem_model.ckpt
+MODEL_DEVICE=cpu
+ENABLE_REAL_SENTINEL_PROVIDER=true
+SENTINEL_PROVIDER=stac
+STAC_API_URL=https://planetarycomputer.microsoft.com/api/stac/v1
+STAC_COLLECTION_ID=sentinel-2-l2a
+STAC_PROVIDER_NAME=planetary-computer
+DEFAULT_SENTINEL_WINDOW_DAYS=365
+STAC_MAX_CLOUD_COVER=30
+EXPORT_INPUT_STACK=true
+python -m dtm_sr.interfaces.worker
+```
+
+Para uma execução única durante depuração:
+
+```bash
+WORKER_MODE=real WORKER_RUN_ONCE=true python -m dtm_sr.interfaces.worker
+```
+
+Etapas registradas pelo worker real:
+
+- `acquiring_sentinel`;
+- `aligning_inputs`;
+- `building_input_stack`;
+- `inferencing`;
+- `quality_check`;
+- `exporting_artifacts`;
+- `completed` ou `failed`.
+
+Artifacts esperados em sucesso:
+
+- `fabdem_sr_10m.tif` com artifact type `fabdem_sr_10m`;
+- `metadata.json` com artifact type `metadata`;
+- `qa_report.json` com artifact type `qa_report`;
+- `input_stack_10m.tif` com artifact type `input_stack_10m`, quando `EXPORT_INPUT_STACK=true`.
+
+Falhas de STAC, abertura de asset, alinhamento, checkpoint, inferência, validação ou exportação preservam `FailureReason` com `code`, `message`, `retryable` e `details.step`. O download dos artifacts continua passando pelo endpoint público `/api/v1/jobs/{job_id}/artifacts/{artifact_id}/download`.
