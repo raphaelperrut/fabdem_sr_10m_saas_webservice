@@ -1154,3 +1154,34 @@ Toda release deve informar versão de produto, API, modelo e pipeline. Mudanças
 
 Nenhum beta deve avançar se houver risco P0 sem owner ou decisão registrada em [BETA_GO_NO_GO.md](docs/release/BETA_GO_NO_GO.md).
 
+
+## Worker real local
+
+O Sprint 13 adiciona o `RealPipelineWorker` para consumir jobs `queued` e executar o pipeline real local por composição explícita de adapters:
+
+1. carrega o artifact `input_raster` salvo pela API;
+2. lê FABDEM e gera o target grid 10 m;
+3. consulta o provider Sentinel-2 configurado;
+4. alinha B02/B03/B04/B08 ao target grid;
+5. constrói o input stack de 7 canais;
+6. executa inferência tiled com o model runner configurado;
+7. valida o output;
+8. exporta `fabdem_sr_10m.tif`;
+9. registra `metadata.json` e `qa_report.json`.
+
+Exemplo local:
+
+```bash
+WORKER_MODE=real \
+MODEL_CHECKPOINT_PATH=models/deepdem_model.ckpt \
+MODEL_DEVICE=cpu \
+ENABLE_REAL_SENTINEL_PROVIDER=true \
+SENTINEL_PROVIDER=stac \
+STAC_API_URL=https://planetarycomputer.microsoft.com/api/stac/v1 \
+STAC_COLLECTION_ID=sentinel-2-l2a \
+STAC_PROVIDER_NAME=planetary-computer \
+EXPORT_INPUT_STACK=true \
+python -m dtm_sr.interfaces.worker
+```
+
+`MODEL_PATH` continua aceito como fallback de `MODEL_CHECKPOINT_PATH`. Para CI e desenvolvimento rápido, mantenha `WORKER_MODE=fake`; o fake worker segue determinístico e sem dependências geoespaciais ou ML pesadas.

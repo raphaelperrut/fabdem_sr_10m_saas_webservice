@@ -105,6 +105,22 @@ class PostgresJobRepository:
         )
         return tuple(_job_from_row(row) for row in rows)
 
+    def list_by_status(self, status: JobStatus, *, limit: int | None = None) -> tuple[Job, ...]:
+        """Return detached job snapshots matching one lifecycle status."""
+        sql = """
+            SELECT * FROM jobs
+            WHERE status = ?
+            ORDER BY created_at ASC, job_id ASC
+        """
+        params: tuple[object, ...]
+        if limit is not None:
+            sql = f"{sql} LIMIT ?"
+            params = (status.value, max(0, limit))
+        else:
+            params = (status.value,)
+        rows = self._fetchall(sql, params)
+        return tuple(_job_from_row(row) for row in rows)
+
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
         """Register artifact metadata for an existing job."""
         if self._fetchone("SELECT job_id FROM jobs WHERE job_id = ?", (str(job_id),)) is None:

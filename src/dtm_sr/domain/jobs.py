@@ -46,6 +46,7 @@ class ProcessingStep(StrEnum):
     VALIDATING_INPUT = "validating_input"
     WAITING_FOR_WORKER = "waiting_for_worker"
     ACQUIRING_SENTINEL = "acquiring_sentinel"
+    ALIGNING_INPUTS = "aligning_inputs"
     PREPROCESSING = "preprocessing"
     BUILDING_INPUT_STACK = "building_input_stack"
     INFERENCING = "inferencing"

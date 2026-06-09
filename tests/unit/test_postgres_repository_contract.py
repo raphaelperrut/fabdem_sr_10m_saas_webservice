@@ -81,8 +81,10 @@ def _assert_repository_contract(repository: JobRepository) -> None:
 
     loaded = repository.get(JobId("job_repository_contract"))
     owner_jobs = repository.list_by_owner("owner-contract")
+    created_jobs = repository.list_by_status(JobStatus.CREATED)
     artifacts = repository.list_artifacts(JobId("job_repository_contract"))
 
     assert loaded.status is JobStatus.CREATED
     assert tuple(str(item.job_id) for item in owner_jobs) == ("job_repository_contract",)
+    assert tuple(str(item.job_id) for item in created_jobs) == ("job_repository_contract",)
     assert artifacts == (artifact,)

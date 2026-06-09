@@ -282,6 +282,7 @@ def _progress_percent(status: JobStatus, current_step: ProcessingStep | None) ->
 _RUNNING_STEP_PROGRESS: dict[ProcessingStep, int] = {
     ProcessingStep.WAITING_FOR_WORKER: 10,
     ProcessingStep.ACQUIRING_SENTINEL: 25,
+    ProcessingStep.ALIGNING_INPUTS: 40,
     ProcessingStep.PREPROCESSING: 40,
     ProcessingStep.BUILDING_INPUT_STACK: 55,
     ProcessingStep.INFERENCING: 70,

@@ -1,0 +1,222 @@
+"""Tests for the real local pipeline worker."""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+
+from dtm_sr.application.ports import BandAsset, SceneMetadata
+from dtm_sr.application.processing import TiledSuperResolutionRunner
+from dtm_sr.application.workers import RealPipelineWorker, RealPipelineWorkerConfig
+from dtm_sr.domain import Job, JobId, JobStatus
+from dtm_sr.infrastructure.providers import FakeSentinelProvider
+from dtm_sr.infrastructure.raster import (
+    CogExporter,
+    RasterioInputStackGeoTiffExporter,
+    RasterioRealInputStackBuilder,
+)
+from dtm_sr.infrastructure.repositories import InMemoryJobRepository
+from dtm_sr.infrastructure.storage import LocalArtifactStorage
+from dtm_sr.ml import FakeSuperResolutionModel
+
+rasterio = cast(Any, pytest.importorskip("rasterio"))
+np = cast(Any, pytest.importorskip("numpy"))
+
+VALID_CRS = "EPSG:31983"
+
+
+def test_worker_real_marks_job_succeeded_with_fixture(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(repository, storage, tmp_path)
+
+    worker = _worker(repository, storage, _scene(tmp_path))
+
+    processed = worker.poll_once()
+
+    completed = repository.get(job_id)
+    assert processed == (job_id,)
+    assert completed.status is JobStatus.SUCCEEDED
+    assert completed.current_step is not None
+    assert completed.current_step.value == "completed"
+    assert completed.failure_reason is None
+
+
+def test_worker_real_failure_records_step_and_code(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(repository, storage, tmp_path)
+    worker = RealPipelineWorker(
+        repository=repository,
+        storage=storage,
+        imagery_provider=FakeSentinelProvider.no_scene(),
+        input_stack_builder=RasterioRealInputStackBuilder(),
+        tiled_runner=TiledSuperResolutionRunner(FakeSuperResolutionModel()),
+        output_exporter=CogExporter(),
+        config=_config(),
+    )
+
+    worker.process(job_id, correlation_id="corr-failure")
+
+    failed = repository.get(job_id)
+    assert failed.status is JobStatus.FAILED
+    assert failed.failure_reason is not None
+    assert failed.failure_reason.code == "NO_VALID_SENTINEL_SCENE"
+    assert failed.failure_reason.retryable is True
+    assert failed.failure_reason.details["step"] == "acquiring_sentinel"
+
+
+def test_worker_real_registers_cog_metadata_and_qa_artifacts(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(repository, storage, tmp_path)
+    worker = _worker(repository, storage, _scene(tmp_path), export_input_stack=True)
+
+    worker.process(job_id, correlation_id="corr-artifacts")
+
+    artifacts = repository.list_artifacts(job_id)
+    artifacts_by_type = {artifact.artifact_type: artifact for artifact in artifacts}
+
+    assert "fabdem_sr_10m" in artifacts_by_type
+    assert "metadata" in artifacts_by_type
+    assert "qa_report" in artifacts_by_type
+    assert "input_stack_10m" in artifacts_by_type
+    assert artifacts_by_type["fabdem_sr_10m"].filename == "fabdem_sr_10m.tif"
+    assert artifacts_by_type["fabdem_sr_10m"].content_type.startswith("image/tiff")
+
+    metadata = json.loads(
+        storage.load_bytes(
+            job_id=str(job_id),
+            artifact_id=artifacts_by_type["metadata"].artifact_id,
+        )
+    )
+    qa_report = json.loads(
+        storage.load_bytes(
+            job_id=str(job_id),
+            artifact_id=artifacts_by_type["qa_report"].artifact_id,
+        )
+    )
+    cog_bytes = storage.load_bytes(
+        job_id=str(job_id),
+        artifact_id=artifacts_by_type["fabdem_sr_10m"].artifact_id,
+    )
+
+    assert cog_bytes.startswith((b"II*\x00", b"MM\x00*"))
+    assert metadata["artifact"]["filename"] == "fabdem_sr_10m.tif"
+    assert metadata["model"]["device"] == "not_recorded"
+    assert qa_report["summary"]["final_artifact"] == "fabdem_sr_10m.tif"
+    assert qa_report["summary"]["sentinel_scene_count"] == 1
+
+
+def _worker(
+    repository: InMemoryJobRepository,
+    storage: LocalArtifactStorage,
+    scene: SceneMetadata,
+    *,
+    export_input_stack: bool = False,
+) -> RealPipelineWorker:
+    return RealPipelineWorker(
+        repository=repository,
+        storage=storage,
+        imagery_provider=_StaticSceneProvider(scene),
+        input_stack_builder=RasterioRealInputStackBuilder(),
+        tiled_runner=TiledSuperResolutionRunner(FakeSuperResolutionModel()),
+        output_exporter=CogExporter(),
+        input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        config=_config(export_input_stack=export_input_stack),
+    )
+
+
+def _config(*, export_input_stack: bool = False) -> RealPipelineWorkerConfig:
+    return RealPipelineWorkerConfig(
+        temporal_start=date(2024, 8, 1),
+        temporal_end=date(2024, 8, 31),
+        max_cloud_cover_percent=30.0,
+        export_input_stack=export_input_stack,
+    )
+
+
+def _queued_job_with_input(
+    repository: InMemoryJobRepository,
+    storage: LocalArtifactStorage,
+    tmp_path: Path,
+) -> JobId:
+    job_id = JobId("job_real_pipeline_fixture")
+    job = Job.create(job_id)
+    job.mark_validating()
+    job.enqueue()
+    repository.save(job)
+    fabdem_path = tmp_path / "fabdem_input.tif"
+    _write_geotiff(fabdem_path, [[100.0, 101.0], [102.0, 103.0]], nodata=-9999.0)
+    artifact = storage.save_bytes(
+        job_id=str(job_id),
+        artifact_type="input_raster",
+        filename="fabdem_input.tif",
+        content=fabdem_path.read_bytes(),
+        content_type="image/tiff; application=geotiff",
+    )
+    repository.add_artifact(job_id, artifact)
+    return job_id
+
+
+class _StaticSceneProvider:
+    def __init__(self, scene: SceneMetadata) -> None:
+        self._scene = scene
+
+    def fetch_sentinel2(self, query: Any) -> SceneMetadata:
+        return self._scene
+
+
+def _scene(tmp_path: Path) -> SceneMetadata:
+    values_by_band = {
+        "B02": [[1200.0, 2200.0], [3200.0, 4200.0]],
+        "B03": [[1100.0, 2100.0], [3100.0, 4100.0]],
+        "B04": [[1000.0, 2000.0], [3000.0, 4000.0]],
+        "B08": [[1300.0, 2300.0], [3300.0, 4300.0]],
+    }
+    bands: dict[str, BandAsset] = {}
+    for band_id, values in values_by_band.items():
+        path = tmp_path / f"{band_id}.tif"
+        _write_geotiff(path, values, nodata=0.0)
+        bands[band_id] = BandAsset(
+            band_id=band_id,
+            uri=str(path),
+            resolution_m=10.0,
+            scale_factor=0.0001,
+            nodata_value=0.0,
+            metadata={"asset_key": band_id},
+        )
+    return SceneMetadata(
+        provider="fixture",
+        scene_id="S2_FIXTURE",
+        acquired_at=date(2024, 8, 1),
+        cloud_cover_percent=2.0,
+        bands=bands,
+    )
+
+
+def _write_geotiff(
+    path: Path,
+    values: list[list[float]],
+    *,
+    nodata: float | None = None,
+) -> None:
+    data = np.array(values, dtype="float32")
+    transform = rasterio.transform.from_origin(500_000.0, 7_500_000.0, 10.0, 10.0)
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=data.shape[0],
+        width=data.shape[1],
+        count=1,
+        dtype="float32",
+        crs=VALID_CRS,
+        transform=transform,
+        nodata=nodata,
+    ) as dataset:
+        dataset.write(data, 1)

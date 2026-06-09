@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from dtm_sr.application.ports.artifact_storage import ArtifactMetadata
-from dtm_sr.domain import Job, JobId
+from dtm_sr.domain import Job, JobId, JobStatus
 
 
 class JobRepository(Protocol):
@@ -22,6 +22,9 @@ class JobRepository(Protocol):
 
     def list_by_owner(self, owner_id: str) -> tuple[Job, ...]:
         """Return detached job snapshots associated with one owner."""
+
+    def list_by_status(self, status: JobStatus, *, limit: int | None = None) -> tuple[Job, ...]:
+        """Return detached job snapshots matching one lifecycle status."""
 
     def add_artifact(self, job_id: JobId, artifact: ArtifactMetadata) -> None:
         """Register an artifact as belonging to a job."""
