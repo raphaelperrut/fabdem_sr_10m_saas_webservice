@@ -6,10 +6,9 @@ import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import Any
 
 import pytest
-import torch
 
 from dtm_sr.application import ModelInput
 from dtm_sr.application.model_contracts import EXPECTED_DEEPDEM_FABDEM_S2_V0_CHANNEL_ORDER
@@ -21,6 +20,11 @@ from dtm_sr.ml import (
     PyTorchModelRunnerConfig,
     build_deepdem_smp_unet,
     load_deepdem_smp_unet_checkpoint,
+)
+
+torch: Any = pytest.importorskip(
+    "torch",
+    reason="DeepDEM SMP U-Net tests require optional ML dependencies.",
 )
 
 EXPECTED_ACCEPTED_DEEPDEM_SHA256 = (
@@ -35,10 +39,10 @@ def _fake_smp_unet(
     in_channels: int,
     classes: int,
     decoder_channels: tuple[int, ...],
-) -> torch.nn.Module:
+) -> Any:
     """Small torch module factory with the same constructor contract as smp.Unet."""
     del encoder_name, encoder_weights, decoder_channels
-    return cast(torch.nn.Module, torch.nn.Conv2d(in_channels, classes, kernel_size=1))
+    return torch.nn.Conv2d(in_channels, classes, kernel_size=1)
 
 
 def _install_fake_smp(monkeypatch: pytest.MonkeyPatch) -> None:
