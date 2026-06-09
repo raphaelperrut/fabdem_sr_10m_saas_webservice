@@ -58,3 +58,45 @@ make compose-smoke
 ```
 
 Quando Docker não estiver disponível no CI local, registre essa limitação na decisão go/no-go e execute o smoke em ambiente com Docker.
+
+## Pipeline real local sem API/UI
+
+O script `scripts/run_real_local_pipeline.py` permite validar uma execução local do pipeline real sem FastAPI, worker, Docker, Postgres, Redis ou MinIO. Ele é o ponto de depuração antes da integração com o worker real.
+
+Dry-run reprodutível para CI ou máquina local sem checkpoint grande:
+
+```bash
+python scripts/run_real_local_pipeline.py \
+  --fabdem-path data/fabdem_recorte.tif \
+  --checkpoint models/deepdem_model.ckpt \
+  --output-dir var/real-local-run \
+  --device cpu \
+  --temporal-start 2024-08-01 \
+  --temporal-end 2024-08-31 \
+  --max-cloud-cover 30 \
+  --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
+  --stac-collection-id sentinel-2-l2a \
+  --bbox -46.80,-23.75,-46.70,-23.65 \
+  --export-input-stack \
+  --dry-run
+```
+
+O `--dry-run` valida parâmetros, cria o diretório de saída e grava `run_config.json`. Ele não abre o FABDEM, não consulta STAC, não exige checkpoint existente e não roda inferência.
+
+Execução real local planejada:
+
+```bash
+python scripts/run_real_local_pipeline.py \
+  --fabdem-path C:/dados/fabdem_recorte.tif \
+  --checkpoint models/deepdem_model.ckpt \
+  --output-dir var/real-local-run \
+  --device cpu \
+  --temporal-start 2024-08-01 \
+  --temporal-end 2024-08-31 \
+  --max-cloud-cover 30 \
+  --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
+  --stac-collection-id sentinel-2-l2a \
+  --export-input-stack
+```
+
+Enquanto os adapters reais de leitura FABDEM, alinhamento Sentinel-2 e construção de stack forem implementados no S13-I03, a execução sem `--dry-run` valida arquivos locais e falha com erro codificado no step bloqueado. Essa falha é intencional e evita misturar problemas de CLI/configuração com a implementação geoespacial ainda pendente.

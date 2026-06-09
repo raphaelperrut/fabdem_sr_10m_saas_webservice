@@ -98,6 +98,22 @@ Comando agregado:
 make qa
 ```
 
+Dry-run do pipeline real local sem API/UI/Docker:
+
+```bash
+python scripts/run_real_local_pipeline.py \
+  --fabdem-path data/fabdem_recorte.tif \
+  --checkpoint models/deepdem_model.ckpt \
+  --output-dir var/real-local-run \
+  --device cpu \
+  --temporal-start 2024-08-01 \
+  --temporal-end 2024-08-31 \
+  --max-cloud-cover 30 \
+  --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
+  --stac-collection-id sentinel-2-l2a \
+  --dry-run
+```
+
 Extras opcionais planejados:
 
 ```bash

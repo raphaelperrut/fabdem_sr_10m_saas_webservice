@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""Run the real local DTM-SR pipeline without API, worker or UI."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+from dtm_sr.interfaces.local_pipeline import (
+    RealLocalPipelineConfig,
+    RealLocalPipelineError,
+    run_real_local_pipeline,
+)
+
+
+def parse_args() -> argparse.Namespace:
+    """Parse CLI arguments for a local real-pipeline execution."""
+    parser = argparse.ArgumentParser(
+        description=(
+            "Validate and run the local real DTM-SR pipeline. Use --dry-run in CI or "
+            "before S13-I03 real raster alignment is available."
+        )
+    )
+    parser.add_argument("--fabdem-path", required=True, help="Input FABDEM GeoTIFF path.")
+    parser.add_argument(
+        "--checkpoint",
+        default=os.environ.get("MODEL_CHECKPOINT_PATH") or os.environ.get("MODEL_PATH"),
+        required=(os.environ.get("MODEL_CHECKPOINT_PATH") or os.environ.get("MODEL_PATH")) is None,
+        help="DeepDEM checkpoint path. Defaults to MODEL_CHECKPOINT_PATH or MODEL_PATH.",
+    )
+    parser.add_argument("--output-dir", required=True, help="Directory for run_config and outputs.")
+    parser.add_argument(
+        "--device",
+        default=os.environ.get("MODEL_DEVICE", "cpu"),
+        help="Model device, for example cpu or cuda.",
+    )
+    parser.add_argument(
+        "--temporal-start",
+        required=True,
+        help="Sentinel window start date YYYY-MM-DD.",
+    )
+    parser.add_argument(
+        "--temporal-end",
+        required=True,
+        help="Sentinel window end date YYYY-MM-DD.",
+    )
+    parser.add_argument(
+        "--max-cloud-cover",
+        type=float,
+        required=True,
+        help="Maximum Sentinel-2 cloud cover percentage, from 0 to 100.",
+    )
+    parser.add_argument(
+        "--stac-api-url",
+        default=os.environ.get("STAC_API_URL", ""),
+        help="STAC API base URL. Defaults to STAC_API_URL.",
+    )
+    parser.add_argument(
+        "--stac-collection-id",
+        default=os.environ.get("STAC_COLLECTION_ID", "sentinel-2-l2a"),
+        help="STAC collection id. Defaults to STAC_COLLECTION_ID or sentinel-2-l2a.",
+    )
+    parser.add_argument(
+        "--bbox",
+        default=None,
+        help="Optional WGS84 bbox as min_lon,min_lat,max_lon,max_lat.",
+    )
+    parser.add_argument(
+        "--export-input-stack",
+        action="store_true",
+        help="Persist input_stack_10m.tif when full execution is available.",
+    )
+    parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Validate config and write run_config.json without network calls or model inference.",
+    )
+    return parser.parse_args()
+
+
+def main() -> int:
+    """Run the CLI and return a process exit code."""
+    args = parse_args()
+    try:
+        config = RealLocalPipelineConfig.from_values(
+            fabdem_path=Path(args.fabdem_path),
+            checkpoint_path=Path(args.checkpoint),
+            output_dir=Path(args.output_dir),
+            device=str(args.device),
+            temporal_start=str(args.temporal_start),
+            temporal_end=str(args.temporal_end),
+            max_cloud_cover_percent=float(args.max_cloud_cover),
+            stac_api_url=str(args.stac_api_url),
+            stac_collection_id=str(args.stac_collection_id),
+            bbox=args.bbox,
+            export_input_stack=bool(args.export_input_stack),
+            dry_run=bool(args.dry_run),
+        )
+        result = run_real_local_pipeline(config)
+    except RealLocalPipelineError as exc:
+        print(json.dumps(exc.as_dict(), indent=2, sort_keys=True), file=sys.stderr)
+        return 2
+
+    print(json.dumps(result.as_dict(), indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
