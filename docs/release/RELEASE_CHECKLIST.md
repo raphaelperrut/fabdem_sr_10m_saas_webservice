@@ -34,3 +34,13 @@ A release não deve avançar se houver risco P0 sem owner e sem decisão explíc
 - [ ] Todos os documentos principais estão linkados pelo README ou pelo índice.
 - [ ] Issues abertas apontam para documentos atualizados.
 - [ ] Limitações e uso não pretendido estão visíveis antes de instruções de operação real.
+
+## Gate do pipeline real local
+
+- [ ] Limitações operacionais aparecem antes dos comandos reais.
+- [ ] Checkpoint aceito e SHA256 registrados no go/no-go.
+- [ ] Provider STAC, collection, janela temporal e max cloud cover registrados.
+- [ ] FABDEM GeoTIFF de entrada identificado sem expor dado sensível.
+- [ ] `fabdem_sr_10m.tif`, `metadata.json` e `qa_report.json` anexados ou referenciados.
+- [ ] Checklist assinável do Real Local Pipeline preenchido.
+- [ ] Claims científicos permanecem experimentais quando não houver benchmark publicado.

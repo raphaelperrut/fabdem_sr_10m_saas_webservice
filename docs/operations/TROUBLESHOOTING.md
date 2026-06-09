@@ -71,3 +71,59 @@ Ação recomendada:
 - remova secret do histórico quando necessário;
 - use placeholders explícitos apenas em docs/testes;
 - atualize `.gitleaks.toml` somente com justificativa.
+
+## Pipeline real local falha por checkpoint incompatível
+
+Causa provável: `models/deepdem_model.ckpt` não corresponde ao checkpoint aceito no model card, ou foi usado runner sem `architecture=deepdem-smp-unet-resnet34`.
+
+Ação recomendada:
+
+```bash
+python scripts/check_model_checkpoint.py --path models/deepdem_model.ckpt --metadata docs/model_cards/deepdem-fabdem-s2-v0.json
+```
+
+Confirme o SHA256 aceito `47b10ff2e69abf653f86393a5d64853bda7e81325e1e579ef7db550872de71cd`, o prefixo removido `model.`, `missing_keys=[]` e `unexpected_keys=[]`.
+
+## Pipeline real local não encontra asset Sentinel-2
+
+Causa provável: a cena STAC não possui assets `B02`, `B03`, `B04`, `B08` ou aliases `blue`, `green`, `red`, `nir`.
+
+Ação recomendada:
+
+- aumente ou desloque a janela temporal;
+- reduza `STAC_MAX_CLOUD_COVER` apenas quando houver cenas suficientes;
+- troque entre Planetary Computer e Earth Search;
+- registre provider, collection, item e assets ausentes no `failure_reason`.
+
+## COG remoto Sentinel-2 está inacessível
+
+Causa provável: rede local, timeout, URL expirada, asset protegido ou provider indisponível.
+
+Ação recomendada:
+
+- abra o `href` em ferramenta externa ou Rasterio/GDAL;
+- aumente `STAC_TIMEOUT_SECONDS` em ambiente controlado;
+- tente provider alternativo;
+- preserve `details.step` e `retryable` para decidir nova tentativa.
+
+## CRS ou resolução incompatível
+
+Causa provável: FABDEM sem CRS, transform inválido, raster sem georreferenciamento ou AOI fora da política de validação.
+
+Ação recomendada:
+
+- valide o GeoTIFF antes do upload;
+- recorte uma AOI menor;
+- reprojete para CRS adequado quando necessário;
+- confirme bounds, resolução e nodata no `metadata.json`.
+
+## Memória insuficiente no pipeline real local
+
+Causa provável: AOI grande, muitos tiles, input stack exportado ou execução CPU sem memória disponível.
+
+Ação recomendada:
+
+- use um recorte FABDEM pequeno para o gate real local;
+- reduza AOI via `bbox` quando aplicável;
+- desative `EXPORT_INPUT_STACK` se o artifact intermediário não for necessário;
+- execute em máquina com mais RAM antes de considerar falha de produto.
