@@ -160,24 +160,30 @@ class UrllibStacSearchClient:
             with urlopen(request, timeout=timeout_seconds) as response:  # nosec B310
                 raw_body = response.read().decode("utf-8")
         except HTTPError as exc:
+            details = _http_error_details(
+                exc,
+                api_url=api_url,
+                request_url=request_url,
+                payload=payload,
+            )
             if exc.code in {401, 403}:
                 raise ProviderError(
                     ProviderErrorCode.PROVIDER_AUTH_FAILED,
                     "STAC provider rejected authentication.",
-                    {"status_code": exc.code},
+                    details,
                     retryable=False,
                 ) from exc
             if exc.code == 429:
                 raise ProviderError(
                     ProviderErrorCode.PROVIDER_RATE_LIMITED,
                     "STAC provider rate limit reached.",
-                    {"status_code": exc.code},
+                    details,
                     retryable=True,
                 ) from exc
             raise ProviderError(
                 ProviderErrorCode.PROVIDER_UNAVAILABLE,
                 "STAC provider returned an HTTP error.",
-                {"status_code": exc.code},
+                details,
                 retryable=True,
             ) from exc
         except URLError as exc:
@@ -256,7 +262,7 @@ class StacSentinelProvider(SatelliteImageryProvider):
         return {
             "collections": [self._config.collection_id],
             "bbox": list(query.aoi.bounds),
-            "datetime": f"{query.temporal_start.isoformat()}/{query.temporal_end.isoformat()}",
+            "datetime": _stac_datetime_interval(query.temporal_start, query.temporal_end),
             "limit": self._config.max_items,
             "query": {
                 "eo:cloud_cover": {
@@ -342,6 +348,49 @@ class StacSentinelProvider(SatelliteImageryProvider):
                 retryable=True,
             )
         return bands
+
+
+def _stac_datetime_interval(temporal_start: date, temporal_end: date) -> str:
+    """Return a STAC /search datetime interval using RFC3339 UTC bounds."""
+    return f"{temporal_start.isoformat()}T00:00:00Z/{temporal_end.isoformat()}T23:59:59Z"
+
+
+def _http_error_details(
+    exc: HTTPError,
+    *,
+    api_url: str,
+    request_url: str,
+    payload: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Build actionable diagnostics for STAC HTTP errors."""
+    response_body = _read_http_error_body(exc)
+    details: dict[str, Any] = {
+        "status_code": exc.code,
+        "provider_url": api_url,
+        "request_url": request_url,
+    }
+    collection_ids = payload.get("collections")
+    if isinstance(collection_ids, Sequence) and not isinstance(collection_ids, str):
+        details["collection_id"] = tuple(str(value) for value in collection_ids)
+    request_bbox = payload.get("bbox")
+    if isinstance(request_bbox, Sequence) and not isinstance(request_bbox, str):
+        details["request_bbox"] = tuple(request_bbox)
+    request_datetime = payload.get("datetime")
+    if isinstance(request_datetime, str):
+        details["request_datetime"] = request_datetime
+    if response_body:
+        details["response_body_preview"] = response_body[:2048]
+    return details
+
+
+def _read_http_error_body(exc: HTTPError) -> str:
+    try:
+        raw_body = exc.read()
+    except OSError:
+        return ""
+    if not raw_body:
+        return ""
+    return raw_body.decode("utf-8", errors="replace").strip()
 
 
 def _candidate_asset_keys(band_id: str, configured_asset_key: str) -> tuple[str, ...]:

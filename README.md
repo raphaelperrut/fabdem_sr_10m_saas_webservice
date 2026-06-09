@@ -98,7 +98,7 @@ Comando agregado:
 make qa
 ```
 
-Dry-run do pipeline real local sem API/UI/Docker:
+Pipeline real local sem API/UI/Docker:
 
 ```bash
 python scripts/run_real_local_pipeline.py \
@@ -111,8 +111,10 @@ python scripts/run_real_local_pipeline.py \
   --max-cloud-cover 30 \
   --stac-api-url https://planetarycomputer.microsoft.com/api/stac/v1 \
   --stac-collection-id sentinel-2-l2a \
-  --dry-run
+  --export-input-stack
 ```
+
+Para uma validação barata e hermética em CI, adicione `--dry-run`. O modo completo grava `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando solicitado, `input_stack_10m.tif`.
 
 Extras opcionais planejados:
 

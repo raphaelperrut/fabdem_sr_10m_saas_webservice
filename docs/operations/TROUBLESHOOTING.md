@@ -72,6 +72,18 @@ Ação recomendada:
 - use placeholders explícitos apenas em docs/testes;
 - atualize `.gitleaks.toml` somente com justificativa.
 
+## CLI real local falha antes de gerar artifacts
+
+Causa provável: falha de STAC, checkpoint, CRS, alinhamento, inferência, validação de output ou memória durante o modo completo do `scripts/run_real_local_pipeline.py`.
+
+Ação recomendada:
+
+- consulte `failure_report.json` no `--output-dir`;
+- use `step`, `code`, `message` e `retryable` para decidir correção ou nova tentativa;
+- rode novamente com `--dry-run` para isolar erro de configuração;
+- use `--bbox` em WGS84 para limitar a busca STAC sem alterar o CRS do grid raster;
+- valide `metadata.json` e `qa_report.json` apenas quando `status=succeeded`.
+
 ## Pipeline real local falha por checkpoint incompatível
 
 Causa provável: `models/deepdem_model.ckpt` não corresponde ao checkpoint aceito no model card, ou foi usado runner sem `architecture=deepdem-smp-unet-resnet34`.

@@ -58,6 +58,35 @@ def _write_geotiff(
         dataset.write(data, 1)
 
 
+def _write_geographic_geotiff(
+    path: Path,
+    values: list[list[float]],
+    *,
+    pixel_size_degrees: float = 0.0002777777777777778,
+    nodata: float | None = None,
+) -> None:
+    data = np.array(values, dtype="float32")
+    transform = rasterio.transform.from_origin(
+        -55.9,
+        -22.8,
+        pixel_size_degrees,
+        pixel_size_degrees,
+    )
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=data.shape[0],
+        width=data.shape[1],
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=transform,
+        nodata=nodata,
+    ) as dataset:
+        dataset.write(data, 1)
+
+
 def _band_asset(band_id: str, path: Path) -> BandAsset:
     return BandAsset(
         band_id=band_id,
@@ -110,6 +139,34 @@ def test_fabdem_reader_produces_dem_base_channel(tmp_path: Path) -> None:
     assert len(result.dem_base.values) == 4
     assert len(result.dem_base.values[0]) == 4
     assert any(any(row) for row in result.dem_base.invalid_mask)
+
+
+def test_geographic_fabdem_reader_uses_degree_target_pixels_without_huge_extent(
+    tmp_path: Path,
+) -> None:
+    fabdem_path = tmp_path / "fabdem_wgs84.tif"
+    _write_geographic_geotiff(
+        fabdem_path,
+        [[100.0, 101.0], [102.0, 103.0]],
+        nodata=-9999.0,
+    )
+
+    result = read_fabdem(fabdem_path)
+
+    assert result.raster_spec.crs == "EPSG:4326"
+    assert result.target_grid.crs == "EPSG:4326"
+    assert result.target_grid.width > 1
+    assert result.target_grid.height > 1
+    assert result.target_grid.width < 20
+    assert result.target_grid.height < 20
+    assert 0.0 < result.target_grid.transform[0] < 0.001
+    assert -0.001 < result.target_grid.transform[4] < 0.0
+    covered_bounds = result.metadata["covered_bounds"]
+    source_bounds = result.metadata["source_bounds"]
+    assert covered_bounds[0] == source_bounds[0]
+    assert covered_bounds[3] == source_bounds[3]
+    assert covered_bounds[2] - source_bounds[0] < 0.002
+    assert source_bounds[3] - covered_bounds[1] < 0.002
 
 
 def test_aligned_sentinel_bands_match_target_grid(tmp_path: Path) -> None:

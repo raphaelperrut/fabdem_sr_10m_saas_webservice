@@ -75,6 +75,31 @@ def test_target_grid_covers_non_multiple_aoi_with_ceiling_dimensions() -> None:
     assert target.covered_bounds[3] >= source.bounds[3]
 
 
+def test_geographic_target_grid_uses_degree_pixel_size_and_preserves_extent() -> None:
+    source = RasterSpec(
+        crs="EPSG:4326",
+        transform=(0.0002777777777777778, 0.0, -55.9, 0.0, -0.0002777777777777778, -22.8),
+        width=2,
+        height=2,
+        resolution=(0.0002777777777777778, 0.0002777777777777778),
+        bounds=(-55.9, -22.800555555555555, -55.89944444444444, -22.8),
+    )
+
+    target = GridAlignmentService().build_target_grid(source)
+
+    assert target.grid.crs == "EPSG:4326"
+    assert target.grid.width > 1
+    assert target.grid.height > 1
+    assert 0.0 < target.grid.transform[0] < 0.001
+    assert -0.001 < target.grid.transform[4] < 0.0
+    assert target.covered_bounds[0] == source.bounds[0]
+    assert target.covered_bounds[3] == source.bounds[3]
+    assert target.covered_bounds[2] >= source.bounds[2]
+    assert target.covered_bounds[1] <= source.bounds[1]
+    assert target.covered_bounds[2] - source.bounds[0] < 0.002
+    assert source.bounds[3] - target.covered_bounds[1] < 0.002
+
+
 def test_mask_resampling_uses_nearest() -> None:
     service = GridAlignmentService(
         GridAlignmentPolicy(

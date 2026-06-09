@@ -20,8 +20,8 @@ def parse_args() -> argparse.Namespace:
     """Parse CLI arguments for a local real-pipeline execution."""
     parser = argparse.ArgumentParser(
         description=(
-            "Validate and run the local real DTM-SR pipeline. Use --dry-run in CI or "
-            "before S13-I03 real raster alignment is available."
+            "Validate and run the local real DTM-SR pipeline. Use --dry-run in CI "
+            "or before spending network/model resources."
         )
     )
     parser.add_argument("--fabdem-path", required=True, help="Input FABDEM GeoTIFF path.")
@@ -71,7 +71,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--export-input-stack",
         action="store_true",
-        help="Persist input_stack_10m.tif when full execution is available.",
+        help="Persist input_stack_10m.tif during full execution.",
     )
     parser.add_argument(
         "--dry-run",

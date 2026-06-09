@@ -1,0 +1,445 @@
+"""Shared real local pipeline execution service for CLI and worker adapters."""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol
+
+from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
+from dtm_sr.application.ports import (
+    ArtifactMetadata,
+    InputStackExporter,
+    ModelInput,
+    ModelOutput,
+    ModelOutputExporter,
+    ModelOutputExportResult,
+    ProviderError,
+    SceneMetadata,
+    SceneQuery,
+)
+from dtm_sr.application.ports.input_stack_exporter import InputStackExportResult
+from dtm_sr.application.ports.satellite_imagery import SatelliteImageryProvider
+from dtm_sr.application.processing import (
+    InputStack,
+    TiledInferenceResult,
+    TiledSuperResolutionRunner,
+)
+from dtm_sr.application.qa import GeneratedQAReports, QAReportBuilder, QAReportRequest
+from dtm_sr.application.validation import (
+    OutputValidationReport,
+    OutputValidationRequest,
+    OutputValidator,
+)
+from dtm_sr.domain import AreaOfInterest, FailureReason, ProcessingStep
+
+
+class RealInputStackBuilder(Protocol):
+    """Port-like protocol for real FABDEM/Sentinel-2 stack builders."""
+
+    def read_fabdem(self, path: Path) -> Any:
+        """Read FABDEM and return a result exposing raster_spec and target_grid."""
+
+    def align_sentinel2(self, *, scene: SceneMetadata, target_grid: Any) -> Any:
+        """Align Sentinel-2 assets to the target grid."""
+
+    def build_from_aligned(self, *, fabdem: Any, sentinel2: Any) -> Any:
+        """Build the final input stack from already aligned inputs."""
+
+
+class AoiToWgs84Transformer(Protocol):
+    """Port-like protocol for converting raster AOI bounds to STAC WGS84 bounds."""
+
+    def transform(self, aoi: AreaOfInterest) -> AreaOfInterest:
+        """Return the AOI in EPSG:4326/CRS84 lon-lat bounds."""
+
+
+class _RequireWgs84AoiTransformer:
+    """Safe fallback that prevents silently sending projected coordinates to STAC."""
+
+    def transform(self, aoi: AreaOfInterest) -> AreaOfInterest:
+        crs = aoi.crs.strip().lower()
+        if crs in {"epsg:4326", "ogc:crs84", "crs84"}:
+            return AreaOfInterest(bounds=aoi.bounds, crs="EPSG:4326")
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "Real pipeline execution requires an AOI transformer before querying STAC with "
+            "projected FABDEM bounds.",
+            {"source_crs": aoi.crs, "source_bounds": aoi.bounds, "target_crs": "EPSG:4326"},
+            retryable=False,
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class RealPipelineExecutionConfig:
+    """Configuration for shared real-pipeline execution."""
+
+    temporal_start: Any
+    temporal_end: Any
+    max_cloud_cover_percent: float = 30.0
+    export_input_stack: bool = False
+
+    def __post_init__(self) -> None:
+        if self.temporal_start > self.temporal_end:
+            raise ValueError("temporal_start must be before or equal to temporal_end.")
+        if not 0.0 <= float(self.max_cloud_cover_percent) <= 100.0:
+            raise ValueError("max_cloud_cover_percent must be between 0 and 100.")
+
+
+@dataclass(frozen=True, slots=True)
+class RealPipelineExecutionRequest:
+    """Inputs for one shared real-pipeline execution."""
+
+    fabdem_path: Path
+    job_id: str
+    correlation_id: str
+    stac_aoi_override: AreaOfInterest | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class RealPipelineExecutionResult:
+    """Computed and exported artifacts before persistence to storage/filesystem."""
+
+    scene: SceneMetadata
+    fabdem: Any
+    sentinel2: Any
+    stack_result: Any
+    stack: InputStack
+    tiled_result: TiledInferenceResult
+    model_output: ModelOutput
+    validation_report: OutputValidationReport
+    output_export: ModelOutputExportResult
+    input_stack_export: InputStackExportResult | None
+    stac_aoi: AreaOfInterest
+
+
+RealPipelineStepCallback = Callable[[ProcessingStep, Mapping[str, Any]], None]
+
+
+class RealPipelineExecutor:
+    """Run the shared real local pipeline without knowing persistence concerns.
+
+    Worker and CLI adapters use this service to avoid divergent implementations
+    of FABDEM reading, STAC querying, raster alignment, stack building, inference,
+    validation and export.
+    """
+
+    def __init__(
+        self,
+        *,
+        imagery_provider: SatelliteImageryProvider,
+        input_stack_builder: RealInputStackBuilder,
+        tiled_runner: TiledSuperResolutionRunner,
+        output_exporter: ModelOutputExporter,
+        output_validator: OutputValidator | None = None,
+        input_stack_exporter: InputStackExporter | None = None,
+        aoi_transformer: AoiToWgs84Transformer | None = None,
+        config: RealPipelineExecutionConfig,
+    ) -> None:
+        self._imagery_provider = imagery_provider
+        self._input_stack_builder = input_stack_builder
+        self._tiled_runner = tiled_runner
+        self._output_exporter = output_exporter
+        self._output_validator = output_validator or OutputValidator()
+        self._input_stack_exporter = input_stack_exporter
+        self._aoi_transformer = aoi_transformer or _RequireWgs84AoiTransformer()
+        self._config = config
+
+    def execute(
+        self,
+        request: RealPipelineExecutionRequest,
+        *,
+        on_step_completed: RealPipelineStepCallback | None = None,
+    ) -> RealPipelineExecutionResult:
+        """Execute the real pipeline and return generated artifacts in memory."""
+        fabdem = self._input_stack_builder.read_fabdem(request.fabdem_path)
+        stac_aoi = self._resolve_stac_aoi(fabdem=fabdem, override=request.stac_aoi_override)
+        self._notify(
+            on_step_completed,
+            ProcessingStep.ACQUIRING_SENTINEL,
+            {"stac_aoi": stac_aoi.bounds, "stac_aoi_crs": stac_aoi.crs},
+        )
+        scene = self._imagery_provider.fetch_sentinel2(
+            SceneQuery(
+                aoi=stac_aoi,
+                temporal_start=self._config.temporal_start,
+                temporal_end=self._config.temporal_end,
+                max_cloud_cover_percent=self._config.max_cloud_cover_percent,
+            )
+        )
+        self._notify(
+            on_step_completed,
+            ProcessingStep.ACQUIRING_SENTINEL,
+            {"scene_id": scene.scene_id, "provider": scene.provider, "stac_aoi": stac_aoi.bounds},
+        )
+
+        sentinel2 = self._input_stack_builder.align_sentinel2(
+            scene=scene,
+            target_grid=fabdem.target_grid,
+        )
+        self._notify(
+            on_step_completed,
+            ProcessingStep.ALIGNING_INPUTS,
+            {"scene_id": scene.scene_id},
+        )
+
+        stack_result = self._input_stack_builder.build_from_aligned(
+            fabdem=fabdem,
+            sentinel2=sentinel2,
+        )
+        stack = stack_from_result(stack_result)
+        input_stack_export = self._export_input_stack_if_requested(stack)
+        self._notify(
+            on_step_completed,
+            ProcessingStep.BUILDING_INPUT_STACK,
+            {
+                "stack_shape": stack.shape,
+                "input_stack_exported": input_stack_export is not None,
+            },
+        )
+
+        tiled_result = self._tiled_runner.predict(
+            ModelInput.from_stack(stack),
+            job_id=request.job_id,
+            correlation_id=request.correlation_id,
+        )
+        model_output = tiled_result.output
+        self._notify(
+            on_step_completed,
+            ProcessingStep.INFERENCING,
+            {"tile_count": tiled_result.plan.tile_count},
+        )
+
+        validation_report = self._output_validator.validate(
+            OutputValidationRequest.from_model_output(model_output, expected_grid=stack.target_grid)
+        )
+        validation_report.raise_for_errors()
+        self._notify(
+            on_step_completed,
+            ProcessingStep.QUALITY_CHECK,
+            {
+                "warning_count": len(validation_report.warnings),
+                "statistics": dict(validation_report.statistics),
+            },
+        )
+
+        output_export = self._output_exporter.export(model_output)
+        self._notify(
+            on_step_completed,
+            ProcessingStep.EXPORTING_ARTIFACTS,
+            {"filename": output_export.filename},
+        )
+
+        return RealPipelineExecutionResult(
+            scene=scene,
+            fabdem=fabdem,
+            sentinel2=sentinel2,
+            stack_result=stack_result,
+            stack=stack,
+            tiled_result=tiled_result,
+            model_output=model_output,
+            validation_report=validation_report,
+            output_export=output_export,
+            input_stack_export=input_stack_export,
+            stac_aoi=stac_aoi,
+        )
+
+    def _resolve_stac_aoi(
+        self,
+        *,
+        fabdem: Any,
+        override: AreaOfInterest | None,
+    ) -> AreaOfInterest:
+        if override is not None:
+            if override.crs.strip().lower() not in {"epsg:4326", "ogc:crs84", "crs84"}:
+                raise ApplicationError(
+                    ApplicationErrorCode.INVALID_REQUEST,
+                    (
+                        "Real pipeline bbox override must be provided in EPSG:4326/CRS84 "
+                        "lon-lat order."
+                    ),
+                    {"aoi_crs": override.crs, "bounds": override.bounds},
+                    retryable=False,
+                )
+            return AreaOfInterest(bounds=override.bounds, crs="EPSG:4326")
+        raster_spec = fabdem.raster_spec
+        return self._aoi_transformer.transform(raster_spec.aoi)
+
+    def _export_input_stack_if_requested(self, stack: InputStack) -> InputStackExportResult | None:
+        if not self._config.export_input_stack or self._input_stack_exporter is None:
+            return None
+        return self._input_stack_exporter.export(stack)
+
+    @staticmethod
+    def _notify(
+        callback: RealPipelineStepCallback | None,
+        step: ProcessingStep,
+        details: Mapping[str, Any],
+    ) -> None:
+        if callback is not None:
+            callback(step, details)
+
+
+def stack_from_result(stack_result: Any) -> InputStack:
+    """Extract and validate the InputStack returned by the real stack builder."""
+    stack = stack_result.stack
+    if not isinstance(stack, InputStack):
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            message="Real input stack builder returned an invalid stack result.",
+            details={"actual_type": type(stack).__name__},
+            retryable=False,
+        )
+    return stack
+
+
+def input_specs(stack_result: Any) -> dict[str, Any]:
+    """Build deterministic input specs for metadata/QA reports."""
+    fabdem = stack_result.fabdem
+    stack = stack_result.stack
+    return {
+        "raster_spec": {
+            "crs": fabdem.raster_spec.crs,
+            "bounds": fabdem.raster_spec.bounds,
+            "resolution": fabdem.raster_spec.resolution,
+            "width": fabdem.raster_spec.width,
+            "height": fabdem.raster_spec.height,
+        },
+        "target_grid": {
+            "crs": stack.target_grid.crs,
+            "transform": stack.target_grid.transform,
+            "resolution": stack.target_grid.resolution,
+            "width": stack.target_grid.width,
+            "height": stack.target_grid.height,
+        },
+        "channel_order": stack.channel_order,
+        "stack_shape": stack.shape,
+        "alignment_metadata": dict(getattr(stack_result, "metadata", {})),
+    }
+
+
+def input_statistics(
+    stack: InputStack,
+    input_stack_artifact: ArtifactMetadata | None,
+) -> dict[str, Any]:
+    """Build deterministic input statistics for metadata/QA reports."""
+    total_pixels = stack.target_grid.width * stack.target_grid.height
+    invalid_pixels = sum(sum(1 for value in row if value) for row in stack.invalid_mask)
+    return {
+        "total_pixels": total_pixels,
+        "invalid_pixels": invalid_pixels,
+        "valid_pixels": total_pixels - invalid_pixels,
+        "channel_count": len(stack.channels),
+        "input_stack_artifact_id": (
+            input_stack_artifact.artifact_id if input_stack_artifact is not None else None
+        ),
+    }
+
+
+def build_real_pipeline_reports(
+    *,
+    job_id: str,
+    output_artifact: ArtifactMetadata,
+    result: RealPipelineExecutionResult,
+    input_stack_artifact: ArtifactMetadata | None,
+    qa_report_builder: QAReportBuilder | None = None,
+) -> GeneratedQAReports:
+    """Build metadata.json and qa_report.json for a real pipeline execution result."""
+    builder = qa_report_builder or QAReportBuilder()
+    return builder.build(
+        QAReportRequest(
+            job_id=job_id,
+            output_artifact=output_artifact,
+            model_output=result.model_output,
+            model_metadata=dict(result.model_output.metadata),
+            input_specs=input_specs(result.stack_result),
+            input_statistics=input_statistics(result.stack, input_stack_artifact),
+            output_metadata=dict(result.output_export.metadata),
+            sentinel_scenes=(result.scene,),
+            warnings=tuple(result.validation_report.warnings),
+            related_artifacts=tuple(
+                artifact for artifact in (input_stack_artifact,) if artifact is not None
+            ),
+        )
+    )
+
+
+def failure_reason_from_exception(
+    exc: Exception,
+    active_step: ProcessingStep | None,
+) -> FailureReason:
+    """Map real-pipeline exceptions to a classified failure reason."""
+    step_value = active_step.value if active_step is not None else None
+    if isinstance(exc, ProviderError):
+        return FailureReason(
+            code=exc.code.value,
+            message=exc.message,
+            retryable=exc.retryable,
+            details={"step": step_value, **dict(exc.details)},
+        )
+    if isinstance(exc, ApplicationError):
+        return FailureReason(
+            code=exc.code.value,
+            message=exc.message,
+            retryable=exc.retryable,
+            details={"step": step_value, **dict(exc.details)},
+        )
+
+    coded = _coded_failure_payload(exc)
+    if coded is not None:
+        details = dict(coded["details"])
+        adapter_step = coded.get("adapter_step")
+        if adapter_step is not None:
+            details["adapter_step"] = adapter_step
+        return FailureReason(
+            code=str(coded["code"]),
+            message=str(coded["message"]),
+            retryable=bool(coded["retryable"]),
+            details={"step": step_value, **details},
+        )
+
+    return FailureReason(
+        code="REAL_PIPELINE_FAILED",
+        message=str(exc),
+        retryable=True,
+        details={"step": step_value},
+    )
+
+
+def _coded_failure_payload(exc: Exception) -> dict[str, Any] | None:
+    code = getattr(exc, "code", None)
+    message = getattr(exc, "message", None)
+    retryable = getattr(exc, "retryable", None)
+    if code is None or message is None or retryable is None:
+        return None
+    details = getattr(exc, "details", {})
+    step = getattr(exc, "step", None)
+    return {
+        "code": _enum_or_text(code),
+        "message": str(message),
+        "retryable": bool(retryable),
+        "details": dict(details) if isinstance(details, Mapping) else {},
+        "adapter_step": _enum_or_text(step) if step is not None else None,
+    }
+
+
+def _enum_or_text(value: object) -> str:
+    raw_value = getattr(value, "value", value)
+    return str(raw_value)
+
+
+__all__ = [
+    "AoiToWgs84Transformer",
+    "RealInputStackBuilder",
+    "RealPipelineExecutionConfig",
+    "RealPipelineExecutionRequest",
+    "RealPipelineExecutionResult",
+    "RealPipelineExecutor",
+    "RealPipelineStepCallback",
+    "build_real_pipeline_reports",
+    "failure_reason_from_exception",
+    "input_specs",
+    "input_statistics",
+    "stack_from_result",
+]

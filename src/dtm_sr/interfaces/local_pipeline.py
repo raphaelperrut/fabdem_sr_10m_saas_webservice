@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
 from pathlib import Path
@@ -12,11 +14,21 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlparse
 
+from dtm_sr.application.ports import ArtifactMetadata
+from dtm_sr.application.workers.real_pipeline_execution import (
+    RealPipelineExecutionConfig,
+    RealPipelineExecutionRequest,
+    RealPipelineExecutor,
+    build_real_pipeline_reports,
+    failure_reason_from_exception,
+)
+from dtm_sr.domain import AreaOfInterest, FailureReason, ProcessingStep
 from dtm_sr.ml import DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
 
 RUN_CONFIG_FILENAME = "run_config.json"
 FAILURE_REPORT_FILENAME = "failure_report.json"
 REAL_LOCAL_PIPELINE_SCHEMA_VERSION = "real-local-pipeline.v1"
+LOCAL_PIPELINE_JOB_ID = "local_real_pipeline"
 
 
 class RealLocalPipelineStep(StrEnum):
@@ -40,7 +52,7 @@ class RealLocalPipelineErrorCode(StrEnum):
     FABDEM_NOT_FILE = "REAL_LOCAL_PIPELINE_FABDEM_NOT_FILE"
     CHECKPOINT_NOT_FOUND = "REAL_LOCAL_PIPELINE_CHECKPOINT_NOT_FOUND"
     CHECKPOINT_NOT_FILE = "REAL_LOCAL_PIPELINE_CHECKPOINT_NOT_FILE"
-    STEP_NOT_AVAILABLE = "REAL_LOCAL_PIPELINE_STEP_NOT_AVAILABLE"
+    PIPELINE_FAILED = "REAL_LOCAL_PIPELINE_FAILED"
     REPORT_WRITE_FAILED = "REAL_LOCAL_PIPELINE_REPORT_WRITE_FAILED"
 
 
@@ -49,7 +61,7 @@ class RealLocalPipelineError(RuntimeError):
 
     def __init__(
         self,
-        code: RealLocalPipelineErrorCode,
+        code: RealLocalPipelineErrorCode | str,
         step: RealLocalPipelineStep,
         message: str,
         details: Mapping[str, Any] | None = None,
@@ -61,12 +73,16 @@ class RealLocalPipelineError(RuntimeError):
         self.message = message
         self.details = MappingProxyType(dict(details or {}))
         self.retryable = retryable
-        super().__init__(f"{code.value} at {step.value}: {message}")
+        code_value = code.value if isinstance(code, RealLocalPipelineErrorCode) else str(code)
+        super().__init__(f"{code_value} at {step.value}: {message}")
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable error payload."""
+        code_value = (
+            self.code.value if isinstance(self.code, RealLocalPipelineErrorCode) else str(self.code)
+        )
         return {
-            "code": self.code.value,
+            "code": code_value,
             "step": self.step.value,
             "message": self.message,
             "details": dict(self.details),
@@ -156,6 +172,12 @@ class RealLocalPipelineResult:
     planned_steps: tuple[str, ...]
     output_dir: Path
     message: str
+    artifacts: Mapping[str, str] = field(default_factory=dict)
+    metadata: Mapping[str, Any] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "artifacts", MappingProxyType(dict(self.artifacts)))
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-serializable result payload."""
@@ -165,6 +187,8 @@ class RealLocalPipelineResult:
             "planned_steps": list(self.planned_steps),
             "output_dir": str(self.output_dir),
             "message": self.message,
+            "artifacts": dict(self.artifacts),
+            "metadata": dict(self.metadata),
         }
 
 
@@ -180,7 +204,11 @@ PLANNED_REAL_PIPELINE_STEPS: tuple[RealLocalPipelineStep, ...] = (
 )
 
 
-def run_real_local_pipeline(config: RealLocalPipelineConfig) -> RealLocalPipelineResult:
+def run_real_local_pipeline(
+    config: RealLocalPipelineConfig,
+    *,
+    executor: RealPipelineExecutor | None = None,
+) -> RealLocalPipelineResult:
     """Validate and run, or dry-run, the local real-pipeline workflow."""
     _validate_config(config, require_existing_inputs=not config.dry_run)
     _ensure_output_dir(config.output_dir)
@@ -199,29 +227,194 @@ def run_real_local_pipeline(config: RealLocalPipelineConfig) -> RealLocalPipelin
             ),
         )
 
-    failure = RealLocalPipelineError(
-        RealLocalPipelineErrorCode.STEP_NOT_AVAILABLE,
-        RealLocalPipelineStep.RUN_MODEL,
-        (
-            "Real raster alignment is available, but the standalone CLI full execution "
-            "is not wired to Sentinel acquisition, model inference and artifact export yet. "
-            "Use --dry-run for configuration checks or call RasterioRealInputStackBuilder "
-            "from tests/manual harnesses until the worker/pipeline composition is connected."
-        ),
-        {
-            "next_issue": "S13-I04",
-            "run_config_path": str(run_config_path),
-            "available_adapter": "dtm_sr.infrastructure.raster.RasterioRealInputStackBuilder",
-            "blocked_steps": [
-                RealLocalPipelineStep.ACQUIRE_SENTINEL.value,
-                RealLocalPipelineStep.RUN_MODEL.value,
-                RealLocalPipelineStep.EXPORT_OUTPUTS.value,
-            ],
+    active_step: ProcessingStep | None = None
+    try:
+        active_executor = executor or _build_default_executor(config)
+
+        def on_step_completed(step: ProcessingStep, _details: Mapping[str, Any]) -> None:
+            nonlocal active_step
+            active_step = step
+
+        result = active_executor.execute(
+            RealPipelineExecutionRequest(
+                fabdem_path=config.fabdem_path,
+                job_id=LOCAL_PIPELINE_JOB_ID,
+                correlation_id="local-cli",
+                stac_aoi_override=_bbox_override_aoi(config),
+            ),
+            on_step_completed=on_step_completed,
+        )
+        artifacts = _write_success_artifacts(config.output_dir, result)
+    except Exception as exc:
+        error = _local_pipeline_error_from_exception(exc, active_step)
+        _write_failure_report(config.output_dir, error)
+        raise error from exc
+
+    return RealLocalPipelineResult(
+        status="succeeded",
+        run_config_path=run_config_path,
+        planned_steps=planned_steps,
+        output_dir=config.output_dir,
+        message="Real local pipeline completed successfully without API, UI or worker.",
+        artifacts={artifact_type: str(path) for artifact_type, path in artifacts.items()},
+        metadata={
+            "scene_id": result.scene.scene_id,
+            "provider": result.scene.provider,
+            "stac_aoi": list(result.stac_aoi.bounds),
+            "stac_aoi_crs": result.stac_aoi.crs,
+            "target_grid_crs": result.stack.target_grid.crs,
+            "output_shape": result.model_output.shape,
         },
-        retryable=False,
     )
-    _write_failure_report(config.output_dir, failure)
-    raise failure
+
+
+def _build_default_executor(config: RealLocalPipelineConfig) -> RealPipelineExecutor:
+    from dtm_sr.application.processing import TiledSuperResolutionRunner
+    from dtm_sr.application.validation import OutputValidator
+    from dtm_sr.infrastructure.providers import StacSentinelProvider, StacSentinelProviderConfig
+    from dtm_sr.infrastructure.raster import (
+        CogExporter,
+        RasterioAoiToWgs84Transformer,
+        RasterioInputStackGeoTiffExporter,
+        RasterioRealInputStackBuilder,
+    )
+    from dtm_sr.ml import PyTorchModelRunner
+    from dtm_sr.ml.pytorch_model_runner import PyTorchModelRunnerConfig
+
+    model = PyTorchModelRunner(
+        config=PyTorchModelRunnerConfig.from_values(
+            checkpoint_path=config.checkpoint_path,
+            device=config.device,
+            architecture=config.architecture,
+        )
+    )
+    imagery_provider = StacSentinelProvider(
+        StacSentinelProviderConfig(
+            api_url=config.stac_api_url,
+            collection_id=config.stac_collection_id,
+            auth_token=os.getenv("STAC_AUTH_TOKEN") or None,
+            provider_name=os.getenv("STAC_PROVIDER_NAME", "stac"),
+            max_items=_positive_int_env("STAC_MAX_ITEMS", 5),
+            timeout_seconds=_positive_float_env("STAC_TIMEOUT_SECONDS", 60.0),
+        )
+    )
+    return RealPipelineExecutor(
+        imagery_provider=imagery_provider,
+        input_stack_builder=RasterioRealInputStackBuilder(),
+        tiled_runner=TiledSuperResolutionRunner(model),
+        output_exporter=CogExporter(),
+        output_validator=OutputValidator(),
+        input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
+        config=RealPipelineExecutionConfig(
+            temporal_start=config.temporal_start,
+            temporal_end=config.temporal_end,
+            max_cloud_cover_percent=config.max_cloud_cover_percent,
+            export_input_stack=config.export_input_stack,
+        ),
+    )
+
+
+def _write_success_artifacts(output_dir: Path, result: Any) -> dict[str, Path]:
+    artifacts: dict[str, Path] = {}
+    output_artifact = _write_local_artifact(
+        output_dir=output_dir,
+        artifact_type="fabdem_sr_10m",
+        filename=result.output_export.filename,
+        content=result.output_export.content,
+        content_type=result.output_export.content_type,
+    )
+    artifacts["fabdem_sr_10m"] = output_dir / result.output_export.filename
+
+    input_stack_artifact: ArtifactMetadata | None = None
+    if result.input_stack_export is not None:
+        input_stack_artifact = _write_local_artifact(
+            output_dir=output_dir,
+            artifact_type="input_stack_10m",
+            filename=result.input_stack_export.filename,
+            content=result.input_stack_export.content,
+            content_type=result.input_stack_export.content_type,
+        )
+        artifacts["input_stack_10m"] = output_dir / result.input_stack_export.filename
+
+    reports = build_real_pipeline_reports(
+        job_id=LOCAL_PIPELINE_JOB_ID,
+        output_artifact=output_artifact,
+        result=result,
+        input_stack_artifact=input_stack_artifact,
+    )
+    metadata_path = output_dir / reports.metadata.filename
+    metadata_path.write_bytes(reports.metadata.content)
+    artifacts["metadata"] = metadata_path
+    qa_path = output_dir / reports.qa_report.filename
+    qa_path.write_bytes(reports.qa_report.content)
+    artifacts["qa_report"] = qa_path
+    return artifacts
+
+
+def _write_local_artifact(
+    *,
+    output_dir: Path,
+    artifact_type: str,
+    filename: str,
+    content: bytes,
+    content_type: str,
+) -> ArtifactMetadata:
+    path = output_dir / filename
+    path.write_bytes(content)
+    return ArtifactMetadata(
+        artifact_id=f"local_{artifact_type}",
+        job_id=LOCAL_PIPELINE_JOB_ID,
+        artifact_type=artifact_type,
+        filename=filename,
+        content_type=content_type,
+        size_bytes=len(content),
+        checksum_sha256=hashlib.sha256(content).hexdigest(),
+        uri=path.resolve().as_uri(),
+    )
+
+
+def _bbox_override_aoi(config: RealLocalPipelineConfig) -> AreaOfInterest | None:
+    if config.bbox is None:
+        return None
+    return AreaOfInterest(bounds=config.bbox, crs="EPSG:4326")
+
+
+def _local_pipeline_error_from_exception(
+    exc: Exception,
+    active_step: ProcessingStep | None,
+) -> RealLocalPipelineError:
+    failure = failure_reason_from_exception(exc, active_step)
+    step = _real_local_step_from_failure(failure, active_step)
+    return RealLocalPipelineError(
+        failure.code or RealLocalPipelineErrorCode.PIPELINE_FAILED,
+        step,
+        failure.message,
+        failure.details,
+        retryable=failure.retryable,
+    )
+
+
+def _real_local_step_from_failure(
+    failure: FailureReason,
+    active_step: ProcessingStep | None,
+) -> RealLocalPipelineStep:
+    raw_step = str(failure.details.get("step") or "")
+    if active_step is not None:
+        raw_step = active_step.value
+    return _PROCESSING_TO_LOCAL_STEP.get(raw_step, RealLocalPipelineStep.RUN_MODEL)
+
+
+_PROCESSING_TO_LOCAL_STEP: Mapping[str, RealLocalPipelineStep] = MappingProxyType(
+    {
+        ProcessingStep.ACQUIRING_SENTINEL.value: RealLocalPipelineStep.ACQUIRE_SENTINEL,
+        ProcessingStep.ALIGNING_INPUTS.value: RealLocalPipelineStep.ALIGN_INPUTS,
+        ProcessingStep.BUILDING_INPUT_STACK.value: RealLocalPipelineStep.BUILD_INPUT_STACK,
+        ProcessingStep.INFERENCING.value: RealLocalPipelineStep.RUN_MODEL,
+        ProcessingStep.QUALITY_CHECK.value: RealLocalPipelineStep.BUILD_QA_REPORTS,
+        ProcessingStep.EXPORTING_ARTIFACTS.value: RealLocalPipelineStep.EXPORT_OUTPUTS,
+    }
+)
 
 
 def _validate_config(
@@ -339,12 +532,7 @@ def _parse_bbox(value: str | Sequence[float] | None) -> tuple[float, float, floa
                 {"field": "bbox", "value": value},
             )
         try:
-            bbox = (
-                float(parts[0]),
-                float(parts[1]),
-                float(parts[2]),
-                float(parts[3]),
-            )
+            bbox = (float(parts[0]), float(parts[1]), float(parts[2]), float(parts[3]))
         except ValueError as exc:
             raise _invalid_config(
                 "Bounding box values must be numeric.",
@@ -410,12 +598,12 @@ def _write_run_config(config: RealLocalPipelineConfig) -> Path:
     run_config_path = config.output_dir / RUN_CONFIG_FILENAME
     payload = {
         "schema_version": REAL_LOCAL_PIPELINE_SCHEMA_VERSION,
-        "status": "dry_run" if config.dry_run else "validated",
+        "status": "dry_run" if config.dry_run else "running",
         "config": config.as_dict(),
         "planned_steps": [step.value for step in PLANNED_REAL_PIPELINE_STEPS],
         "notes": [
             "Dry-run mode validates configuration and writes this file without network calls.",
-            "Full real execution depends on S13-I03 FABDEM/Sentinel-2 alignment adapters.",
+            "Full mode executes the shared real pipeline executor used by the local worker.",
         ],
     }
     _write_json(run_config_path, payload)
@@ -446,6 +634,28 @@ def _write_json(path: Path, payload: Mapping[str, Any]) -> None:
             {"path": str(path)},
             retryable=False,
         ) from exc
+
+
+def _positive_int_env(name: str, default: int) -> int:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    try:
+        value = int(raw_value)
+    except ValueError:
+        return default
+    return value if value > 0 else default
+
+
+def _positive_float_env(name: str, default: float) -> float:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    try:
+        value = float(raw_value)
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 __all__ = [

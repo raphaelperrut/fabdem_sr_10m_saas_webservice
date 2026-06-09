@@ -83,7 +83,7 @@ python scripts/run_real_local_pipeline.py \
 
 O `--dry-run` valida parâmetros, cria o diretório de saída e grava `run_config.json`. Ele não abre o FABDEM, não consulta STAC, não exige checkpoint existente e não roda inferência.
 
-Execução real local planejada:
+Execução real local completa:
 
 ```bash
 python scripts/run_real_local_pipeline.py \
@@ -99,7 +99,7 @@ python scripts/run_real_local_pipeline.py \
   --export-input-stack
 ```
 
-A leitura FABDEM, o alinhamento Sentinel-2 e a construção do input stack real agora ficam disponíveis no adapter `RasterioRealInputStackBuilder`, usado como boundary geoespacial para os próximos passos do pipeline. A execução completa do CLI sem `--dry-run` ainda pode falhar antes de gerar o COG final enquanto aquisição STAC, inferência e exportação forem conectadas ao worker/pipeline, mas as falhas devem manter `step`, `code`, `message` e `retryable` acionáveis.
+Sem `--dry-run`, o CLI executa o mesmo núcleo real usado pelo `RealPipelineWorker`: leitura FABDEM, transformação da AOI de busca STAC para WGS84, busca Sentinel-2, alinhamento raster, NDVI, `StackBuilder`, DeepDEM, tiled inference, validação, export COG e relatórios. O diretório de saída deve conter `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando `--export-input-stack` for usado, `input_stack_10m.tif`.
 
 Notas operacionais para alinhamento real:
 
