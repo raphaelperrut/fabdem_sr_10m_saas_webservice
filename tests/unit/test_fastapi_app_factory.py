@@ -16,6 +16,7 @@ from dtm_sr.interfaces.api import AppContainer, AppSettings, create_app
 def test_healthcheck_ok(tmp_path: Path) -> None:
     settings = AppSettings(
         app_env="test",
+        job_repository_backend="memory",
         local_storage_root=tmp_path / "artifacts",
     )
     app = create_app(settings=settings)
@@ -35,6 +36,7 @@ def test_app_factory_uses_test_dependencies(tmp_path: Path) -> None:
     settings = AppSettings(
         app_env="test",
         api_prefix="/test-api",
+        job_repository_backend="memory",
         local_storage_root=tmp_path / "artifacts",
     )
     repository = InMemoryJobRepository()

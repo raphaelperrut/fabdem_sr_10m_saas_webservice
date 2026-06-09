@@ -7,8 +7,8 @@
     "expected_local_path": "models/deepdem_model.ckpt",
     "format": "PyTorch Lightning checkpoint",
     "approx_size_mb_from_poc_audit": 281,
-    "sha256_expected": null,
-    "sha256_status": "pending_local_calculation"
+    "sha256_expected": "47b10ff2e69abf653f86393a5d64853bda7e81325e1e579ef7db550872de71cd",
+    "sha256_status": "accepted"
   },
   "input_schema": "deepdem-fabdem-s2-v0.input_schema.json",
   "large_weight_policy": "Do not commit large model weights to the main repository. Store them in a controlled model registry, release artifact, object storage, or local mounted volume.",
@@ -25,7 +25,13 @@
       "checkpoint_size_bytes",
       "device",
       "input_schema_version",
-      "channel_order"
+      "channel_order",
+      "architecture",
+      "encoder",
+      "decoder_channels",
+      "checkpoint_hash",
+      "input_channels",
+      "output_channels"
     ]
   },
   "governance": {
@@ -42,6 +48,22 @@
       "LiDAR equivalence",
       "official DTM replacement",
       "hydrological improvement without reference"
+    ]
+  },
+  "architecture": {
+    "name": "deepdem-smp-unet-resnet34",
+    "library": "segmentation-models-pytorch",
+    "class": "segmentation_models_pytorch.Unet",
+    "encoder_name": "resnet34",
+    "encoder_weights": null,
+    "input_channels": 7,
+    "output_channels": 1,
+    "decoder_channels": [
+      256,
+      128,
+      64,
+      32,
+      16
     ]
   }
 }
