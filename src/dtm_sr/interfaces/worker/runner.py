@@ -34,6 +34,8 @@ class WorkerRuntimeConfig:
     sentinel_window_days: int = 365
     max_cloud_cover_percent: float = 30.0
     export_input_stack: bool = False
+    chunk_size_arc_minutes: float = 10.0
+    chunk_overlap_arc_seconds: float = 15.0
 
     @classmethod
     def from_env(cls) -> WorkerRuntimeConfig:
@@ -50,6 +52,14 @@ class WorkerRuntimeConfig:
             sentinel_window_days=_positive_int_env("DEFAULT_SENTINEL_WINDOW_DAYS", 365),
             max_cloud_cover_percent=_positive_float_env("STAC_MAX_CLOUD_COVER", 30.0),
             export_input_stack=_truthy(os.getenv("EXPORT_INPUT_STACK", "false")),
+            chunk_size_arc_minutes=_positive_float_env(
+                "REAL_PIPELINE_CHUNK_SIZE_ARC_MINUTES",
+                10.0,
+            ),
+            chunk_overlap_arc_seconds=_non_negative_float_env(
+                "REAL_PIPELINE_CHUNK_OVERLAP_ARC_SECONDS",
+                15.0,
+            ),
         )
 
 
@@ -121,10 +131,13 @@ def _build_real_worker(config: WorkerRuntimeConfig, container: AppContainer) -> 
         )
 
     from dtm_sr.application.processing import TiledSuperResolutionRunner
+    from dtm_sr.application.processing.spatial_chunking import SpatialChunkPlannerConfig
     from dtm_sr.application.validation import OutputValidator
+    from dtm_sr.application.workers import RealPipelineExecutionConfig, RealPipelineExecutor
     from dtm_sr.infrastructure.raster import (
         CogExporter,
         RasterioAoiToWgs84Transformer,
+        RasterioChunkedRealPipelineExecutor,
         RasterioInputStackGeoTiffExporter,
         RasterioRealInputStackBuilder,
     )
@@ -140,6 +153,28 @@ def _build_real_worker(config: WorkerRuntimeConfig, container: AppContainer) -> 
             architecture=DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE,
         )
     )
+    real_executor = RealPipelineExecutor(
+        imagery_provider=container.satellite_provider,
+        input_stack_builder=RasterioRealInputStackBuilder(),
+        tiled_runner=TiledSuperResolutionRunner(model),
+        output_exporter=CogExporter(),
+        output_validator=OutputValidator(),
+        input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
+        config=RealPipelineExecutionConfig(
+            temporal_start=temporal_start,
+            temporal_end=today,
+            max_cloud_cover_percent=config.max_cloud_cover_percent,
+            export_input_stack=config.export_input_stack,
+        ),
+    )
+    chunked_executor = RasterioChunkedRealPipelineExecutor(
+        real_executor,
+        planner_config=SpatialChunkPlannerConfig(
+            chunk_size_arc_minutes=config.chunk_size_arc_minutes,
+            overlap_arc_seconds=config.chunk_overlap_arc_seconds,
+        ),
+    )
     return RealPipelineWorker(
         repository=container.job_repository,
         storage=container.artifact_storage,
@@ -150,6 +185,7 @@ def _build_real_worker(config: WorkerRuntimeConfig, container: AppContainer) -> 
         output_validator=OutputValidator(),
         input_stack_exporter=RasterioInputStackGeoTiffExporter(),
         aoi_transformer=RasterioAoiToWgs84Transformer(),
+        executor=chunked_executor,
         config=RealPipelineWorkerConfig(
             temporal_start=temporal_start,
             temporal_end=today,
@@ -168,6 +204,17 @@ def _positive_float_env(name: str, default: float) -> float:
     except ValueError:
         return default
     return value if value > 0 else default
+
+
+def _non_negative_float_env(name: str, default: float) -> float:
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return default
+    try:
+        value = float(raw_value)
+    except ValueError:
+        return default
+    return value if value >= 0 else default
 
 
 def _positive_int_env(name: str, default: int) -> int:

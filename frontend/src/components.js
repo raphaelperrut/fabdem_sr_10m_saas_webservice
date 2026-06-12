@@ -81,10 +81,13 @@ export function renderUploadForm(root, state) {
   `;
 }
 
-export function renderJobTimeline(root, job) {
+export function renderJobTimeline(root, job, options = {}) {
   const status = job?.status || "empty";
   const percent = job?.progress?.percent || 0;
   const currentStep = job?.progress?.current_step || "Aguardando upload";
+  const etaLabel = formatEta(job?.progress?.eta_seconds);
+  const progressMessage = job?.progress?.message || "";
+  const canCancel = ["queued", "running"].includes(status);
 
   root.innerHTML = `
     <section class="job-timeline" data-component="job-timeline" aria-live="polite">
@@ -99,8 +102,17 @@ export function renderJobTimeline(root, job) {
       <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
         <span style="width: ${percent}%"></span>
       </div>
+      <p><strong>Progresso:</strong> ${escapeHtml(percent)}%${etaLabel ? ` - ${escapeHtml(etaLabel)}` : ""}</p>
       <p><strong>Status:</strong> ${STATUS_LABELS[status] || status}</p>
-      <p><strong>Etapa atual:</strong> ${currentStep}</p>
+      <p><strong>Etapa atual:</strong> ${escapeHtml(currentStep)}</p>
+      ${progressMessage ? `<p><strong>Detalhe:</strong> ${escapeHtml(progressMessage)}</p>` : ""}
+      ${
+        canCancel
+          ? `<button type="button" data-cancel-job="true" ${options.isCanceling ? "disabled" : ""}>
+              ${options.isCanceling ? "Cancelando..." : "Cancelar job"}
+            </button>`
+          : ""
+      }
     </section>
   `;
 }
@@ -351,6 +363,20 @@ function formatBytes(sizeBytes) {
 
 function formatNumber(value) {
   return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value);
+}
+
+function formatEta(etaSeconds) {
+  if (etaSeconds === null || etaSeconds === undefined) return "";
+  const seconds = Math.max(0, Math.round(Number(etaSeconds)));
+  if (!Number.isFinite(seconds)) return "";
+  if (seconds === 0) return "finalizando";
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `~${minutes} min restantes`;
+  const hours = Math.floor(minutes / 60);
+  const remainingMinutes = minutes % 60;
+  return remainingMinutes
+    ? `~${hours} h ${remainingMinutes} min restantes`
+    : `~${hours} h restantes`;
 }
 
 function escapeHtml(value) {

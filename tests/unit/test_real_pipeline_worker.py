@@ -10,7 +10,7 @@ from typing import Any, cast
 import pytest
 
 from dtm_sr.application.ports import BandAsset, SceneMetadata, SceneQuery
-from dtm_sr.application.processing import TiledSuperResolutionRunner
+from dtm_sr.application.processing import TiledSuperResolutionRunner, TilePlanner, TilePlannerConfig
 from dtm_sr.application.workers import RealPipelineWorker, RealPipelineWorkerConfig
 from dtm_sr.domain import Job, JobId, JobStatus
 from dtm_sr.infrastructure.providers import FakeSentinelProvider
@@ -151,6 +151,43 @@ def test_real_worker_preserves_fabdem_crs_for_target_grid(tmp_path: Path) -> Non
     )
     assert metadata["input"]["specs"]["target_grid"]["crs"] == VALID_CRS
     assert metadata["input"]["specs"]["raster_spec"]["crs"] == VALID_CRS
+
+
+def test_worker_real_stops_after_cancel_during_tiled_inference(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(repository, storage, tmp_path)
+
+    def cancel_on_progress(event: Any) -> None:
+        if event.event != "job_progress_updated":
+            return
+        job = repository.get(job_id)
+        if not job.is_terminal:
+            job.cancel()
+            repository.save(job)
+
+    worker = RealPipelineWorker(
+        repository=repository,
+        storage=storage,
+        imagery_provider=_StaticSceneProvider(_scene(tmp_path)),
+        input_stack_builder=RasterioRealInputStackBuilder(),
+        tiled_runner=TiledSuperResolutionRunner(
+            FakeSuperResolutionModel(),
+            TilePlanner(TilePlannerConfig(tile_size=1, overlap=0)),
+        ),
+        output_exporter=CogExporter(),
+        input_stack_exporter=RasterioInputStackGeoTiffExporter(),
+        aoi_transformer=RasterioAoiToWgs84Transformer(),
+        config=_config(),
+        event_sink=cancel_on_progress,
+    )
+
+    worker.process(job_id, correlation_id="corr-cancel")
+
+    canceled = repository.get(job_id)
+    artifacts = repository.list_artifacts(job_id)
+    assert canceled.status is JobStatus.CANCELED
+    assert all(artifact.artifact_type == "input_raster" for artifact in artifacts)
 
 
 def _worker(

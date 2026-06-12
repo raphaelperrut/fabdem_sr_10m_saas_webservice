@@ -13,7 +13,12 @@ CREATE TABLE IF NOT EXISTS jobs (
     failure_code TEXT,
     failure_message TEXT,
     failure_retryable BOOLEAN NOT NULL DEFAULT FALSE,
-    failure_details_json TEXT NOT NULL DEFAULT '{}'
+    failure_details_json TEXT NOT NULL DEFAULT '{}',
+    progress_percent INTEGER,
+    progress_completed_units INTEGER,
+    progress_total_units INTEGER,
+    eta_seconds DOUBLE PRECISION,
+    progress_message TEXT
 );
 
 CREATE INDEX IF NOT EXISTS idx_jobs_owner_id ON jobs(owner_id);

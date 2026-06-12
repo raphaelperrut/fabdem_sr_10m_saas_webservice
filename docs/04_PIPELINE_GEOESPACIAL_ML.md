@@ -88,6 +88,7 @@ Estratégia recomendada:
 
 - Inferência por tiles de 256x256 ou 512x512.
 - Overlap configurável para reduzir bordas.
+- Chunking espacial WGS84 de até 10' x 10' antes do alinhamento/stack para limitar pico de RAM em áreas grandes.
 - Janela de blend no merge.
 - `torch.no_grad()` e modo `eval()`.
 - CPU smoke test obrigatório; GPU opcional por ambiente.

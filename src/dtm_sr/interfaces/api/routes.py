@@ -11,6 +11,8 @@ from fastapi import APIRouter, Depends, File, Header, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from dtm_sr.application import (
+    CancelJob,
+    CancelJobCommand,
     CreateRasterJob,
     CreateRasterJobCommand,
     DownloadArtifact,
@@ -112,6 +114,26 @@ def get_job(
     """Return status and coarse progress for a job."""
     result = GetJob(container.job_repository).execute(
         GetJobQuery(job_id=job_id, owner_id=current_user.owner_id)
+    )
+    return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
+
+
+@jobs_router.post(
+    "/jobs/{job_id}/cancel",
+    response_model=JobStatusResponse,
+    responses={
+        404: {"model": ApiErrorResponse, "description": "Job was not found."},
+        422: {"model": ApiErrorResponse, "description": "Job cannot be canceled."},
+    },
+)
+def cancel_job(
+    job_id: str,
+    container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+) -> JobStatusResponse:
+    """Cancel a queued/running job cooperatively."""
+    result = CancelJob(container.job_repository).execute(
+        CancelJobCommand(job_id=job_id, owner_id=current_user.owner_id)
     )
     return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
 

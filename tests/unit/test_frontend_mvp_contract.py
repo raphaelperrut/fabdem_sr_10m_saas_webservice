@@ -58,7 +58,12 @@ def test_component_job_timeline() -> None:
     assert "window.setInterval" in app
     assert "apiClient.getJob(jobId)" in app
     assert "listArtifacts(jobId)" in app
+    assert "apiClient.cancelJob(state.job.job_id)" in app
     assert "getJob(jobId)" in api_client
+    assert "cancelJob(jobId)" in api_client
+    assert 'data-cancel-job="true"' in components
+    assert "Cancelar job" in components
+    assert "eta_seconds" in components
     assert "GET" not in app or "fetch" not in app
 
 

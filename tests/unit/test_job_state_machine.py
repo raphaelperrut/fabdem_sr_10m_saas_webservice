@@ -98,6 +98,27 @@ def test_failed_job_preserves_failure_code_and_message() -> None:
     assert job.completed_at is not None
 
 
+def test_running_job_records_progress_and_eta() -> None:
+    job = Job.create(JobId("job_progress"))
+    job.mark_validating()
+    job.enqueue()
+    job.start(ProcessingStep.INFERENCING)
+
+    job.update_progress(
+        percent=70,
+        completed_units=3,
+        total_units=10,
+        eta_seconds=42.5,
+        message="Inferência tile 3/10",
+    )
+
+    assert job.progress_percent == 70
+    assert job.progress_completed_units == 3
+    assert job.progress_total_units == 10
+    assert job.eta_seconds == 42.5
+    assert job.progress_message == "Inferência tile 3/10"
+
+
 def test_failure_reason_rejects_empty_code() -> None:
     with pytest.raises(DomainError) as exc_info:
         FailureReason(code=" ", message="A classified error is required.")

@@ -90,6 +90,11 @@ def _copy_job(job: Job) -> Job:
         failure_reason=failure_reason,
         started_at=job.started_at,
         completed_at=job.completed_at,
+        progress_percent=job.progress_percent,
+        progress_completed_units=job.progress_completed_units,
+        progress_total_units=job.progress_total_units,
+        eta_seconds=job.eta_seconds,
+        progress_message=job.progress_message,
     )
 
 

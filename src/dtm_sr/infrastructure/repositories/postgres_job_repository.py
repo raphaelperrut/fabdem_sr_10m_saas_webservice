@@ -57,8 +57,10 @@ class PostgresJobRepository:
             INSERT INTO jobs (
                 job_id, owner_id, status, current_step, created_at, updated_at,
                 started_at, completed_at, failure_code, failure_message,
-                failure_retryable, failure_details_json
-            ) VALUES ({self._placeholders(12)})
+                failure_retryable, failure_details_json, progress_percent,
+                progress_completed_units, progress_total_units, eta_seconds,
+                progress_message
+            ) VALUES ({self._placeholders(17)})
             ON CONFLICT(job_id) DO UPDATE SET
                 owner_id = COALESCE(excluded.owner_id, jobs.owner_id),
                 status = excluded.status,
@@ -70,7 +72,12 @@ class PostgresJobRepository:
                 failure_code = excluded.failure_code,
                 failure_message = excluded.failure_message,
                 failure_retryable = excluded.failure_retryable,
-                failure_details_json = excluded.failure_details_json
+                failure_details_json = excluded.failure_details_json,
+                progress_percent = excluded.progress_percent,
+                progress_completed_units = excluded.progress_completed_units,
+                progress_total_units = excluded.progress_total_units,
+                eta_seconds = excluded.eta_seconds,
+                progress_message = excluded.progress_message
             """,
             row,
         )
@@ -234,6 +241,7 @@ def run_migrations(connection: Any, dialect: _Dialect | None = None) -> None:
     for statement in _migration_statements(resolved):
         cursor.execute(statement)
     cursor.close()
+    _ensure_job_progress_columns(connection, resolved)
     connection.commit()
 
 
@@ -252,7 +260,12 @@ def _migration_statements(dialect: _Dialect) -> tuple[str, ...]:
             failure_code TEXT,
             failure_message TEXT,
             failure_retryable INTEGER NOT NULL DEFAULT 0,
-            failure_details_json TEXT NOT NULL DEFAULT '{}'
+            failure_details_json TEXT NOT NULL DEFAULT '{}',
+            progress_percent INTEGER,
+            progress_completed_units INTEGER,
+            progress_total_units INTEGER,
+            eta_seconds REAL,
+            progress_message TEXT
         )
         """,
         "CREATE INDEX IF NOT EXISTS idx_jobs_owner_id ON jobs(owner_id)",
@@ -282,6 +295,37 @@ def _migration_statements(dialect: _Dialect) -> tuple[str, ...]:
         """,
         "CREATE INDEX IF NOT EXISTS idx_job_events_job_id ON job_events(job_id)",
     )
+
+
+def _ensure_job_progress_columns(connection: Any, dialect: _Dialect) -> None:
+    columns = {
+        "progress_percent": "INTEGER",
+        "progress_completed_units": "INTEGER",
+        "progress_total_units": "INTEGER",
+        "eta_seconds": "REAL" if dialect.name == "sqlite" else "DOUBLE PRECISION",
+        "progress_message": "TEXT",
+    }
+    if dialect.name == "sqlite":
+        existing = _sqlite_columns(connection, "jobs")
+        cursor = connection.cursor()
+        for name, column_type in columns.items():
+            if name not in existing:
+                cursor.execute(f"ALTER TABLE jobs ADD COLUMN {name} {column_type}")
+        cursor.close()
+        return
+
+    cursor = connection.cursor()
+    for name, column_type in columns.items():
+        cursor.execute(f"ALTER TABLE jobs ADD COLUMN IF NOT EXISTS {name} {column_type}")
+    cursor.close()
+
+
+def _sqlite_columns(connection: Any, table_name: str) -> set[str]:
+    cursor = connection.cursor()
+    cursor.execute(f"PRAGMA table_info({table_name})")
+    rows = cursor.fetchall()
+    cursor.close()
+    return {str(row[1]) for row in rows}
 
 
 def _connect(url: str) -> Any:
@@ -344,6 +388,11 @@ def _job_to_row(job: Job, owner_id: str | None) -> tuple[object, ...]:
         reason.message if reason is not None else None,
         bool(reason.retryable) if reason is not None else False,
         _json_dumps(reason.details if reason is not None else {}),
+        job.progress_percent,
+        job.progress_completed_units,
+        job.progress_total_units,
+        job.eta_seconds,
+        job.progress_message,
     )
 
 
@@ -358,6 +407,11 @@ def _job_from_row(row: Mapping[str, object]) -> Job:
         failure_reason=reason,
         started_at=_optional_datetime_from_text(row.get("started_at")),
         completed_at=_optional_datetime_from_text(row.get("completed_at")),
+        progress_percent=_optional_int(row.get("progress_percent")),
+        progress_completed_units=_optional_int(row.get("progress_completed_units")),
+        progress_total_units=_optional_int(row.get("progress_total_units")),
+        eta_seconds=_optional_float(row.get("eta_seconds")),
+        progress_message=_optional_str(row.get("progress_message")),
     )
 
 
@@ -436,6 +490,26 @@ def _required_int(value: object, field_name: str) -> int:
     if isinstance(value, bytes | bytearray):
         return int(value.decode("utf-8"))
     raise TypeError(f"{field_name} must be an integer-compatible value.")
+
+
+def _optional_int(value: object | None) -> int | None:
+    if value is None:
+        return None
+    return _required_int(value, "optional_int")
+
+
+def _optional_float(value: object | None) -> float | None:
+    if value is None:
+        return None
+    if isinstance(value, int | float | str):
+        return float(value)
+    if isinstance(value, bytes | bytearray):
+        return float(value.decode("utf-8"))
+    raise TypeError("optional_float must be a float-compatible value.")
+
+
+def _optional_str(value: object | None) -> str | None:
+    return str(value) if value is not None else None
 
 
 def _job_not_found(job_id: str) -> ApplicationError:

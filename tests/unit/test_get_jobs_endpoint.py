@@ -56,6 +56,11 @@ def test_get_job_existing_returns_status(tmp_path: Path) -> None:
     assert payload["progress"] == {
         "current_step": ProcessingStep.WAITING_FOR_WORKER.value,
         "percent": 10,
+        "completed_units": None,
+        "total_units": None,
+        "eta_seconds": None,
+        "estimated_completion_at": None,
+        "message": None,
     }
     assert payload["links"] == {
         "self": "/api/v1/jobs/job_status_existing",
@@ -76,6 +81,23 @@ def test_get_job_missing_returns_404(tmp_path: Path) -> None:
         "details": {"job_id": "job_missing"},
         "retryable": False,
     }
+
+
+def test_cancel_job_endpoint_marks_queued_job_canceled(tmp_path: Path) -> None:
+    client, repository = build_test_client(tmp_path)
+    job = Job.create(JobId("job_cancel_me"))
+    job.mark_validating()
+    job.enqueue()
+    repository.save(job, owner_id="user-a")
+
+    response = client.post("/api/v1/jobs/job_cancel_me/cancel", headers=AUTH_HEADERS)
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["job_id"] == "job_cancel_me"
+    assert payload["status"] == "canceled"
+    assert payload["progress"]["percent"] == 10
+    assert repository.get(JobId("job_cancel_me")).status is JobStatus.CANCELED
 
 
 def test_get_artifacts_before_completion_returns_empty_list(tmp_path: Path) -> None:

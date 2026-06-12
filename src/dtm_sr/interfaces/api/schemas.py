@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -123,6 +123,11 @@ class JobProgressResponse(BaseModel):
 
     current_step: str | None
     percent: int = Field(ge=0, le=100)
+    completed_units: int | None = Field(default=None, ge=0)
+    total_units: int | None = Field(default=None, gt=0)
+    eta_seconds: float | None = Field(default=None, ge=0)
+    estimated_completion_at: datetime | None = None
+    message: str | None = None
 
 
 class JobStatusLinksResponse(BaseModel):
@@ -159,7 +164,16 @@ class JobStatusResponse(BaseModel):
             status=dto.status.value,
             progress=JobProgressResponse(
                 current_step=(dto.current_step.value if dto.current_step is not None else None),
-                percent=_progress_percent(dto.status, dto.current_step),
+                percent=(
+                    dto.progress_percent
+                    if dto.progress_percent is not None
+                    else _progress_percent(dto.status, dto.current_step)
+                ),
+                completed_units=dto.progress_completed_units,
+                total_units=dto.progress_total_units,
+                eta_seconds=dto.eta_seconds,
+                estimated_completion_at=_estimated_completion_at(dto.updated_at, dto.eta_seconds),
+                message=dto.progress_message,
             ),
             created_at=dto.created_at,
             updated_at=dto.updated_at,
@@ -301,7 +315,7 @@ def _progress_percent(status: JobStatus, current_step: ProcessingStep | None) ->
     if status is JobStatus.SUCCEEDED:
         return 100
     if status in {JobStatus.FAILED, JobStatus.CANCELED}:
-        return 100
+        return _RUNNING_STEP_PROGRESS.get(current_step, 0) if current_step is not None else 0
     if current_step is None:
         return 15
     return _RUNNING_STEP_PROGRESS.get(current_step, 15)
@@ -318,3 +332,9 @@ _RUNNING_STEP_PROGRESS: dict[ProcessingStep, int] = {
     ProcessingStep.EXPORTING_ARTIFACTS: 95,
     ProcessingStep.COMPLETED: 100,
 }
+
+
+def _estimated_completion_at(updated_at: datetime, eta_seconds: float | None) -> datetime | None:
+    if eta_seconds is None:
+        return None
+    return updated_at + timedelta(seconds=eta_seconds)

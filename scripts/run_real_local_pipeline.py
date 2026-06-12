@@ -94,6 +94,18 @@ def parse_args() -> argparse.Namespace:
         help="Safety limit for estimated output pixels. Defaults to 25,000,000.",
     )
     parser.add_argument(
+        "--chunk-size-arc-minutes",
+        type=float,
+        default=float(os.environ.get("REAL_PIPELINE_CHUNK_SIZE_ARC_MINUTES", "10")),
+        help="Maximum WGS84 spatial chunk size. Defaults to 10 arc-minutes.",
+    )
+    parser.add_argument(
+        "--chunk-overlap-arc-seconds",
+        type=float,
+        default=float(os.environ.get("REAL_PIPELINE_CHUNK_OVERLAP_ARC_SECONDS", "15")),
+        help="Extra WGS84 overlap around each spatial chunk. Defaults to 15 arc-seconds.",
+    )
+    parser.add_argument(
         "--allow-large-run",
         action="store_true",
         help="Disable the output-pixel safety limit for an explicit full-tile run.",
@@ -126,6 +138,8 @@ def main() -> int:
             tile_size=int(args.tile_size),
             tile_overlap=int(args.tile_overlap),
             max_output_pixels=(None if args.allow_large_run else int(args.max_output_pixels)),
+            chunk_size_arc_minutes=float(args.chunk_size_arc_minutes),
+            chunk_overlap_arc_seconds=float(args.chunk_overlap_arc_seconds),
         )
         result = run_real_local_pipeline(config)
     except RealLocalPipelineError as exc:

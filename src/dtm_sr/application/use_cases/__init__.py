@@ -1,6 +1,8 @@
 """Application use cases."""
 
 from dtm_sr.application.use_cases.jobs import (
+    CancelJob,
+    CancelJobCommand,
     CreateJob,
     CreateJobCommand,
     CreateRasterJob,
@@ -20,6 +22,8 @@ from dtm_sr.application.use_cases.super_resolution import (
 __all__ = [
     "RunSuperResolutionCommand",
     "RunSuperResolution",
+    "CancelJob",
+    "CancelJobCommand",
     "CreateJob",
     "CreateJobCommand",
     "CreateRasterJob",

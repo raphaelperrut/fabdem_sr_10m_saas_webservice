@@ -20,6 +20,13 @@ from dtm_sr.application.processing.ndvi import (
     NDVIStatistics,
     NumericGrid,
 )
+from dtm_sr.application.processing.spatial_chunking import (
+    DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
+    DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+    SpatialChunk,
+    SpatialChunkPlanner,
+    SpatialChunkPlannerConfig,
+)
 from dtm_sr.application.processing.stack_builder import (
     AlignedBandData,
     InputStack,
@@ -55,6 +62,11 @@ __all__ = [
     "TiledInferenceLogEvent",
     "TiledInferenceResult",
     "TiledSuperResolutionRunner",
+    "DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS",
+    "DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES",
+    "SpatialChunk",
+    "SpatialChunkPlanner",
+    "SpatialChunkPlannerConfig",
     "StackChannel",
     "StackBuilderRequest",
     "StackBuilder",

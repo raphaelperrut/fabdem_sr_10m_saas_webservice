@@ -14,6 +14,8 @@ A tela de resultado exibe um preview leve quando a API registra um artifact de t
 
 O painel de metadados mostra área aproximada, resolução, CRS e warnings antes dos botões de download. Quando `metadata.json` e `qa_report.json` estão disponíveis, a UI baixa esses JSONs pelo endpoint público de artifact e preenche o painel sem acessar storage interno.
 
+A timeline mostra porcentagem, ETA quando o backend já tem unidades processadas e botão `Cancelar job` durante estados `queued` ou `running`. O cancelamento chama apenas `POST /api/v1/jobs/{job_id}/cancel`.
+
 ## Execução local contra API real
 
 Com a API rodando em `http://127.0.0.1:8000`, sirva os arquivos estáticos em outro terminal:

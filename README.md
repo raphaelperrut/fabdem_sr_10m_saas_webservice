@@ -113,10 +113,13 @@ python scripts/run_real_local_pipeline.py \
   --stac-collection-id sentinel-2-l2a \
   --bbox -46.80,-23.75,-46.70,-23.65 \
   --tile-size 128 \
-  --tile-overlap 16
+  --tile-overlap 16 \
+  --chunk-size-arc-minutes 10 \
+  --chunk-overlap-arc-seconds 15
 ```
 
 Para uma validação barata e hermética em CI, adicione `--dry-run`. O modo completo grava `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json` e `qa_report.json`; `input_stack_10m.tif` só é gravado quando `--export-input-stack` for solicitado. No CLI, `--bbox` é uma AOI WGS84 que limita tanto a busca STAC quanto a janela FABDEM processada. O limite defensivo `--max-output-pixels` evita full-tile acidental; use `--allow-large-run` apenas para uma execução explicitamente grande.
+Sem `--bbox`, o executor real local usa chunking espacial WGS84 de até 10' x 10' com overlap configurável para reduzir pico de RAM durante leitura/alinhamento/stack/inferência. Ajuste `--chunk-size-arc-minutes` e `--chunk-overlap-arc-seconds` quando a máquina local exigir blocos menores ou maior borda de sobreposição.
 
 Extras opcionais planejados:
 
@@ -405,7 +408,12 @@ Resposta esperada:
   "status": "queued",
   "progress": {
     "current_step": "waiting_for_worker",
-    "percent": 10
+    "percent": 10,
+    "completed_units": null,
+    "total_units": null,
+    "eta_seconds": null,
+    "estimated_completion_at": null,
+    "message": null
   },
   "created_at": "2026-01-01T00:00:00Z",
   "updated_at": "2026-01-01T00:00:00Z",
@@ -418,6 +426,14 @@ Resposta esperada:
   }
 }
 ```
+
+Cancelar um job em fila ou em execução:
+
+```text
+POST /api/v1/jobs/{job_id}/cancel
+```
+
+O cancelamento é cooperativo: jobs em fila mudam para `canceled` imediatamente; jobs em execução param entre etapas, chunks espaciais ou tiles de inferência antes de registrar artefatos finais.
 
 Listar artefatos registrados para um job:
 
@@ -697,7 +713,7 @@ O checkpoint POC pode conter apenas `state_dict`; nesse caso, a inspeção do ar
 
 ## Inferência por tiles
 
-A inferência de super-resolução pode ser executada por tiles para evitar carregar o raster inteiro em memória. O componente `TilePlanner` calcula janelas determinísticas a partir do shape `[channels,height,width]` do `ModelInput` e o `TiledSuperResolutionRunner` executa qualquer implementação da porta `SuperResolutionModel` sobre cada tile.
+A inferência de super-resolução pode ser executada por tiles para limitar a memória do forward do modelo. O componente `TilePlanner` calcula janelas determinísticas a partir do shape `[channels,height,width]` do `ModelInput` e o `TiledSuperResolutionRunner` executa qualquer implementação da porta `SuperResolutionModel` sobre cada tile.
 
 Configuração padrão:
 
@@ -710,6 +726,8 @@ Configuração padrão:
 O planner trata bordas com tiles menores quando a dimensão final não é múltipla de `tile_size`. O merge preserva exatamente a dimensão final do `ModelOutput`, e cada tile emite logs estruturados com `tile_index`, janela de entrada, memória estimada, `job_id` e `correlation_id` quando informados. No CLI real, `--tile-size` e `--tile-overlap` permitem ajustar essa etapa sem alterar código.
 
 A estratégia `average` também está disponível para cenários em que se deseja média simples nas regiões sobrepostas. A configuração padrão permanece `crop_overlap`, porque ela evita usar pixels de borda interna quando há overlap suficiente.
+
+Para reduzir o pico de RAM das etapas anteriores ao modelo, o executor real também pode quebrar a AOI completa em chunks espaciais WGS84. O padrão é `chunk_size_arc_minutes=10` com `chunk_overlap_arc_seconds=15`; cada chunk executa leitura FABDEM, STAC, alinhamento, stack e inferência separadamente. O resultado final corta a borda de overlap e mosaica os chunks em um único `fabdem_sr_10m.tif`.
 
 ## Worker fake E2E
 
@@ -840,7 +858,7 @@ O Sprint 08 adiciona um frontend MVP estático em `frontend/`. Ele consome somen
 Arquivos principais:
 
 - `frontend/index.html`: shell da aplicação.
-- `frontend/src/api-client.js`: client para `POST /api/v1/jobs`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e downloads públicos autenticados por artifact.
+- `frontend/src/api-client.js`: client para `POST /api/v1/jobs`, `POST /api/v1/jobs/{job_id}/cancel`, `GET /api/v1/jobs/{job_id}`, `GET /api/v1/jobs/{job_id}/artifacts` e downloads públicos autenticados por artifact.
 - `frontend/src/config.js`: configuração local de `API_BASE_URL` e token interno.
 - `frontend/src/components.js`: componentes de configuração, upload, timeline, preview simples, metadados, resultados e erro padronizado.
 - `frontend/src/app.js`: orquestração de estado, upload, polling automático e carregamento de `metadata.json`/`qa_report.json` via endpoint público.
@@ -866,7 +884,7 @@ API_BASE_URL=http://127.0.0.1:8000/api/v1
 Token local=dev-token
 ```
 
-A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads e preview usam `artifact.links.download`, retornado pela API pública, resolvido contra `API_BASE_URL` e baixado via `fetch` autenticado com `Authorization: Bearer <token>`. O preview aparece apenas quando existe artifact de thumbnail/hillshade/imagem e não adiciona ferramentas de edição cartográfica ao MVP. Warnings e metadados essenciais aparecem antes dos links de download.
+A UI não acessa storage interno, não chama endpoints privados e não monta paths de arquivo. Downloads e preview usam `artifact.links.download`, retornado pela API pública, resolvido contra `API_BASE_URL` e baixado via `fetch` autenticado com `Authorization: Bearer <token>`. A timeline mostra porcentagem, ETA quando disponível e botão `Cancelar job` para estados `queued`/`running`. O preview aparece apenas quando existe artifact de thumbnail/hillshade/imagem e não adiciona ferramentas de edição cartográfica ao MVP. Warnings e metadados essenciais aparecem antes dos links de download.
 
 ## Frontend E2E com Playwright
 

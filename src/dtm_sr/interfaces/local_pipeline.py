@@ -110,6 +110,8 @@ class RealLocalPipelineConfig:
     tile_size: int = 128
     tile_overlap: int = 16
     max_output_pixels: int | None = 25_000_000
+    chunk_size_arc_minutes: float = 10.0
+    chunk_overlap_arc_seconds: float = 15.0
     architecture: str = DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
 
     @classmethod
@@ -132,6 +134,8 @@ class RealLocalPipelineConfig:
         tile_size: int = 128,
         tile_overlap: int = 16,
         max_output_pixels: int | None = 25_000_000,
+        chunk_size_arc_minutes: float = 10.0,
+        chunk_overlap_arc_seconds: float = 15.0,
     ) -> RealLocalPipelineConfig:
         """Build config while normalizing CLI primitive values."""
         return cls(
@@ -151,6 +155,8 @@ class RealLocalPipelineConfig:
             tile_size=int(tile_size),
             tile_overlap=int(tile_overlap),
             max_output_pixels=max_output_pixels,
+            chunk_size_arc_minutes=float(chunk_size_arc_minutes),
+            chunk_overlap_arc_seconds=float(chunk_overlap_arc_seconds),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -173,6 +179,8 @@ class RealLocalPipelineConfig:
             "tile_size": self.tile_size,
             "tile_overlap": self.tile_overlap,
             "max_output_pixels": self.max_output_pixels,
+            "chunk_size_arc_minutes": self.chunk_size_arc_minutes,
+            "chunk_overlap_arc_seconds": self.chunk_overlap_arc_seconds,
         }
 
 
@@ -220,7 +228,7 @@ PLANNED_REAL_PIPELINE_STEPS: tuple[RealLocalPipelineStep, ...] = (
 def run_real_local_pipeline(
     config: RealLocalPipelineConfig,
     *,
-    executor: RealPipelineExecutor | None = None,
+    executor: Any | None = None,
 ) -> RealLocalPipelineResult:
     """Validate and run, or dry-run, the local real-pipeline workflow."""
     _validate_config(config, require_existing_inputs=not config.dry_run)
@@ -286,13 +294,15 @@ def run_real_local_pipeline(
     )
 
 
-def _build_default_executor(config: RealLocalPipelineConfig) -> RealPipelineExecutor:
+def _build_default_executor(config: RealLocalPipelineConfig) -> Any:
     from dtm_sr.application.processing import TiledSuperResolutionRunner
+    from dtm_sr.application.processing.spatial_chunking import SpatialChunkPlannerConfig
     from dtm_sr.application.validation import OutputValidator
     from dtm_sr.infrastructure.providers import StacSentinelProvider, StacSentinelProviderConfig
     from dtm_sr.infrastructure.raster import (
         CogExporter,
         RasterioAoiToWgs84Transformer,
+        RasterioChunkedRealPipelineExecutor,
         RasterioInputStackGeoTiffExporter,
         RasterioRealInputStackBuilder,
     )
@@ -316,7 +326,7 @@ def _build_default_executor(config: RealLocalPipelineConfig) -> RealPipelineExec
             timeout_seconds=_positive_float_env("STAC_TIMEOUT_SECONDS", 60.0),
         )
     )
-    return RealPipelineExecutor(
+    executor = RealPipelineExecutor(
         imagery_provider=imagery_provider,
         input_stack_builder=RasterioRealInputStackBuilder(),
         tiled_runner=TiledSuperResolutionRunner(
@@ -335,6 +345,13 @@ def _build_default_executor(config: RealLocalPipelineConfig) -> RealPipelineExec
             max_cloud_cover_percent=config.max_cloud_cover_percent,
             export_input_stack=config.export_input_stack,
             max_output_pixels=config.max_output_pixels,
+        ),
+    )
+    return RasterioChunkedRealPipelineExecutor(
+        executor,
+        planner_config=SpatialChunkPlannerConfig(
+            chunk_size_arc_minutes=config.chunk_size_arc_minutes,
+            overlap_arc_seconds=config.chunk_overlap_arc_seconds,
         ),
     )
 
@@ -481,6 +498,22 @@ def _validate_config(
         raise _invalid_config(
             "Max output pixels must be greater than zero or disabled with --allow-large-run.",
             {"field": "max_output_pixels", "value": config.max_output_pixels},
+        )
+    if config.chunk_size_arc_minutes <= 0:
+        raise _invalid_config(
+            "Spatial chunk size must be greater than zero.",
+            {
+                "field": "chunk_size_arc_minutes",
+                "value": config.chunk_size_arc_minutes,
+            },
+        )
+    if config.chunk_overlap_arc_seconds < 0:
+        raise _invalid_config(
+            "Spatial chunk overlap must not be negative.",
+            {
+                "field": "chunk_overlap_arc_seconds",
+                "value": config.chunk_overlap_arc_seconds,
+            },
         )
     if config.temporal_start > config.temporal_end:
         raise _invalid_config(

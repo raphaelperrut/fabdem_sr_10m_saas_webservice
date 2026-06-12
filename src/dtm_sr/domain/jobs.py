@@ -129,6 +129,11 @@ class Job:
     failure_reason: FailureReason | None = None
     started_at: datetime | None = None
     completed_at: datetime | None = None
+    progress_percent: int | None = None
+    progress_completed_units: int | None = None
+    progress_total_units: int | None = None
+    eta_seconds: float | None = None
+    progress_message: str | None = None
 
     _ALLOWED_TRANSITIONS: ClassVar[dict[JobStatus, frozenset[JobStatus]]] = {
         JobStatus.CREATED: frozenset({JobStatus.VALIDATING, JobStatus.CANCELED}),
@@ -192,6 +197,70 @@ class Job:
         self.current_step = step
         self.updated_at = now or _utcnow()
 
+    def update_progress(
+        self,
+        *,
+        percent: int | None = None,
+        completed_units: int | None = None,
+        total_units: int | None = None,
+        eta_seconds: float | None = None,
+        message: str | None = None,
+        now: datetime | None = None,
+    ) -> None:
+        """Record coarse job progress while preserving lifecycle invariants."""
+        if self.is_terminal:
+            raise self._invalid_transition_error(self.status, self.status)
+
+        if percent is not None and not 0 <= percent <= 100:
+            raise DomainError(
+                DomainErrorCode.INVALID_JOB_STATE_TRANSITION,
+                "Job progress percent must be between 0 and 100.",
+                {"job_id": str(self.job_id), "percent": percent},
+            )
+        if completed_units is not None and completed_units < 0:
+            raise DomainError(
+                DomainErrorCode.INVALID_JOB_STATE_TRANSITION,
+                "Job progress completed units must not be negative.",
+                {"job_id": str(self.job_id), "completed_units": completed_units},
+            )
+        if total_units is not None and total_units <= 0:
+            raise DomainError(
+                DomainErrorCode.INVALID_JOB_STATE_TRANSITION,
+                "Job progress total units must be greater than zero.",
+                {"job_id": str(self.job_id), "total_units": total_units},
+            )
+        if (
+            completed_units is not None
+            and total_units is not None
+            and completed_units > total_units
+        ):
+            raise DomainError(
+                DomainErrorCode.INVALID_JOB_STATE_TRANSITION,
+                "Job progress completed units cannot exceed total units.",
+                {
+                    "job_id": str(self.job_id),
+                    "completed_units": completed_units,
+                    "total_units": total_units,
+                },
+            )
+        if eta_seconds is not None and eta_seconds < 0:
+            raise DomainError(
+                DomainErrorCode.INVALID_JOB_STATE_TRANSITION,
+                "Job ETA seconds must not be negative.",
+                {"job_id": str(self.job_id), "eta_seconds": eta_seconds},
+            )
+
+        self.progress_percent = percent if percent is not None else self.progress_percent
+        self.progress_completed_units = (
+            completed_units if completed_units is not None else self.progress_completed_units
+        )
+        self.progress_total_units = (
+            total_units if total_units is not None else self.progress_total_units
+        )
+        self.eta_seconds = eta_seconds
+        self.progress_message = message if message is not None else self.progress_message
+        self.updated_at = now or _utcnow()
+
     def succeed(self, now: datetime | None = None) -> None:
         self._transition_to(
             JobStatus.SUCCEEDED,
@@ -245,6 +314,11 @@ class Job:
             self.started_at = timestamp
         if next_status in {JobStatus.SUCCEEDED, JobStatus.FAILED, JobStatus.CANCELED}:
             self.completed_at = timestamp
+            if next_status is JobStatus.SUCCEEDED:
+                self.progress_percent = 100
+                self.eta_seconds = 0.0
+            elif next_status is JobStatus.CANCELED:
+                self.eta_seconds = None
 
     def _invalid_transition_error(
         self,

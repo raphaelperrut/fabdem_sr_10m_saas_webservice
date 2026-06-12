@@ -21,6 +21,7 @@ const state = {
   metadata: null,
   qaReport: null,
   previewObjectUrl: null,
+  isCancelingJob: false,
   cleanupResult: null,
   isCleaningTemporaryFiles: false,
   error: null,
@@ -44,7 +45,7 @@ function buildApiClient() {
 function render() {
   renderApiConfiguration(configRoot, state.config);
   renderUploadForm(uploadRoot, state);
-  renderJobTimeline(timelineRoot, state.job);
+  renderJobTimeline(timelineRoot, state.job, { isCanceling: state.isCancelingJob });
   renderResultArtifacts(resultRoot, state.artifacts, apiClient, {
     metadata: state.metadata,
     qaReport: state.qaReport,
@@ -55,8 +56,33 @@ function render() {
   renderErrorState(errorRoot, state.error);
   attachConfigHandler();
   attachUploadHandler();
+  attachCancelHandler();
   attachDownloadHandlers();
   attachCleanupHandler();
+}
+
+function attachCancelHandler() {
+  const button = document.querySelector("[data-cancel-job]");
+  if (!button || !state.job?.job_id) return;
+
+  button.addEventListener("click", async () => {
+    state.isCancelingJob = true;
+    state.error = null;
+    render();
+
+    try {
+      state.job = await apiClient.cancelJob(state.job.job_id);
+      if (state.job.status === "canceled") {
+        stopPolling();
+        state.artifacts = await apiClient.listArtifacts(state.job.job_id);
+      }
+    } catch (error) {
+      state.error = error;
+    } finally {
+      state.isCancelingJob = false;
+      render();
+    }
+  });
 }
 
 function attachConfigHandler() {

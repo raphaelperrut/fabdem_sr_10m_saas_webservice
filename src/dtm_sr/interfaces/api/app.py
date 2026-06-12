@@ -50,6 +50,8 @@ def _status_code_for_application_error(error: ApplicationError) -> int:
         return status.HTTP_413_CONTENT_TOO_LARGE
     if error.code is ApplicationErrorCode.QUOTA_EXCEEDED:
         return status.HTTP_429_TOO_MANY_REQUESTS
+    if error.code is ApplicationErrorCode.JOB_CANCELED:
+        return status.HTTP_409_CONFLICT
     if error.code in {ApplicationErrorCode.INVALID_RASTER, ApplicationErrorCode.INVALID_REQUEST}:
         return 422
     if error.code in {ApplicationErrorCode.JOB_NOT_FOUND, ApplicationErrorCode.ARTIFACT_NOT_FOUND}:

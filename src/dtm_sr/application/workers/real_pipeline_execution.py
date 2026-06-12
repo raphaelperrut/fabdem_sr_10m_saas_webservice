@@ -157,6 +157,8 @@ class RealPipelineExecutionResult:
 
 
 RealPipelineStepCallback = Callable[[ProcessingStep, Mapping[str, Any]], None]
+RealPipelineProgressCallback = Callable[[ProcessingStep, int, int, Mapping[str, Any]], None]
+CancellationCheck = Callable[[], bool]
 
 
 class RealPipelineExecutor:
@@ -193,12 +195,16 @@ class RealPipelineExecutor:
         request: RealPipelineExecutionRequest,
         *,
         on_step_completed: RealPipelineStepCallback | None = None,
+        on_progress: RealPipelineProgressCallback | None = None,
+        should_cancel: CancellationCheck | None = None,
     ) -> RealPipelineExecutionResult:
         """Execute the real pipeline and return generated artifacts in memory."""
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         fabdem = self._input_stack_builder.read_fabdem(
             request.fabdem_path,
             processing_aoi=request.processing_aoi_override,
         )
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         cost_estimate = _estimate_cost(
             fabdem.target_grid,
             export_input_stack=self._config.export_input_stack,
@@ -218,6 +224,7 @@ class RealPipelineExecutor:
                 max_cloud_cover_percent=self._config.max_cloud_cover_percent,
             )
         )
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
             ProcessingStep.ACQUIRING_SENTINEL,
@@ -228,6 +235,7 @@ class RealPipelineExecutor:
             scene=scene,
             target_grid=fabdem.target_grid,
         )
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
             ProcessingStep.ALIGNING_INPUTS,
@@ -240,6 +248,7 @@ class RealPipelineExecutor:
         )
         stack = stack_from_result(stack_result)
         input_stack_export = self._export_input_stack_if_requested(stack)
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
             ProcessingStep.BUILDING_INPUT_STACK,
@@ -254,7 +263,22 @@ class RealPipelineExecutor:
             ModelInput.from_stack(stack),
             job_id=request.job_id,
             correlation_id=request.correlation_id,
+            on_tile_completed=(
+                lambda completed, total, window: self._notify_progress(
+                    on_progress,
+                    ProcessingStep.INFERENCING,
+                    completed,
+                    total,
+                    {
+                        "tile_index": window.index,
+                        "tile_count": total,
+                        "estimated_tile_memory_bytes": window.estimated_memory_bytes,
+                    },
+                )
+            ),
+            should_cancel=should_cancel,
         )
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         raw_model_output = tiled_result.output
         model_output = finalize_residual_model_output(stack=stack, raw_output=raw_model_output)
         self._notify(
@@ -270,6 +294,7 @@ class RealPipelineExecutor:
             OutputValidationRequest.from_model_output(model_output, expected_grid=stack.target_grid)
         )
         validation_report.raise_for_errors()
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
             ProcessingStep.QUALITY_CHECK,
@@ -280,6 +305,7 @@ class RealPipelineExecutor:
         )
 
         output_export = self._output_exporter.export(model_output)
+        _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
             ProcessingStep.EXPORTING_ARTIFACTS,
@@ -357,6 +383,17 @@ class RealPipelineExecutor:
     ) -> None:
         if callback is not None:
             callback(step, details)
+
+    @staticmethod
+    def _notify_progress(
+        callback: RealPipelineProgressCallback | None,
+        step: ProcessingStep,
+        completed_units: int,
+        total_units: int,
+        details: Mapping[str, Any],
+    ) -> None:
+        if callback is not None:
+            callback(step, completed_units, total_units, details)
 
 
 def finalize_residual_model_output(*, stack: InputStack, raw_output: ModelOutput) -> ModelOutput:
@@ -607,6 +644,21 @@ def failure_reason_from_exception(
     )
 
 
+def _raise_if_canceled(
+    should_cancel: CancellationCheck | None,
+    job_id: str,
+    correlation_id: str,
+) -> None:
+    if should_cancel is None or not should_cancel():
+        return
+    raise ApplicationError(
+        ApplicationErrorCode.JOB_CANCELED,
+        "Job cancellation was requested.",
+        {"job_id": job_id, "correlation_id": correlation_id},
+        retryable=False,
+    )
+
+
 def _coded_failure_payload(exc: Exception) -> dict[str, Any] | None:
     code = getattr(exc, "code", None)
     message = getattr(exc, "message", None)
@@ -637,6 +689,7 @@ __all__ = [
     "RealPipelineExecutionRequest",
     "RealPipelineExecutionResult",
     "RealPipelineExecutor",
+    "RealPipelineProgressCallback",
     "RealPipelineStepCallback",
     "build_real_pipeline_reports",
     "failure_reason_from_exception",

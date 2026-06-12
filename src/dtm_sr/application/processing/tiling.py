@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
@@ -151,6 +151,10 @@ class TiledInferenceResult:
     logs: tuple[TiledInferenceLogEvent, ...]
 
 
+TileProgressCallback = Callable[[int, int, TileWindow], None]
+CancellationCheck = Callable[[], bool]
+
+
 class TilePlanner:
     """Create deterministic model inference tiles without depending on PyTorch."""
 
@@ -240,6 +244,8 @@ class TiledSuperResolutionRunner:
         *,
         job_id: str | None = None,
         correlation_id: str | None = None,
+        on_tile_completed: TileProgressCallback | None = None,
+        should_cancel: CancellationCheck | None = None,
     ) -> TiledInferenceResult:
         """Run tiled inference and merge tile outputs into the original grid."""
         plan = self._planner.plan_for_input(model_input)
@@ -259,6 +265,7 @@ class TiledSuperResolutionRunner:
         model_id = "unknown"
         model_version = "unknown"
         for window in plan.windows:
+            _raise_if_canceled(should_cancel, job_id, correlation_id)
             logs.append(_log_event("tile_started", window, job_id, correlation_id))
             try:
                 tile_input = _slice_model_input(model_input, window)
@@ -285,6 +292,9 @@ class TiledSuperResolutionRunner:
                 )
                 raise
             logs.append(_log_event("tile_succeeded", window, job_id, correlation_id))
+            if on_tile_completed is not None:
+                on_tile_completed(window.index + 1, plan.tile_count, window)
+            _raise_if_canceled(should_cancel, job_id, correlation_id)
 
         values = _finalize_merge(merged, counts)
         metadata = {
@@ -498,6 +508,21 @@ def _invalid_tiling(message: str, details: Mapping[str, Any]) -> ApplicationErro
     )
 
 
+def _raise_if_canceled(
+    should_cancel: CancellationCheck | None,
+    job_id: str | None,
+    correlation_id: str | None,
+) -> None:
+    if should_cancel is None or not should_cancel():
+        return
+    raise ApplicationError(
+        ApplicationErrorCode.JOB_CANCELED,
+        "Job cancellation was requested.",
+        {"job_id": job_id, "correlation_id": correlation_id},
+        retryable=False,
+    )
+
+
 __all__ = [
     "DEFAULT_MAX_TILE_MEMORY_MB",
     "DEFAULT_TILE_BYTES_PER_VALUE",
@@ -511,4 +536,5 @@ __all__ = [
     "TiledInferenceLogEvent",
     "TiledInferenceResult",
     "TiledSuperResolutionRunner",
+    "TileProgressCallback",
 ]

@@ -7,6 +7,8 @@ import pytest
 from dtm_sr.application import (
     ApplicationError,
     ApplicationErrorCode,
+    CancelJob,
+    CancelJobCommand,
     CreateJob,
     CreateJobCommand,
     GetJob,
@@ -112,3 +114,18 @@ def test_list_artifacts_for_missing_job_returns_not_found() -> None:
         ListArtifacts(repository).execute(ListArtifactsQuery(job_id="job_missing"))
 
     assert_application_error(exc_info, ApplicationErrorCode.JOB_NOT_FOUND)
+
+
+def test_cancel_job_use_case_cancels_queued_job() -> None:
+    repository = InMemoryJobRepository()
+    job = Job.create(JobId("job_cancel_use_case"))
+    job.mark_validating()
+    job.enqueue()
+    repository.save(job, owner_id="owner-a")
+
+    result = CancelJob(repository).execute(
+        CancelJobCommand(job_id="job_cancel_use_case", owner_id="owner-a")
+    )
+
+    assert result.status is JobStatus.CANCELED
+    assert repository.get(JobId("job_cancel_use_case")).status is JobStatus.CANCELED

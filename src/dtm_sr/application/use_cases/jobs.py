@@ -16,7 +16,7 @@ from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
 from dtm_sr.application.quotas import QuotaCheckRequest, QuotaService
 from dtm_sr.application.validation import InputRasterValidator, InputValidationReport
-from dtm_sr.domain import Job, JobId
+from dtm_sr.domain import Job, JobId, JobStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,6 +158,41 @@ class GetJob:
         job_id = JobId(query.job_id)
         job = self._repository.get(job_id)
         _ensure_authorized_job_owner(self._repository, job_id, query.owner_id)
+        return JobDTO.from_domain(job)
+
+
+@dataclass(frozen=True, slots=True)
+class CancelJobCommand:
+    """Command for canceling a pending or running job."""
+
+    job_id: str
+    owner_id: str | None = None
+
+
+class CancelJob:
+    """Cancel a job cooperatively through the repository state."""
+
+    def __init__(self, repository: JobRepository) -> None:
+        self._repository = repository
+
+    def execute(self, command: CancelJobCommand) -> JobDTO:
+        """Mark a cancellable job as canceled and return its new status."""
+        job_id = JobId(command.job_id)
+        job = self._repository.get(job_id)
+        _ensure_authorized_job_owner(self._repository, job_id, command.owner_id)
+
+        if job.status is JobStatus.CANCELED:
+            return JobDTO.from_domain(job)
+        if job.status in {JobStatus.SUCCEEDED, JobStatus.FAILED}:
+            raise ApplicationError(
+                ApplicationErrorCode.INVALID_REQUEST,
+                "Only pending or running jobs can be canceled.",
+                {"job_id": command.job_id, "status": job.status.value},
+                retryable=False,
+            )
+
+        job.cancel()
+        self._repository.save(job)
         return JobDTO.from_domain(job)
 
 

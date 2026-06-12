@@ -65,7 +65,12 @@ Response:
   "status": "running",
   "progress": {
     "current_step": "building_input_stack",
-    "percent": 45
+    "percent": 45,
+    "completed_units": 3,
+    "total_units": 12,
+    "eta_seconds": 540,
+    "estimated_completion_at": "2026-06-04T12:19:00Z",
+    "message": "Inferência tile 3/12"
   },
   "created_at": "2026-06-04T12:00:00Z",
   "updated_at": "2026-06-04T12:10:00Z",
@@ -90,14 +95,15 @@ Response:
 }
 ```
 
-### `DELETE /api/v1/jobs/{job_id}`
+### `POST /api/v1/jobs/{job_id}/cancel`
 
-Cancela job pendente/em execução quando possível.
+Cancela job pendente/em execução quando possível. A interrupção é cooperativa:
+o worker para entre etapas, chunks espaciais ou tiles de inferência.
 
 Response:
 
 ```json
-{"job_id": "job_01H...", "status": "cancel_requested"}
+{"job_id": "job_01H...", "status": "canceled"}
 ```
 
 ### `GET /api/v1/models`

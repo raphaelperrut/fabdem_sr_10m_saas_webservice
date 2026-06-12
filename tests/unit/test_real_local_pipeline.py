@@ -120,6 +120,8 @@ def test_real_local_pipeline_writes_run_config(tmp_path: Path) -> None:
     assert payload["config"]["bbox"] == [-46.8, -23.75, -46.7, -23.65]
     assert payload["config"]["export_input_stack"] is True
     assert payload["config"]["dry_run"] is True
+    assert payload["config"]["chunk_size_arc_minutes"] == 10.0
+    assert payload["config"]["chunk_overlap_arc_seconds"] == 15.0
     assert "run_model" in payload["planned_steps"]
 
 

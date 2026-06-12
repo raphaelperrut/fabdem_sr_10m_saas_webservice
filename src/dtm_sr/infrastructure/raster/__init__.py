@@ -10,6 +10,7 @@ from dtm_sr.infrastructure.raster.ascii_grid_output_exporter import (
     AsciiGridModelOutputExporter,
     AsciiGridOutputExportOptions,
 )
+from dtm_sr.infrastructure.raster.chunked_executor import RasterioChunkedRealPipelineExecutor
 from dtm_sr.infrastructure.raster.cog_exporter import (
     DEFAULT_COG_NODATA_VALUE,
     DEFAULT_COG_OUTPUT_CONTENT_TYPE,
@@ -51,6 +52,7 @@ __all__ = [
     "DEFAULT_COG_NODATA_VALUE",
     "DEFAULT_COG_OUTPUT_CONTENT_TYPE",
     "DEFAULT_COG_OUTPUT_FILENAME",
+    "RasterioChunkedRealPipelineExecutor",
     "DEFAULT_INPUT_STACK_CONTENT_TYPE",
     "DEFAULT_INPUT_STACK_FILENAME",
     "InputStackGeoTiffExportOptions",

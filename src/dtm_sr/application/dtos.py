@@ -43,6 +43,11 @@ class JobDTO:
     started_at: datetime | None
     completed_at: datetime | None
     failure_reason: FailureReasonDTO | None
+    progress_percent: int | None = None
+    progress_completed_units: int | None = None
+    progress_total_units: int | None = None
+    eta_seconds: float | None = None
+    progress_message: str | None = None
 
     @classmethod
     def from_domain(cls, job: Job) -> JobDTO:
@@ -60,6 +65,11 @@ class JobDTO:
                 if job.failure_reason is not None
                 else None
             ),
+            progress_percent=job.progress_percent,
+            progress_completed_units=job.progress_completed_units,
+            progress_total_units=job.progress_total_units,
+            eta_seconds=job.eta_seconds,
+            progress_message=job.progress_message,
         )
 
 

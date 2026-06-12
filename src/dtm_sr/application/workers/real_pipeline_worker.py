@@ -6,7 +6,7 @@ import logging
 import tempfile
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -84,7 +84,7 @@ class RealPipelineWorker:
         qa_report_builder: QAReportBuilder | None = None,
         input_stack_exporter: Any | None = None,
         aoi_transformer: AoiToWgs84Transformer | None = None,
-        executor: RealPipelineExecutor | None = None,
+        executor: Any | None = None,
         config: RealPipelineWorkerConfig,
         event_sink: WorkerEventSink | None = None,
         logger: logging.Logger | None = None,
@@ -135,6 +135,21 @@ class RealPipelineWorker:
                     active_step = step
                     self._advance(job_id, step, resolved_correlation_id, details)
 
+                def on_progress(
+                    step: ProcessingStep,
+                    completed_units: int,
+                    total_units: int,
+                    details: Mapping[str, Any],
+                ) -> None:
+                    self._update_progress(
+                        job_id,
+                        step,
+                        completed_units,
+                        total_units,
+                        resolved_correlation_id,
+                        details,
+                    )
+
                 result = self._executor.execute(
                     RealPipelineExecutionRequest(
                         fabdem_path=fabdem_path,
@@ -142,7 +157,10 @@ class RealPipelineWorker:
                         correlation_id=resolved_correlation_id,
                     ),
                     on_step_completed=on_step_completed,
+                    on_progress=on_progress,
+                    should_cancel=lambda: self._is_canceled(job_id),
                 )
+                self._raise_if_canceled(job_id, resolved_correlation_id)
 
                 output_artifact = self._save_artifact(
                     job_id=job_id,
@@ -195,6 +213,11 @@ class RealPipelineWorker:
                 job.current_step,
                 "Real local pipeline completed successfully.",
             )
+        except ApplicationError as exc:
+            if exc.code is ApplicationErrorCode.JOB_CANCELED:
+                self._mark_canceled(job_id, resolved_correlation_id, active_step)
+                return
+            self._mark_failed(job_id, resolved_correlation_id, active_step, exc)
         except Exception as exc:
             self._mark_failed(job_id, resolved_correlation_id, active_step, exc)
 
@@ -300,9 +323,20 @@ class RealPipelineWorker:
         details: Mapping[str, Any] | None = None,
     ) -> None:
         job = self._repository.get(job_id)
+        if job.status is JobStatus.CANCELED:
+            raise ApplicationError(
+                ApplicationErrorCode.JOB_CANCELED,
+                "Job cancellation was requested.",
+                {"job_id": str(job_id), "step": step.value},
+                retryable=False,
+            )
         if job.current_step is not step:
             job.advance_step(step)
-            self._repository.save(job)
+        job.update_progress(
+            percent=_progress_percent_for_step(step),
+            message=_progress_message_for_step(step),
+        )
+        self._repository.save(job)
         self._emit(
             "job_step_completed",
             job_id,
@@ -311,6 +345,65 @@ class RealPipelineWorker:
             step,
             "Real local pipeline completed step.",
             details,
+        )
+
+    def _update_progress(
+        self,
+        job_id: JobId,
+        step: ProcessingStep,
+        completed_units: int,
+        total_units: int,
+        correlation_id: str,
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
+        job = self._repository.get(job_id)
+        if job.status is JobStatus.CANCELED:
+            raise ApplicationError(
+                ApplicationErrorCode.JOB_CANCELED,
+                "Job cancellation was requested.",
+                {"job_id": str(job_id), "step": step.value},
+                retryable=False,
+            )
+        if job.status is not JobStatus.RUNNING:
+            return
+        percent = _inferencing_percent(completed_units, total_units)
+        job.update_progress(
+            percent=percent,
+            completed_units=completed_units,
+            total_units=total_units,
+            eta_seconds=_eta_seconds(job.started_at, completed_units, total_units),
+            message=f"Inferencia tile {completed_units}/{total_units}",
+        )
+        self._repository.save(job)
+        self._emit(
+            "job_progress_updated",
+            job_id,
+            correlation_id,
+            job.status,
+            step,
+            "Real local pipeline updated progress.",
+            {
+                "completed_units": completed_units,
+                "total_units": total_units,
+                "percent": percent,
+                **dict(details or {}),
+            },
+        )
+
+    def _is_canceled(self, job_id: JobId) -> bool:
+        try:
+            return self._repository.get(job_id).status is JobStatus.CANCELED
+        except Exception:
+            return False
+
+    def _raise_if_canceled(self, job_id: JobId, correlation_id: str) -> None:
+        if not self._is_canceled(job_id):
+            return
+        raise ApplicationError(
+            ApplicationErrorCode.JOB_CANCELED,
+            "Job cancellation was requested.",
+            {"job_id": str(job_id), "correlation_id": correlation_id},
+            retryable=False,
         )
 
     def _mark_failed(
@@ -332,6 +425,25 @@ class RealPipelineWorker:
             active_step,
             "Real local pipeline marked job as failed.",
             {"error_type": type(exc).__name__, "error": str(exc)},
+        )
+
+    def _mark_canceled(
+        self,
+        job_id: JobId,
+        correlation_id: str,
+        active_step: ProcessingStep | None,
+    ) -> None:
+        job = self._repository.get(job_id)
+        if not job.is_terminal:
+            job.cancel()
+            self._repository.save(job)
+        self._emit(
+            "job_canceled",
+            job_id,
+            correlation_id,
+            JobStatus.CANCELED,
+            active_step,
+            "Real local pipeline stopped after cancellation request.",
         )
 
     def _emit(
@@ -369,3 +481,46 @@ __all__ = [
     "RealPipelineWorker",
     "RealPipelineWorkerConfig",
 ]
+
+
+def _progress_percent_for_step(step: ProcessingStep) -> int:
+    return {
+        ProcessingStep.VALIDATING_INPUT: 5,
+        ProcessingStep.WAITING_FOR_WORKER: 10,
+        ProcessingStep.ACQUIRING_SENTINEL: 25,
+        ProcessingStep.ALIGNING_INPUTS: 40,
+        ProcessingStep.PREPROCESSING: 40,
+        ProcessingStep.BUILDING_INPUT_STACK: 55,
+        ProcessingStep.INFERENCING: 70,
+        ProcessingStep.QUALITY_CHECK: 85,
+        ProcessingStep.EXPORTING_ARTIFACTS: 95,
+        ProcessingStep.COMPLETED: 100,
+    }.get(step, 15)
+
+
+def _progress_message_for_step(step: ProcessingStep) -> str:
+    return step.value.replace("_", " ")
+
+
+def _inferencing_percent(completed_units: int, total_units: int) -> int:
+    if total_units <= 0:
+        return 70
+    progress = max(0.0, min(1.0, completed_units / total_units))
+    return min(85, 55 + round(progress * 30))
+
+
+def _eta_seconds(
+    started_at: datetime | None,
+    completed_units: int,
+    total_units: int,
+) -> float | None:
+    if completed_units <= 0:
+        return None
+    if total_units <= completed_units:
+        return 0.0
+    if started_at is None:
+        return None
+    elapsed = (datetime.now(UTC) - started_at).total_seconds()
+    if elapsed <= 0:
+        return None
+    return max(0.0, (elapsed / completed_units) * (total_units - completed_units))
