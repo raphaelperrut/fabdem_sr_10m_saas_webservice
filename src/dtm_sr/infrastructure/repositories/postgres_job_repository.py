@@ -288,11 +288,11 @@ def _connect(url: str) -> Any:
     if url.startswith("sqlite://"):
         path = url.removeprefix("sqlite://")
         if path in {"", "/:memory:", ":memory:"}:
-            connection = sqlite3.connect(":memory:")
+            connection = sqlite3.connect(":memory:", check_same_thread=False)
         else:
             db_path = Path(path)
             db_path.parent.mkdir(parents=True, exist_ok=True)
-            connection = sqlite3.connect(db_path)
+            connection = sqlite3.connect(db_path, check_same_thread=False)
         connection.execute("PRAGMA foreign_keys = ON")
         return connection
     if url.startswith(("postgresql://", "postgres://")):
