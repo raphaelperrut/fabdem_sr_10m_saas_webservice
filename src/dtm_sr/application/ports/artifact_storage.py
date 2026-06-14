@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import Protocol
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -18,8 +20,12 @@ class ArtifactMetadata:
     size_bytes: int
     checksum_sha256: str
     uri: str
+    metadata: Mapping[str, Any] = field(default_factory=dict)
 
-    def as_dict(self) -> dict[str, int | str]:
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
+
+    def as_dict(self) -> dict[str, Any]:
         """Return a serializable representation for repositories and APIs."""
         return {
             "artifact_id": self.artifact_id,
@@ -30,6 +36,7 @@ class ArtifactMetadata:
             "size_bytes": self.size_bytes,
             "checksum_sha256": self.checksum_sha256,
             "uri": self.uri,
+            "metadata": dict(self.metadata),
         }
 
 
@@ -44,6 +51,7 @@ class ArtifactStorage(Protocol):
         filename: str,
         content: bytes,
         content_type: str,
+        metadata: dict[str, Any] | None = None,
     ) -> ArtifactMetadata:
         """Persist bytes and return metadata without exposing an internal path."""
 

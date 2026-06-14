@@ -135,6 +135,7 @@ class RealPipelineExecutionRequest:
     correlation_id: str
     stac_aoi_override: AreaOfInterest | None = None
     processing_aoi_override: AreaOfInterest | None = None
+    execution_config_override: RealPipelineExecutionConfig | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,6 +200,7 @@ class RealPipelineExecutor:
         should_cancel: CancellationCheck | None = None,
     ) -> RealPipelineExecutionResult:
         """Execute the real pipeline and return generated artifacts in memory."""
+        execution_config = request.execution_config_override or self._config
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         fabdem = self._input_stack_builder.read_fabdem(
             request.fabdem_path,
@@ -207,9 +209,9 @@ class RealPipelineExecutor:
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         cost_estimate = _estimate_cost(
             fabdem.target_grid,
-            export_input_stack=self._config.export_input_stack,
+            export_input_stack=execution_config.export_input_stack,
         )
-        self._ensure_within_cost_limits(cost_estimate)
+        self._ensure_within_cost_limits(cost_estimate, execution_config)
         stac_aoi = self._resolve_stac_aoi(fabdem=fabdem, override=request.stac_aoi_override)
         self._notify(
             on_step_completed,
@@ -219,9 +221,9 @@ class RealPipelineExecutor:
         scene = self._imagery_provider.fetch_sentinel2(
             SceneQuery(
                 aoi=stac_aoi,
-                temporal_start=self._config.temporal_start,
-                temporal_end=self._config.temporal_end,
-                max_cloud_cover_percent=self._config.max_cloud_cover_percent,
+                temporal_start=execution_config.temporal_start,
+                temporal_end=execution_config.temporal_end,
+                max_cloud_cover_percent=execution_config.max_cloud_cover_percent,
             )
         )
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
@@ -247,7 +249,7 @@ class RealPipelineExecutor:
             sentinel2=sentinel2,
         )
         stack = stack_from_result(stack_result)
-        input_stack_export = self._export_input_stack_if_requested(stack)
+        input_stack_export = self._export_input_stack_if_requested(stack, execution_config)
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
@@ -328,8 +330,12 @@ class RealPipelineExecutor:
             cost_estimate=cost_estimate,
         )
 
-    def _ensure_within_cost_limits(self, estimate: RealPipelineCostEstimate) -> None:
-        max_output_pixels = self._config.max_output_pixels
+    def _ensure_within_cost_limits(
+        self,
+        estimate: RealPipelineCostEstimate,
+        execution_config: RealPipelineExecutionConfig,
+    ) -> None:
+        max_output_pixels = execution_config.max_output_pixels
         if max_output_pixels is None or estimate.target_pixel_count <= max_output_pixels:
             return
         raise ApplicationError(
@@ -370,8 +376,12 @@ class RealPipelineExecutor:
         raster_spec = fabdem.raster_spec
         return self._aoi_transformer.transform(raster_spec.aoi)
 
-    def _export_input_stack_if_requested(self, stack: InputStack) -> InputStackExportResult | None:
-        if not self._config.export_input_stack or self._input_stack_exporter is None:
+    def _export_input_stack_if_requested(
+        self,
+        stack: InputStack,
+        execution_config: RealPipelineExecutionConfig,
+    ) -> InputStackExportResult | None:
+        if not execution_config.export_input_stack or self._input_stack_exporter is None:
             return None
         return self._input_stack_exporter.export(stack)
 

@@ -70,6 +70,18 @@ input[type="file"] {
   padding: 16px;
 }
 
+.sentinel-options {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr;
+}
+
+.sentinel-options input {
+  border: 1px solid #cfd8ea;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
+
 button,
 .artifact-list a {
   background: #3157d5;
@@ -186,6 +198,23 @@ button:disabled {
   border-color: #f0a6a6;
 }
 
+.failure-reason {
+  border: 1px solid #f0a6a6;
+  border-radius: 12px;
+  margin-top: 16px;
+  padding: 12px;
+}
+
+.failure-reason pre {
+  background: #f8fafc;
+  border-radius: 8px;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     background: #0d1320;
@@ -205,5 +234,9 @@ button:disabled {
   .microcopy,
   .metadata-panel dt {
     color: #b9c3d8;
+  }
+
+  .failure-reason pre {
+    background: #0d1320;
   }
 }

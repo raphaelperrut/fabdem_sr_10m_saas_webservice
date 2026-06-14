@@ -43,7 +43,10 @@ def test_component_upload_form() -> None:
     assert 'data-component="upload-form"' in components
     assert 'type="file"' in components
     assert 'accept=".tif,.tiff"' in components
-    assert "apiClient.createJob(file)" in app
+    assert "sentinelTemporalStart" in components
+    assert "sentinelTemporalEnd" in components
+    assert "sentinelMaxCloudCoverPercent" in components
+    assert "apiClient.createJob(file" in app
     assert "não substitui LiDAR" in components
     assert "MDT oficial" in components
 
@@ -61,9 +64,14 @@ def test_component_job_timeline() -> None:
     assert "apiClient.cancelJob(state.job.job_id)" in app
     assert "getJob(jobId)" in api_client
     assert "cancelJob(jobId)" in api_client
+    assert "sentinel_temporal_start" in api_client
+    assert "sentinel_temporal_end" in api_client
+    assert "sentinel_max_cloud_cover_percent" in api_client
     assert 'data-cancel-job="true"' in components
     assert "Cancelar job" in components
     assert "eta_seconds" in components
+    assert "renderFailureReasonMarkup" in components
+    assert "failure_reason" in components
     assert "GET" not in app or "fetch" not in app
 
 

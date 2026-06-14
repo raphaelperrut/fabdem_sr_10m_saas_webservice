@@ -100,6 +100,35 @@ def test_cancel_job_endpoint_marks_queued_job_canceled(tmp_path: Path) -> None:
     assert repository.get(JobId("job_cancel_me")).status is JobStatus.CANCELED
 
 
+def test_create_job_persists_sentinel_search_options(tmp_path: Path) -> None:
+    client, repository = build_test_client(tmp_path)
+
+    response = client.post(
+        "/api/v1/jobs",
+        headers=AUTH_HEADERS,
+        data={
+            "sentinel_temporal_start": "2024-01-01",
+            "sentinel_temporal_end": "2024-03-31",
+            "sentinel_max_cloud_cover_percent": "45",
+        },
+        files={"file": ("fabdem.tif", b"fake-raster", "image/tiff")},
+    )
+
+    assert response.status_code == 202
+    job_id = JobId(response.json()["job_id"])
+    artifacts = repository.list_artifacts(job_id)
+    input_artifact = next(
+        artifact for artifact in artifacts if artifact.artifact_type == "input_raster"
+    )
+    assert input_artifact.metadata == {
+        "sentinel": {
+            "temporal_start": "2024-01-01",
+            "temporal_end": "2024-03-31",
+            "max_cloud_cover_percent": 45.0,
+        }
+    }
+
+
 def test_get_artifacts_before_completion_returns_empty_list(tmp_path: Path) -> None:
     client, repository = build_test_client(tmp_path)
     repository.save(Job.create(JobId("job_no_artifacts")), owner_id="user-a")

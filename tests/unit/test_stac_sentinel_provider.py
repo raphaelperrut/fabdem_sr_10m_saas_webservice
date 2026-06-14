@@ -104,6 +104,85 @@ def test_stac_provider_uses_mock_client_and_returns_scene_metadata() -> None:
     assert client.payload["query"] == {"eo:cloud_cover": {"lte": 20.0}}
 
 
+def test_stac_provider_skips_candidate_without_required_bands() -> None:
+    class MixedCandidateClient:
+        def search(
+            self,
+            *,
+            api_url: str,
+            payload: Mapping[str, Any],
+            headers: Mapping[str, str],
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            del api_url, payload, headers, timeout_seconds
+            return {
+                "type": "FeatureCollection",
+                "features": [
+                    {
+                        "id": "S2A_MISSING_BANDS",
+                        "collection": "sentinel-2-l2a",
+                        "properties": {
+                            "datetime": "2024-08-01T10:00:00Z",
+                            "eo:cloud_cover": 1.0,
+                        },
+                        "assets": {
+                            "thumbnail": {"href": "https://example.test/preview.png"},
+                        },
+                    },
+                    {
+                        "id": "S2A_VALID_BANDS",
+                        "collection": "sentinel-2-l2a",
+                        "properties": {
+                            "datetime": "2024-08-02T10:00:00Z",
+                            "eo:cloud_cover": 4.0,
+                        },
+                        "assets": {
+                            "B02": {"href": "https://example.test/B02.tif", "gsd": 10},
+                            "B03": {"href": "https://example.test/B03.tif", "gsd": 10},
+                            "B04": {"href": "https://example.test/B04.tif", "gsd": 10},
+                            "B08": {"href": "https://example.test/B08.tif", "gsd": 10},
+                        },
+                    },
+                ],
+            }
+
+    provider = StacSentinelProvider(
+        StacSentinelProviderConfig(api_url="https://stac.example.test"),
+        client=MixedCandidateClient(),
+    )
+
+    scene = provider.fetch_sentinel2(scene_query())
+
+    assert scene.scene_id == "S2A_VALID_BANDS"
+    assert set(scene.bands) == {"B02", "B03", "B04", "B08"}
+
+
+def test_stac_provider_no_scene_error_includes_request_bbox() -> None:
+    class EmptyClient:
+        def search(
+            self,
+            *,
+            api_url: str,
+            payload: Mapping[str, Any],
+            headers: Mapping[str, str],
+            timeout_seconds: float,
+        ) -> dict[str, Any]:
+            del api_url, payload, headers, timeout_seconds
+            return {"type": "FeatureCollection", "features": []}
+
+    provider = StacSentinelProvider(
+        StacSentinelProviderConfig(api_url="https://stac.example.test"),
+        client=EmptyClient(),
+    )
+
+    with pytest.raises(ProviderError) as exc_info:
+        provider.fetch_sentinel2(scene_query())
+
+    assert exc_info.value.code is ProviderErrorCode.NO_VALID_SENTINEL_SCENE
+    assert exc_info.value.details["request_bbox"] == (-47.95, -15.90, -47.90, -15.85)
+    assert exc_info.value.details["request_aoi_crs"] == "EPSG:4326"
+
+
 def test_urllib_stac_search_client_reports_http_error_body(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

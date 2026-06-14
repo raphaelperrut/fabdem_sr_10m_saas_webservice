@@ -133,6 +133,32 @@ def test_real_worker_uses_wgs84_aoi_for_sentinel_scene_query(tmp_path: Path) -> 
     assert -25.0 < min_lat < -5.0
 
 
+def test_real_worker_uses_job_sentinel_search_options(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    storage = LocalArtifactStorage(tmp_path / "artifacts")
+    job_id = _queued_job_with_input(
+        repository,
+        storage,
+        tmp_path,
+        metadata={
+            "sentinel": {
+                "temporal_start": "2023-01-01",
+                "temporal_end": "2023-12-31",
+                "max_cloud_cover_percent": 80.0,
+            }
+        },
+    )
+    provider = _RecordingSceneProvider(_scene(tmp_path))
+    worker = _worker_with_provider(repository, storage, provider)
+
+    worker.process(job_id, correlation_id="corr-job-options")
+
+    assert provider.last_query is not None
+    assert provider.last_query.temporal_start == date(2023, 1, 1)
+    assert provider.last_query.temporal_end == date(2023, 12, 31)
+    assert provider.last_query.max_cloud_cover_percent == 80.0
+
+
 def test_real_worker_preserves_fabdem_crs_for_target_grid(tmp_path: Path) -> None:
     repository = InMemoryJobRepository()
     storage = LocalArtifactStorage(tmp_path / "artifacts")
@@ -223,6 +249,8 @@ def _queued_job_with_input(
     repository: InMemoryJobRepository,
     storage: LocalArtifactStorage,
     tmp_path: Path,
+    *,
+    metadata: dict[str, Any] | None = None,
 ) -> JobId:
     job_id = JobId("job_real_pipeline_fixture")
     job = Job.create(job_id)
@@ -237,6 +265,7 @@ def _queued_job_with_input(
         filename="fabdem_input.tif",
         content=fabdem_path.read_bytes(),
         content_type="image/tiff; application=geotiff",
+        metadata=metadata,
     )
     repository.add_artifact(job_id, artifact)
     return job_id

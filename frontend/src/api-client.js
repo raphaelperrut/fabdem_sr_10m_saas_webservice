@@ -27,9 +27,16 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
   }
 
   return {
-    createJob(file) {
+    createJob(file, options = {}) {
       const formData = new FormData();
       formData.append("file", file);
+      appendOptional(formData, "sentinel_temporal_start", options.sentinelTemporalStart);
+      appendOptional(formData, "sentinel_temporal_end", options.sentinelTemporalEnd);
+      appendOptional(
+        formData,
+        "sentinel_max_cloud_cover_percent",
+        options.sentinelMaxCloudCoverPercent,
+      );
       return request("/jobs", {
         method: "POST",
         body: formData,
@@ -84,6 +91,13 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
       return resolveDownloadUrl(downloadPath, baseUrl);
     },
   };
+}
+
+function appendOptional(formData, fieldName, value) {
+  const normalized = String(value || "").trim();
+  if (normalized) {
+    formData.append(fieldName, normalized);
+  }
 }
 
 async function parseResponse(response) {

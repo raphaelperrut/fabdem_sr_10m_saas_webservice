@@ -83,6 +83,7 @@ class RasterioChunkedRealPipelineExecutor:
                         correlation_id=request.correlation_id,
                         stac_aoi_override=chunk.expanded_aoi,
                         processing_aoi_override=chunk.expanded_aoi,
+                        execution_config_override=request.execution_config_override,
                     ),
                     on_step_completed=_chunk_step_callback(on_step_completed, chunk),
                     on_progress=on_progress,

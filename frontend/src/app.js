@@ -117,7 +117,12 @@ function attachUploadHandler() {
     render();
 
     try {
-      const created = await apiClient.createJob(file);
+      const formData = new FormData(form);
+      const created = await apiClient.createJob(file, {
+        sentinelTemporalStart: formData.get("sentinelTemporalStart"),
+        sentinelTemporalEnd: formData.get("sentinelTemporalEnd"),
+        sentinelMaxCloudCoverPercent: formData.get("sentinelMaxCloudCoverPercent"),
+      });
       state.job = {
         job_id: created.job_id,
         status: created.status,

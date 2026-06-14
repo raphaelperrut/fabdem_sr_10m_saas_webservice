@@ -27,10 +27,14 @@ POST /api/v1/jobs
 Content-Type: multipart/form-data
 
 file=@fabdem_tile.tif
-temporal_start=2024-01-01
-temporal_end=2025-12-31
-cloud_threshold=20
+sentinel_temporal_start=2024-01-01
+sentinel_temporal_end=2025-12-31
+sentinel_max_cloud_cover_percent=20
 ```
+
+Os campos Sentinel sao opcionais. Quando omitidos, o worker usa a janela padrao
+configurada no ambiente. Quando fornecidos, valem apenas para aquele job, permitindo
+reenviar o mesmo MDT com outra janela temporal ou tolerancia de nuvens.
 
 Response `202 Accepted`:
 

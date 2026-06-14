@@ -9,6 +9,7 @@ from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.domain import AreaOfInterest
 
 DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES = 10.0
+MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES = 15.0
 DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS = 15.0
 _WGS84_ALIASES = {"epsg:4326", "ogc:crs84", "crs84"}
 
@@ -25,6 +26,14 @@ class SpatialChunkPlannerConfig:
             raise _invalid_chunking(
                 "Spatial chunk size must be greater than zero.",
                 {"chunk_size_arc_minutes": self.chunk_size_arc_minutes},
+            )
+        if self.chunk_size_arc_minutes > MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES:
+            raise _invalid_chunking(
+                "Spatial chunk size must be at most 15 arc-minutes.",
+                {
+                    "chunk_size_arc_minutes": self.chunk_size_arc_minutes,
+                    "max_chunk_size_arc_minutes": MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+                },
             )
         if self.overlap_arc_seconds < 0:
             raise _invalid_chunking(
@@ -124,6 +133,7 @@ def _invalid_chunking(message: str, details: dict[str, object]) -> ApplicationEr
 __all__ = [
     "DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS",
     "DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES",
+    "MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES",
     "SpatialChunk",
     "SpatialChunkPlanner",
     "SpatialChunkPlannerConfig",

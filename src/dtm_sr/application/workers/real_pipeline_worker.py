@@ -129,6 +129,10 @@ class RealPipelineWorker:
                     artifact=input_artifact,
                     temp_dir=Path(temp_dir),
                 )
+                execution_config = _execution_config_for_job(
+                    default_config=self._config.execution_config(),
+                    input_artifact=input_artifact,
+                )
 
                 def on_step_completed(step: ProcessingStep, details: Mapping[str, Any]) -> None:
                     nonlocal active_step
@@ -155,6 +159,7 @@ class RealPipelineWorker:
                         fabdem_path=fabdem_path,
                         job_id=str(job_id),
                         correlation_id=resolved_correlation_id,
+                        execution_config_override=execution_config,
                     ),
                     on_step_completed=on_step_completed,
                     on_progress=on_progress,
@@ -524,3 +529,46 @@ def _eta_seconds(
     if elapsed <= 0:
         return None
     return max(0.0, (elapsed / completed_units) * (total_units - completed_units))
+
+
+def _execution_config_for_job(
+    *,
+    default_config: RealPipelineExecutionConfig,
+    input_artifact: ArtifactMetadata,
+) -> RealPipelineExecutionConfig:
+    metadata = dict(input_artifact.metadata or {})
+    sentinel = metadata.get("sentinel")
+    if not isinstance(sentinel, Mapping):
+        return default_config
+
+    temporal_start = _date_option(sentinel.get("temporal_start"), default_config.temporal_start)
+    temporal_end = _date_option(sentinel.get("temporal_end"), default_config.temporal_end)
+    max_cloud_cover = _float_option(
+        sentinel.get("max_cloud_cover_percent"),
+        default_config.max_cloud_cover_percent,
+    )
+    return RealPipelineExecutionConfig(
+        temporal_start=temporal_start,
+        temporal_end=temporal_end,
+        max_cloud_cover_percent=max_cloud_cover,
+        export_input_stack=default_config.export_input_stack,
+        max_output_pixels=default_config.max_output_pixels,
+    )
+
+
+def _date_option(value: object, fallback: date) -> date:
+    if value is None:
+        return fallback
+    if isinstance(value, date):
+        return value
+    if isinstance(value, str):
+        return date.fromisoformat(value)
+    return fallback
+
+
+def _float_option(value: object, fallback: float) -> float:
+    if value is None:
+        return fallback
+    if isinstance(value, int | float | str):
+        return float(value)
+    return fallback

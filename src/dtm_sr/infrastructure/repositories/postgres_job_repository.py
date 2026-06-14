@@ -136,8 +136,8 @@ class PostgresJobRepository:
             f"""
             INSERT INTO job_artifacts (
                 artifact_id, job_id, artifact_type, filename, content_type,
-                size_bytes, checksum_sha256, uri
-            ) VALUES ({self._placeholders(8)})
+                size_bytes, checksum_sha256, uri, metadata_json
+            ) VALUES ({self._placeholders(9)})
             ON CONFLICT(artifact_id) DO UPDATE SET
                 job_id = excluded.job_id,
                 artifact_type = excluded.artifact_type,
@@ -145,7 +145,8 @@ class PostgresJobRepository:
                 content_type = excluded.content_type,
                 size_bytes = excluded.size_bytes,
                 checksum_sha256 = excluded.checksum_sha256,
-                uri = excluded.uri
+                uri = excluded.uri,
+                metadata_json = excluded.metadata_json
             """,
             (
                 artifact.artifact_id,
@@ -156,6 +157,7 @@ class PostgresJobRepository:
                 artifact.size_bytes,
                 artifact.checksum_sha256,
                 artifact.uri,
+                _json_dumps(artifact.metadata or {}),
             ),
         )
         self._record_event(
@@ -242,6 +244,7 @@ def run_migrations(connection: Any, dialect: _Dialect | None = None) -> None:
         cursor.execute(statement)
     cursor.close()
     _ensure_job_progress_columns(connection, resolved)
+    _ensure_artifact_metadata_column(connection, resolved)
     connection.commit()
 
 
@@ -279,6 +282,7 @@ def _migration_statements(dialect: _Dialect) -> tuple[str, ...]:
             size_bytes INTEGER NOT NULL,
             checksum_sha256 TEXT NOT NULL,
             uri TEXT NOT NULL,
+            metadata_json TEXT NOT NULL DEFAULT '{}',
             FOREIGN KEY(job_id) REFERENCES jobs(job_id) ON DELETE CASCADE
         )
         """,
@@ -326,6 +330,25 @@ def _sqlite_columns(connection: Any, table_name: str) -> set[str]:
     rows = cursor.fetchall()
     cursor.close()
     return {str(row[1]) for row in rows}
+
+
+def _ensure_artifact_metadata_column(connection: Any, dialect: _Dialect) -> None:
+    if dialect.name == "sqlite":
+        existing = _sqlite_columns(connection, "job_artifacts")
+        if "metadata_json" not in existing:
+            cursor = connection.cursor()
+            cursor.execute(
+                "ALTER TABLE job_artifacts ADD COLUMN metadata_json TEXT NOT NULL DEFAULT '{}'"
+            )
+            cursor.close()
+        return
+
+    cursor = connection.cursor()
+    cursor.execute(
+        "ALTER TABLE job_artifacts ADD COLUMN IF NOT EXISTS metadata_json "
+        "TEXT NOT NULL DEFAULT '{}'"
+    )
+    cursor.close()
 
 
 def _connect(url: str) -> Any:
@@ -442,6 +465,7 @@ def _artifact_from_row(row: Mapping[str, object]) -> ArtifactMetadata:
         size_bytes=_required_int(row["size_bytes"], "size_bytes"),
         checksum_sha256=str(row["checksum_sha256"]),
         uri=str(row["uri"]),
+        metadata=_json_loads_dict(row.get("metadata_json")),
     )
 
 

@@ -76,6 +76,7 @@ def _assert_repository_contract(repository: JobRepository) -> None:
         size_bytes=2,
         checksum_sha256="a" * 64,
         uri="local://job_repository_contract/art_contract",
+        metadata={"sentinel": {"temporal_start": "2024-01-01"}},
     )
     repository.add_artifact(JobId("job_repository_contract"), artifact)
 
@@ -88,3 +89,4 @@ def _assert_repository_contract(repository: JobRepository) -> None:
     assert tuple(str(item.job_id) for item in owner_jobs) == ("job_repository_contract",)
     assert tuple(str(item.job_id) for item in created_jobs) == ("job_repository_contract",)
     assert artifacts == (artifact,)
+    assert artifacts[0].metadata["sentinel"]["temporal_start"] == "2024-01-01"

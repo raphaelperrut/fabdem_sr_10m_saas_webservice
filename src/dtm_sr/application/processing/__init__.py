@@ -23,6 +23,7 @@ from dtm_sr.application.processing.ndvi import (
 from dtm_sr.application.processing.spatial_chunking import (
     DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
     DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+    MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
     SpatialChunk,
     SpatialChunkPlanner,
     SpatialChunkPlannerConfig,
@@ -64,6 +65,7 @@ __all__ = [
     "TiledSuperResolutionRunner",
     "DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS",
     "DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES",
+    "MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES",
     "SpatialChunk",
     "SpatialChunkPlanner",
     "SpatialChunkPlannerConfig",

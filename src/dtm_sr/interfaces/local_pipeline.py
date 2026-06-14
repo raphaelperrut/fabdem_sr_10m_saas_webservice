@@ -15,7 +15,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from dtm_sr.application.ports import ArtifactMetadata
-from dtm_sr.application.processing import TilePlanner, TilePlannerConfig
+from dtm_sr.application.processing import (
+    MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+    TilePlanner,
+    TilePlannerConfig,
+)
 from dtm_sr.application.workers.real_pipeline_execution import (
     RealPipelineExecutionConfig,
     RealPipelineExecutionRequest,
@@ -505,6 +509,15 @@ def _validate_config(
             {
                 "field": "chunk_size_arc_minutes",
                 "value": config.chunk_size_arc_minutes,
+            },
+        )
+    if config.chunk_size_arc_minutes > MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES:
+        raise _invalid_config(
+            "Spatial chunk size must be at most 15 arc-minutes.",
+            {
+                "field": "chunk_size_arc_minutes",
+                "value": config.chunk_size_arc_minutes,
+                "max_chunk_size_arc_minutes": MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
             },
         )
     if config.chunk_overlap_arc_seconds < 0:

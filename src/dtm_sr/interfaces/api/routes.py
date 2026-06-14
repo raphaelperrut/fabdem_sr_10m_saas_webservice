@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import logging
+from datetime import date
 from io import BytesIO
 from pathlib import Path
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Header, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Header, UploadFile, status
 from fastapi.responses import StreamingResponse
 
 from dtm_sr.application import (
@@ -71,6 +72,18 @@ def create_job(
     file: Annotated[UploadFile, File(description="FABDEM GeoTIFF/COG input raster.")],
     container: Annotated[AppContainer, Depends(get_container)],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    sentinel_temporal_start: Annotated[
+        date | None,
+        Form(description="Optional Sentinel-2 search start date, YYYY-MM-DD."),
+    ] = None,
+    sentinel_temporal_end: Annotated[
+        date | None,
+        Form(description="Optional Sentinel-2 search end date, YYYY-MM-DD."),
+    ] = None,
+    sentinel_max_cloud_cover_percent: Annotated[
+        float | None,
+        Form(ge=0.0, le=100.0, description="Optional Sentinel-2 maximum cloud cover percent."),
+    ] = None,
     x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
 ) -> JobCreateResponse:
     """Validate an uploaded raster and create a queued processing job."""
@@ -93,6 +106,9 @@ def create_job(
                 content_type=upload.content_type,
                 correlation_id=x_correlation_id,
                 owner_id=current_user.owner_id,
+                sentinel_temporal_start=sentinel_temporal_start,
+                sentinel_temporal_end=sentinel_temporal_end,
+                sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
             )
         )
     return JobCreateResponse.from_dto(result, api_prefix=container.settings.api_prefix)

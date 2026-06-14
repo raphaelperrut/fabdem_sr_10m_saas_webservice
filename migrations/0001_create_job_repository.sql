@@ -31,7 +31,8 @@ CREATE TABLE IF NOT EXISTS job_artifacts (
     content_type TEXT NOT NULL,
     size_bytes BIGINT NOT NULL,
     checksum_sha256 TEXT NOT NULL,
-    uri TEXT NOT NULL
+    uri TEXT NOT NULL,
+    metadata_json TEXT NOT NULL DEFAULT '{}'
 );
 
 CREATE INDEX IF NOT EXISTS idx_job_artifacts_job_id ON job_artifacts(job_id);

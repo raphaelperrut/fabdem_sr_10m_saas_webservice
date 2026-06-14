@@ -244,19 +244,38 @@ class StacSentinelProvider(SatelliteImageryProvider):
             raise ProviderError(
                 ProviderErrorCode.NO_VALID_SENTINEL_SCENE,
                 "STAC provider found no Sentinel-2 scene matching the query.",
-                {
-                    "collection_id": self._config.collection_id,
-                    "temporal_start": query.temporal_start.isoformat(),
-                    "temporal_end": query.temporal_end.isoformat(),
-                    "max_cloud_cover_percent": query.max_cloud_cover_percent,
-                },
+                self._query_details(query),
                 retryable=True,
             )
 
-        feature = _as_mapping(features[0], "features[0]")
-        scene = self._scene_from_feature(feature, query)
-        scene.ensure_required_bands(query.required_bands)
-        return scene
+        candidate_errors: list[dict[str, Any]] = []
+        for index, raw_feature in enumerate(sorted(features, key=_feature_cloud_cover)):
+            try:
+                feature = _as_mapping(raw_feature, f"features[{index}]")
+                scene = self._scene_from_feature(feature, query)
+                scene.ensure_required_bands(query.required_bands)
+                return scene
+            except ProviderError as exc:
+                candidate_errors.append(
+                    {
+                        "candidate_index": index,
+                        "feature_id": _feature_id(raw_feature),
+                        "code": exc.code.value,
+                        "message": exc.message,
+                        "details": dict(exc.details),
+                    }
+                )
+
+        raise ProviderError(
+            ProviderErrorCode.MISSING_REQUIRED_BANDS,
+            "STAC provider returned scenes, but none expose all required Sentinel-2 bands.",
+            {
+                **self._query_details(query),
+                "candidate_count": len(features),
+                "candidate_errors": tuple(candidate_errors),
+            },
+            retryable=True,
+        )
 
     def _build_search_payload(self, query: SceneQuery) -> dict[str, Any]:
         return {
@@ -275,6 +294,16 @@ class StacSentinelProvider(SatelliteImageryProvider):
         if self._config.auth_token:
             return {"Authorization": f"Bearer {self._config.auth_token}"}
         return {}
+
+    def _query_details(self, query: SceneQuery) -> dict[str, Any]:
+        return {
+            "collection_id": self._config.collection_id,
+            "request_bbox": tuple(query.aoi.bounds),
+            "request_aoi_crs": query.aoi.crs,
+            "temporal_start": query.temporal_start.isoformat(),
+            "temporal_end": query.temporal_end.isoformat(),
+            "max_cloud_cover_percent": query.max_cloud_cover_percent,
+        }
 
     def _scene_from_feature(
         self,
@@ -403,6 +432,27 @@ def _candidate_asset_keys(band_id: str, configured_asset_key: str) -> tuple[str,
         if candidate not in deduplicated:
             deduplicated.append(candidate)
     return tuple(deduplicated)
+
+
+def _feature_cloud_cover(feature: object) -> float:
+    if not isinstance(feature, Mapping):
+        return float("inf")
+    properties = feature.get("properties")
+    if not isinstance(properties, Mapping):
+        return float("inf")
+    raw_cloud_cover = properties.get("eo:cloud_cover")
+    if not isinstance(raw_cloud_cover, int | float | str):
+        return float("inf")
+    try:
+        return float(raw_cloud_cover)
+    except ValueError:
+        return float("inf")
+
+
+def _feature_id(feature: object) -> str:
+    if not isinstance(feature, Mapping):
+        return ""
+    return _optional_string(feature.get("id"), default="")
 
 
 def _select_asset_by_candidate_keys(

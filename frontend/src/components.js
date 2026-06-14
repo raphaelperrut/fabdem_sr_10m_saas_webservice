@@ -69,6 +69,22 @@ export function renderUploadForm(root, state) {
       <form id="job-upload-form">
         <label for="raster-file">Arquivo de entrada</label>
         <input id="raster-file" name="file" type="file" accept=".tif,.tiff" required />
+        <div class="sentinel-options">
+          <label for="sentinel-temporal-start">Início Sentinel-2</label>
+          <input id="sentinel-temporal-start" name="sentinelTemporalStart" type="date" />
+          <label for="sentinel-temporal-end">Fim Sentinel-2</label>
+          <input id="sentinel-temporal-end" name="sentinelTemporalEnd" type="date" />
+          <label for="sentinel-cloud-cover">Nuvens máximas (%)</label>
+          <input
+            id="sentinel-cloud-cover"
+            name="sentinelMaxCloudCoverPercent"
+            type="number"
+            min="0"
+            max="100"
+            step="1"
+            placeholder="30"
+          />
+        </div>
         <button type="submit" ${state.isSubmitting ? "disabled" : ""}>
           ${state.isSubmitting ? "Enviando..." : "Criar job"}
         </button>
@@ -106,6 +122,7 @@ export function renderJobTimeline(root, job, options = {}) {
       <p><strong>Status:</strong> ${STATUS_LABELS[status] || status}</p>
       <p><strong>Etapa atual:</strong> ${escapeHtml(currentStep)}</p>
       ${progressMessage ? `<p><strong>Detalhe:</strong> ${escapeHtml(progressMessage)}</p>` : ""}
+      ${renderFailureReasonMarkup(job?.failure_reason)}
       ${
         canCancel
           ? `<button type="button" data-cancel-job="true" ${options.isCanceling ? "disabled" : ""}>
@@ -114,6 +131,18 @@ export function renderJobTimeline(root, job, options = {}) {
           : ""
       }
     </section>
+  `;
+}
+
+function renderFailureReasonMarkup(reason) {
+  if (!reason) return "";
+  const details = reason.details ? JSON.stringify(reason.details) : "";
+  return `
+    <div class="failure-reason">
+      <p><strong>Causa:</strong> ${escapeHtml(reason.code || "UNKNOWN_ERROR")}</p>
+      <p>${escapeHtml(reason.message || "Falha sem mensagem registrada.")}</p>
+      ${details ? `<pre>${escapeHtml(details)}</pre>` : ""}
+    </div>
   `;
 }
 

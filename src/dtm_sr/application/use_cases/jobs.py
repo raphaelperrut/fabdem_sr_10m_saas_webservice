@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
+from typing import Any
 
 from dtm_sr.application.dtos import (
     ArtifactDownloadDTO,
@@ -55,6 +57,9 @@ class CreateRasterJobCommand:
     content_type: str
     correlation_id: str | None = None
     owner_id: str | None = None
+    sentinel_temporal_start: date | None = None
+    sentinel_temporal_end: date | None = None
+    sentinel_max_cloud_cover_percent: float | None = None
 
 
 class CreateRasterJob:
@@ -80,6 +85,7 @@ class CreateRasterJob:
 
     def execute(self, command: CreateRasterJobCommand) -> JobCreationDTO:
         """Create a queued job from a validated raster upload."""
+        processing_options = _processing_options_from_command(command)
         upload_size_bytes = command.input_path.stat().st_size
         owner_id = command.owner_id or "anonymous"
         if self._quota_service is not None:
@@ -122,6 +128,7 @@ class CreateRasterJob:
             filename=_display_filename(command.original_filename),
             content=command.input_path.read_bytes(),
             content_type=command.content_type or "application/octet-stream",
+            metadata=processing_options,
         )
         job.enqueue()
         self._repository.save(job, owner_id=owner_id)
@@ -282,6 +289,57 @@ def _ensure_authorized_job_owner(
 def _display_filename(filename: str) -> str:
     normalized = Path(filename).name.strip()
     return normalized or "input.tif"
+
+
+def _processing_options_from_command(command: CreateRasterJobCommand) -> dict[str, Any]:
+    has_start = command.sentinel_temporal_start is not None
+    has_end = command.sentinel_temporal_end is not None
+    if has_start != has_end:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "Sentinel temporal window requires both start and end dates.",
+            {
+                "sentinel_temporal_start": (
+                    command.sentinel_temporal_start.isoformat()
+                    if command.sentinel_temporal_start is not None
+                    else None
+                ),
+                "sentinel_temporal_end": (
+                    command.sentinel_temporal_end.isoformat()
+                    if command.sentinel_temporal_end is not None
+                    else None
+                ),
+            },
+            retryable=False,
+        )
+
+    sentinel: dict[str, Any] = {}
+    if command.sentinel_temporal_start is not None and command.sentinel_temporal_end is not None:
+        if command.sentinel_temporal_start > command.sentinel_temporal_end:
+            raise ApplicationError(
+                ApplicationErrorCode.INVALID_REQUEST,
+                "Sentinel temporal start must be before or equal to temporal end.",
+                {
+                    "sentinel_temporal_start": command.sentinel_temporal_start.isoformat(),
+                    "sentinel_temporal_end": command.sentinel_temporal_end.isoformat(),
+                },
+                retryable=False,
+            )
+        sentinel["temporal_start"] = command.sentinel_temporal_start.isoformat()
+        sentinel["temporal_end"] = command.sentinel_temporal_end.isoformat()
+
+    if command.sentinel_max_cloud_cover_percent is not None:
+        cloud_cover = float(command.sentinel_max_cloud_cover_percent)
+        if not 0.0 <= cloud_cover <= 100.0:
+            raise ApplicationError(
+                ApplicationErrorCode.INVALID_REQUEST,
+                "Sentinel maximum cloud cover must be between 0 and 100 percent.",
+                {"sentinel_max_cloud_cover_percent": cloud_cover},
+                retryable=False,
+            )
+        sentinel["max_cloud_cover_percent"] = cloud_cover
+
+    return {"sentinel": sentinel} if sentinel else {}
 
 
 def _artifact_not_found(job_id: str, artifact_id: str) -> ApplicationError:

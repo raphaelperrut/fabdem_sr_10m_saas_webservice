@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
@@ -31,6 +32,7 @@ class LocalArtifactStorage:
         filename: str,
         content: bytes,
         content_type: str,
+        metadata: dict[str, Any] | None = None,
     ) -> ArtifactMetadata:
         """Persist bytes using generated artifact paths and return metadata."""
         safe_job_id = _validate_identifier(job_id, "job_id")
@@ -54,7 +56,7 @@ class LocalArtifactStorage:
                 retryable=True,
             ) from exc
 
-        metadata = ArtifactMetadata(
+        artifact_metadata = ArtifactMetadata(
             artifact_id=artifact_id,
             job_id=safe_job_id,
             artifact_type=safe_artifact_type,
@@ -63,10 +65,11 @@ class LocalArtifactStorage:
             size_bytes=len(content),
             checksum_sha256=hashlib.sha256(content).hexdigest(),
             uri=f"local://{safe_job_id}/{artifact_id}",
+            metadata=metadata or {},
         )
         try:
             metadata_path.write_text(
-                json.dumps(metadata.as_dict(), indent=2, sort_keys=True),
+                json.dumps(artifact_metadata.as_dict(), indent=2, sort_keys=True),
                 encoding="utf-8",
             )
         except OSError as exc:  # pragma: no cover - difficult to force portably
@@ -76,7 +79,7 @@ class LocalArtifactStorage:
                 {"job_id": safe_job_id, "artifact_id": artifact_id},
                 retryable=True,
             ) from exc
-        return metadata
+        return artifact_metadata
 
     def load_bytes(self, *, job_id: str, artifact_id: str) -> bytes:
         """Load stored bytes using public identifiers, not a filesystem path."""
@@ -113,6 +116,7 @@ class LocalArtifactStorage:
             size_bytes=int(raw_metadata["size_bytes"]),
             checksum_sha256=str(raw_metadata["checksum_sha256"]),
             uri=str(raw_metadata["uri"]),
+            metadata=dict(raw_metadata.get("metadata") or {}),
         )
 
     def _artifact_dir(self, job_id: str, artifact_id: str) -> Path:

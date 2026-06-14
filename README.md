@@ -368,8 +368,16 @@ Exemplo local:
 ```bash
 curl -X POST \
   -F "file=@examples/fabdem_small.tif;type=image/tiff" \
+  -F "sentinel_temporal_start=2024-01-01" \
+  -F "sentinel_temporal_end=2024-03-31" \
+  -F "sentinel_max_cloud_cover_percent=40" \
   http://localhost:8000/api/v1/jobs
 ```
+
+Os campos Sentinel sao opcionais e valem apenas para o job criado. Se uma execucao
+falhar por falta de cena, cobertura ou nuvens, envie novamente o mesmo MDT com outra
+janela (`sentinel_temporal_start`/`sentinel_temporal_end`) ou outro limite de nuvens
+(`sentinel_max_cloud_cover_percent`).
 
 Resposta esperada:
 
@@ -727,7 +735,7 @@ O planner trata bordas com tiles menores quando a dimensão final não é múlti
 
 A estratégia `average` também está disponível para cenários em que se deseja média simples nas regiões sobrepostas. A configuração padrão permanece `crop_overlap`, porque ela evita usar pixels de borda interna quando há overlap suficiente.
 
-Para reduzir o pico de RAM das etapas anteriores ao modelo, o executor real também pode quebrar a AOI completa em chunks espaciais WGS84. O padrão é `chunk_size_arc_minutes=10` com `chunk_overlap_arc_seconds=15`; cada chunk executa leitura FABDEM, STAC, alinhamento, stack e inferência separadamente. O resultado final corta a borda de overlap e mosaica os chunks em um único `fabdem_sr_10m.tif`.
+Para reduzir o pico de RAM das etapas anteriores ao modelo, o executor real também pode quebrar a AOI completa em chunks espaciais WGS84. O padrão é `chunk_size_arc_minutes=10`, com limite máximo de `15` minutos de arco por lado e `chunk_overlap_arc_seconds=15`; cada chunk executa leitura FABDEM, STAC, alinhamento, stack e inferência separadamente. O resultado final corta a borda de overlap e mosaica os chunks em um único `fabdem_sr_10m.tif`.
 
 ## Worker fake E2E
 

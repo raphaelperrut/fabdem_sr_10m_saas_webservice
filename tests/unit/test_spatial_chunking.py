@@ -1,5 +1,8 @@
 """Tests for WGS84 spatial chunk planning."""
 
+import pytest
+
+from dtm_sr.application.errors import ApplicationError
 from dtm_sr.application.processing import SpatialChunkPlanner, SpatialChunkPlannerConfig
 from dtm_sr.domain import AreaOfInterest
 
@@ -26,3 +29,10 @@ def test_spatial_chunk_planner_splits_aoi_into_10_arc_minute_chunks() -> None:
     assert all(chunk.expanded_aoi.max_x <= aoi.max_x for chunk in chunks)
     assert all(chunk.expanded_aoi.min_y >= aoi.min_y for chunk in chunks)
     assert all(chunk.expanded_aoi.max_y <= aoi.max_y for chunk in chunks)
+
+
+def test_spatial_chunk_size_is_capped_at_15_arc_minutes() -> None:
+    with pytest.raises(ApplicationError) as exc_info:
+        SpatialChunkPlannerConfig(chunk_size_arc_minutes=15.1)
+
+    assert exc_info.value.details["max_chunk_size_arc_minutes"] == 15.0
