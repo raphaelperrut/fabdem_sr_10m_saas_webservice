@@ -1,5 +1,8 @@
 """Tests for WGS84 spatial chunk planning."""
 
+from pathlib import Path
+from typing import Any
+
 import pytest
 
 from dtm_sr.application.errors import ApplicationError
@@ -85,7 +88,7 @@ def test_chunk_progress_callback_includes_chunk_position() -> None:
     ]
 
 
-def test_mosaic_outputs_preserves_expanded_overlap_without_nodata_gap(tmp_path) -> None:
+def test_mosaic_outputs_preserves_expanded_overlap_without_nodata_gap(tmp_path: Path) -> None:
     rasterio = pytest.importorskip("rasterio")
     np = pytest.importorskip("numpy")
 
@@ -120,7 +123,14 @@ def test_mosaic_outputs_preserves_expanded_overlap_without_nodata_gap(tmp_path) 
     assert output.metadata["spatial_chunking"]["mosaic_strategy"] == "expanded_overlap_first_valid"
 
 
-def _write_test_geotiff(rasterio, np, path, values, *, x_origin: float) -> None:
+def _write_test_geotiff(
+    rasterio: Any,
+    np: Any,
+    path: Path,
+    values: list[list[float]],
+    *,
+    x_origin: float,
+) -> None:
     data = np.array(values, dtype="float32")
     transform = rasterio.transform.from_origin(x_origin, 2.0, 1.0, 1.0)
     with rasterio.open(

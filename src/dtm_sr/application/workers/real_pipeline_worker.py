@@ -585,9 +585,16 @@ def _chunk_count(details: Mapping[str, Any] | None) -> int | None:
 def _optional_positive_int(value: object) -> int | None:
     if value is None:
         return None
-    try:
-        parsed = int(value)
-    except (TypeError, ValueError):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        parsed = value
+    elif isinstance(value, float | str):
+        try:
+            parsed = int(value)
+        except ValueError:
+            return None
+    else:
         return None
     return parsed if parsed >= 0 else None
 
