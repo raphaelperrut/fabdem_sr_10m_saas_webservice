@@ -58,6 +58,7 @@ def test_get_job_existing_returns_status(tmp_path: Path) -> None:
         "percent": 10,
         "completed_units": None,
         "total_units": None,
+        "stage_percent": None,
         "eta_seconds": None,
         "estimated_completion_at": None,
         "message": None,

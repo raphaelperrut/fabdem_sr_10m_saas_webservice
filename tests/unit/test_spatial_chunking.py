@@ -3,8 +3,16 @@
 import pytest
 
 from dtm_sr.application.errors import ApplicationError
-from dtm_sr.application.processing import SpatialChunkPlanner, SpatialChunkPlannerConfig
-from dtm_sr.domain import AreaOfInterest
+from dtm_sr.application.processing import (
+    SpatialChunk,
+    SpatialChunkPlanner,
+    SpatialChunkPlannerConfig,
+)
+from dtm_sr.domain import AreaOfInterest, ProcessingStep
+from dtm_sr.infrastructure.raster.chunked_executor import (
+    _chunk_progress_callback,
+    _mosaic_outputs,
+)
 
 
 def test_spatial_chunk_planner_splits_aoi_into_10_arc_minute_chunks() -> None:
@@ -36,3 +44,95 @@ def test_spatial_chunk_size_is_capped_at_15_arc_minutes() -> None:
         SpatialChunkPlannerConfig(chunk_size_arc_minutes=15.1)
 
     assert exc_info.value.details["max_chunk_size_arc_minutes"] == 15.0
+
+
+def test_chunk_progress_callback_includes_chunk_position() -> None:
+    chunk = SpatialChunk(
+        index=2,
+        row=1,
+        col=0,
+        core_aoi=AreaOfInterest(bounds=(-47.0, -15.5, -46.9, -15.4), crs="EPSG:4326"),
+        expanded_aoi=AreaOfInterest(bounds=(-47.01, -15.51, -46.89, -15.39), crs="EPSG:4326"),
+    )
+    events: list[dict[str, object]] = []
+
+    callback = _chunk_progress_callback(
+        lambda step, completed, total, details: events.append(
+            {
+                "step": step,
+                "completed": completed,
+                "total": total,
+                **dict(details),
+            }
+        ),
+        chunk,
+        8,
+    )
+
+    assert callback is not None
+    callback(ProcessingStep.INFERENCING, 3, 10, {"progress_kind": "tile"})
+
+    assert events == [
+        {
+            "step": ProcessingStep.INFERENCING,
+            "completed": 3,
+            "total": 10,
+            "progress_kind": "tile",
+            "spatial_chunk_index": 2,
+            "spatial_chunk_number": 3,
+            "spatial_chunk_count": 8,
+        }
+    ]
+
+
+def test_mosaic_outputs_preserves_expanded_overlap_without_nodata_gap(tmp_path) -> None:
+    rasterio = pytest.importorskip("rasterio")
+    np = pytest.importorskip("numpy")
+
+    left_path = tmp_path / "left.tif"
+    right_path = tmp_path / "right.tif"
+    _write_test_geotiff(
+        rasterio,
+        np,
+        left_path,
+        [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]],
+        x_origin=0.0,
+    )
+    _write_test_geotiff(
+        rasterio,
+        np,
+        right_path,
+        [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]],
+        x_origin=2.0,
+    )
+
+    output = _mosaic_outputs(
+        [left_path, right_path],
+        "model",
+        "v1",
+        AreaOfInterest(bounds=(0.0, 0.0, 5.0, 2.0), crs="EPSG:4326"),
+        2,
+    )
+
+    assert output.target_grid.width == 5
+    assert output.target_grid.height == 2
+    assert all(-9999.0 not in row for row in output.values)
+    assert output.metadata["spatial_chunking"]["mosaic_strategy"] == "expanded_overlap_first_valid"
+
+
+def _write_test_geotiff(rasterio, np, path, values, *, x_origin: float) -> None:
+    data = np.array(values, dtype="float32")
+    transform = rasterio.transform.from_origin(x_origin, 2.0, 1.0, 1.0)
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=data.shape[0],
+        width=data.shape[1],
+        count=1,
+        dtype="float32",
+        crs="EPSG:4326",
+        transform=transform,
+        nodata=-9999.0,
+    ) as dataset:
+        dataset.write(data, 1)

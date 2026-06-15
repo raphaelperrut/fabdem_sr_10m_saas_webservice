@@ -125,6 +125,7 @@ class JobProgressResponse(BaseModel):
     percent: int = Field(ge=0, le=100)
     completed_units: int | None = Field(default=None, ge=0)
     total_units: int | None = Field(default=None, gt=0)
+    stage_percent: int | None = Field(default=None, ge=0, le=100)
     eta_seconds: float | None = Field(default=None, ge=0)
     estimated_completion_at: datetime | None = None
     message: str | None = None
@@ -171,6 +172,10 @@ class JobStatusResponse(BaseModel):
                 ),
                 completed_units=dto.progress_completed_units,
                 total_units=dto.progress_total_units,
+                stage_percent=_stage_percent(
+                    dto.progress_completed_units,
+                    dto.progress_total_units,
+                ),
                 eta_seconds=dto.eta_seconds,
                 estimated_completion_at=_estimated_completion_at(dto.updated_at, dto.eta_seconds),
                 message=dto.progress_message,
@@ -338,3 +343,10 @@ def _estimated_completion_at(updated_at: datetime, eta_seconds: float | None) ->
     if eta_seconds is None:
         return None
     return updated_at + timedelta(seconds=eta_seconds)
+
+
+def _stage_percent(completed_units: int | None, total_units: int | None) -> int | None:
+    if completed_units is None or total_units is None or total_units <= 0:
+        return None
+    progress = max(0.0, min(1.0, completed_units / total_units))
+    return round(progress * 100)

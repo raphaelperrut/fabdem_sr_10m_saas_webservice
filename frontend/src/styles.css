@@ -130,6 +130,24 @@ button:disabled {
   height: 100%;
 }
 
+.progress-row {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+}
+
+.progress-label {
+  align-items: center;
+  display: flex;
+  gap: 12px;
+  justify-content: space-between;
+}
+
+.progress-label span {
+  color: #4a5568;
+  font-size: 0.9rem;
+}
+
 .artifact-list {
   display: grid;
   gap: 12px;
@@ -139,10 +157,28 @@ button:disabled {
 
 .result-preview,
 .metadata-panel,
-.cleanup-panel {
+.cleanup-panel,
+.auto-save-panel {
   box-shadow: none;
   margin: 16px 0;
   padding: 16px;
+}
+
+.auto-save-panel {
+  border: 1px solid #dde3ef;
+  border-radius: 14px;
+}
+
+.checkbox-row {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.checkbox-row input {
+  height: 18px;
+  width: 18px;
 }
 
 .result-preview img {
@@ -232,7 +268,8 @@ button:disabled {
 
   .hero-copy,
   .microcopy,
-  .metadata-panel dt {
+  .metadata-panel dt,
+  .progress-label span {
     color: #b9c3d8;
   }
 

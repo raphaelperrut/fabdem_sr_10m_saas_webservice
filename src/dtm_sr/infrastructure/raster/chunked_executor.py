@@ -72,7 +72,7 @@ class RasterioChunkedRealPipelineExecutor:
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         with tempfile.TemporaryDirectory(prefix="dtm_sr_chunks_") as temp_dir:
             temp_root = Path(temp_dir)
-            cropped_paths: list[Path] = []
+            chunk_paths: list[Path] = []
             first_result: RealPipelineExecutionResult | None = None
             for chunk in chunks:
                 _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
@@ -85,29 +85,32 @@ class RasterioChunkedRealPipelineExecutor:
                         processing_aoi_override=chunk.expanded_aoi,
                         execution_config_override=request.execution_config_override,
                     ),
-                    on_step_completed=_chunk_step_callback(on_step_completed, chunk),
-                    on_progress=on_progress,
+                    on_step_completed=_chunk_step_callback(on_step_completed, chunk, len(chunks)),
+                    on_progress=_chunk_progress_callback(on_progress, chunk, len(chunks)),
                     should_cancel=should_cancel,
                 )
                 first_result = first_result or result
                 chunk_path = temp_root / f"chunk_{chunk.index:05d}.tif"
                 chunk_path.write_bytes(result.output_export.content)
-                cropped_path = temp_root / f"chunk_{chunk.index:05d}_core.tif"
-                _crop_chunk_to_core(chunk_path, cropped_path, chunk.core_aoi)
-                cropped_paths.append(cropped_path)
+                chunk_paths.append(chunk_path)
                 if on_progress is not None:
                     on_progress(
                         ProcessingStep.INFERENCING,
                         chunk.index + 1,
                         len(chunks),
-                        {"progress_kind": "spatial_chunk", "chunk_index": chunk.index},
+                        {
+                            "progress_kind": "spatial_chunk",
+                            "chunk_index": chunk.index,
+                            "chunk_number": chunk.index + 1,
+                            "chunk_count": len(chunks),
+                        },
                     )
 
             if first_result is None:  # pragma: no cover - protected by len(chunks) check.
                 raise _chunk_error("No spatial chunks were executed.", {})
 
             model_output = _mosaic_outputs(
-                cropped_paths,
+                chunk_paths,
                 first_result.model_output.model_id,
                 first_result.model_output.model_version,
                 source_aoi,
@@ -127,6 +130,7 @@ class RasterioChunkedRealPipelineExecutor:
 def _chunk_step_callback(
     callback: RealPipelineStepCallback | None,
     chunk: SpatialChunk,
+    chunk_count: int,
 ) -> RealPipelineStepCallback | None:
     if callback is None:
         return None
@@ -137,8 +141,39 @@ def _chunk_step_callback(
             {
                 **dict(details),
                 "spatial_chunk_index": chunk.index,
+                "spatial_chunk_number": chunk.index + 1,
+                "spatial_chunk_count": chunk_count,
                 "spatial_chunk_core_aoi": chunk.core_aoi.bounds,
                 "spatial_chunk_expanded_aoi": chunk.expanded_aoi.bounds,
+            },
+        )
+
+    return wrapped
+
+
+def _chunk_progress_callback(
+    callback: RealPipelineProgressCallback | None,
+    chunk: SpatialChunk,
+    chunk_count: int,
+) -> RealPipelineProgressCallback | None:
+    if callback is None:
+        return None
+
+    def wrapped(
+        step: ProcessingStep,
+        completed_units: int,
+        total_units: int,
+        details: Mapping[str, Any],
+    ) -> None:
+        callback(
+            step,
+            completed_units,
+            total_units,
+            {
+                **dict(details),
+                "spatial_chunk_index": chunk.index,
+                "spatial_chunk_number": chunk.index + 1,
+                "spatial_chunk_count": chunk_count,
             },
         )
 
@@ -165,48 +200,6 @@ def _fabdem_aoi_wgs84(path: Path) -> AreaOfInterest:
     return transform_aoi_to_wgs84(source)
 
 
-def _crop_chunk_to_core(input_path: Path, output_path: Path, core_aoi: AreaOfInterest) -> None:
-    rasterio = _rasterio()
-    warp = import_module("rasterio.warp")
-    windows = import_module("rasterio.windows")
-    with rasterio.open(input_path) as dataset:
-        core_bounds = warp.transform_bounds(
-            core_aoi.crs,
-            dataset.crs,
-            core_aoi.min_x,
-            core_aoi.min_y,
-            core_aoi.max_x,
-            core_aoi.max_y,
-            densify_pts=21,
-        )
-        window = windows.from_bounds(*core_bounds, transform=dataset.transform)
-        window = window.round_offsets().round_lengths()
-        window = _clamp_window(window, dataset.width, dataset.height)
-        if int(window.width) <= 0 or int(window.height) <= 0:
-            raise _chunk_error(
-                "Spatial chunk core produced an empty output window.",
-                {"input_path": str(input_path), "core_aoi": core_aoi.bounds},
-            )
-        data = dataset.read(1, window=window)
-        profile = dataset.profile.copy()
-        profile.update(
-            height=int(window.height),
-            width=int(window.width),
-            transform=dataset.window_transform(window),
-        )
-        with rasterio.open(output_path, "w", **profile) as output:
-            output.write(data, 1)
-
-
-def _clamp_window(window: Any, width: int, height: int) -> Any:
-    windows = import_module("rasterio.windows")
-    col_off = max(0, int(window.col_off))
-    row_off = max(0, int(window.row_off))
-    col_end = min(width, int(window.col_off + window.width))
-    row_end = min(height, int(window.row_off + window.height))
-    return windows.Window(col_off, row_off, max(0, col_end - col_off), max(0, row_end - row_off))
-
-
 def _mosaic_outputs(
     paths: list[Path],
     model_id: str,
@@ -218,7 +211,8 @@ def _mosaic_outputs(
     merge = import_module("rasterio.merge")
     datasets = [rasterio.open(path) for path in paths]
     try:
-        mosaic, transform = merge.merge(datasets, method="first")
+        nodata = datasets[0].nodata if datasets[0].nodata is not None else -9999.0
+        mosaic, transform = merge.merge(datasets, method="first", nodata=nodata)
         first = datasets[0]
         affine_transform = (
             float(transform.a),
@@ -250,6 +244,7 @@ def _mosaic_outputs(
             "output_semantics": "absolute_dem_meters",
             "spatial_chunking": {
                 "chunk_count": chunk_count,
+                "mosaic_strategy": "expanded_overlap_first_valid",
                 "source_aoi": {"bounds": source_aoi.bounds, "crs": source_aoi.crs},
             },
         },

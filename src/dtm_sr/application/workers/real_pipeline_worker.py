@@ -337,9 +337,12 @@ class RealPipelineWorker:
             )
         if job.current_step is not step:
             job.advance_step(step)
+        percent = max(job.progress_percent or 0, _progress_percent_for_step(step))
         job.update_progress(
-            percent=_progress_percent_for_step(step),
-            message=_progress_message_for_step(step),
+            percent=percent,
+            completed_units=_chunk_number(details),
+            total_units=_chunk_count(details),
+            message=_progress_message_for_step(step, details),
         )
         self._repository.save(job)
         self._emit(
@@ -371,13 +374,36 @@ class RealPipelineWorker:
             )
         if job.status is not JobStatus.RUNNING:
             return
-        percent = _inferencing_percent(completed_units, total_units)
+        operation = str((details or {}).get("progress_kind") or "tile")
+        chunk_index = _optional_positive_int((details or {}).get("spatial_chunk_index"))
+        chunk_count = _optional_positive_int((details or {}).get("spatial_chunk_count"))
+        if operation == "spatial_chunk":
+            percent = _inferencing_percent(completed_units, total_units)
+            eta_completed_units = completed_units
+            eta_total_units = total_units
+            message = f"Pedaco {completed_units}/{total_units} concluido"
+        elif chunk_index is not None and chunk_count is not None:
+            global_completed_units = chunk_index * max(total_units, 1) + completed_units
+            global_total_units = chunk_count * max(total_units, 1)
+            percent = _inferencing_percent(global_completed_units, global_total_units)
+            eta_completed_units = global_completed_units
+            eta_total_units = global_total_units
+            message = (
+                f"Pedaco {chunk_index + 1}/{chunk_count} - "
+                f"inferencia tile {completed_units}/{total_units}"
+            )
+        else:
+            percent = _inferencing_percent(completed_units, total_units)
+            eta_completed_units = completed_units
+            eta_total_units = total_units
+            message = f"Inferencia tile {completed_units}/{total_units}"
+        percent = max(job.progress_percent or 0, percent)
         job.update_progress(
             percent=percent,
             completed_units=completed_units,
             total_units=total_units,
-            eta_seconds=_eta_seconds(job.started_at, completed_units, total_units),
-            message=f"Inferencia tile {completed_units}/{total_units}",
+            eta_seconds=_eta_seconds(job.started_at, eta_completed_units, eta_total_units),
+            message=message,
         )
         self._repository.save(job)
         self._emit(
@@ -503,7 +529,14 @@ def _progress_percent_for_step(step: ProcessingStep) -> int:
     }.get(step, 15)
 
 
-def _progress_message_for_step(step: ProcessingStep) -> str:
+def _progress_message_for_step(
+    step: ProcessingStep,
+    details: Mapping[str, Any] | None = None,
+) -> str:
+    chunk_number = _chunk_number(details)
+    chunk_count = _chunk_count(details)
+    if chunk_number is not None and chunk_count is not None:
+        return f"Pedaco {chunk_number}/{chunk_count}: {step.value.replace('_', ' ')}"
     return step.value.replace("_", " ")
 
 
@@ -529,6 +562,34 @@ def _eta_seconds(
     if elapsed <= 0:
         return None
     return max(0.0, (elapsed / completed_units) * (total_units - completed_units))
+
+
+def _chunk_number(details: Mapping[str, Any] | None) -> int | None:
+    if not details:
+        return None
+    explicit = _optional_positive_int(details.get("spatial_chunk_number"))
+    if explicit is not None:
+        return explicit
+    index = _optional_positive_int(details.get("spatial_chunk_index"))
+    if index is None:
+        return None
+    return index + 1
+
+
+def _chunk_count(details: Mapping[str, Any] | None) -> int | None:
+    if not details:
+        return None
+    return _optional_positive_int(details.get("spatial_chunk_count"))
+
+
+def _optional_positive_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
 
 
 def _execution_config_for_job(

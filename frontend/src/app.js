@@ -24,6 +24,12 @@ const state = {
   isCancelingJob: false,
   cleanupResult: null,
   isCleaningTemporaryFiles: false,
+  autoSaveOutputs: false,
+  outputDirectoryHandle: null,
+  outputDirectoryName: "",
+  autoSaveStatus: "",
+  isAutoSavingOutputs: false,
+  autoSavedJobId: null,
   error: null,
   pollHandle: null,
 };
@@ -52,12 +58,20 @@ function render() {
     previewUrl: state.previewObjectUrl,
     cleanupResult: state.cleanupResult,
     isCleaningTemporaryFiles: state.isCleaningTemporaryFiles,
+    autoSave: {
+      isSupported: Boolean(window.showDirectoryPicker),
+      isEnabled: state.autoSaveOutputs,
+      directoryName: state.outputDirectoryName,
+      status: state.autoSaveStatus,
+      isSaving: state.isAutoSavingOutputs,
+    },
   });
   renderErrorState(errorRoot, state.error);
   attachConfigHandler();
   attachUploadHandler();
   attachCancelHandler();
   attachDownloadHandlers();
+  attachAutoSaveHandlers();
   attachCleanupHandler();
 }
 
@@ -113,6 +127,8 @@ function attachUploadHandler() {
     state.metadata = null;
     state.qaReport = null;
     state.cleanupResult = null;
+    state.autoSaveStatus = "";
+    state.autoSavedJobId = null;
     revokePreviewObjectUrl();
     render();
 
@@ -156,6 +172,43 @@ function attachDownloadHandlers() {
   });
 }
 
+function attachAutoSaveHandlers() {
+  const toggle = document.querySelector("[data-auto-save-toggle]");
+  const chooseButton = document.querySelector("[data-choose-output-directory]");
+
+  if (toggle) {
+    toggle.addEventListener("change", () => {
+      state.autoSaveOutputs = Boolean(toggle.checked);
+      if (!state.autoSaveOutputs) {
+        state.autoSaveStatus = "";
+      }
+      render();
+    });
+  }
+
+  if (!chooseButton) return;
+
+  chooseButton.addEventListener("click", async () => {
+    if (!window.showDirectoryPicker) {
+      state.autoSaveStatus = "Escolha de pasta local indisponivel neste navegador.";
+      render();
+      return;
+    }
+
+    try {
+      state.outputDirectoryHandle = await window.showDirectoryPicker({ mode: "readwrite" });
+      state.outputDirectoryName = state.outputDirectoryHandle?.name || "pasta selecionada";
+      state.autoSaveStatus = "Pasta pronta para receber os artifacts quando o job terminar.";
+    } catch (error) {
+      if (error?.name !== "AbortError") {
+        state.error = error;
+      }
+    } finally {
+      render();
+    }
+  });
+}
+
 function attachCleanupHandler() {
   const button = document.querySelector("[data-clean-temp-files]");
   if (!button) return;
@@ -196,6 +249,9 @@ async function refreshJob(jobId) {
       stopPolling();
       state.artifacts = await apiClient.listArtifacts(jobId);
       await loadResultReports(state.artifacts);
+      if (state.job.status === "succeeded") {
+        await autoSaveArtifactsIfEnabled(jobId, state.artifacts);
+      }
     }
     render();
   } catch (error) {
@@ -222,6 +278,32 @@ async function loadResultReports(artifactsResponse) {
     : null;
 }
 
+async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
+  const artifacts = artifactsResponse?.artifacts || [];
+  if (!state.autoSaveOutputs || !state.outputDirectoryHandle || !artifacts.length) return;
+  if (state.autoSavedJobId === jobId) return;
+
+  state.isAutoSavingOutputs = true;
+  state.autoSaveStatus = `Salvando ${artifacts.length} artifact(s) na pasta selecionada...`;
+  render();
+
+  try {
+    for (const artifact of artifacts) {
+      const filename = safeFilename(artifact.filename || `${artifact.artifact_id || "artifact"}.bin`);
+      const fileHandle = await state.outputDirectoryHandle.getFileHandle(filename, { create: true });
+      await apiClient.downloadToFile(artifact.links.download, fileHandle);
+    }
+    state.autoSavedJobId = jobId;
+    state.autoSaveStatus = `${artifacts.length} artifact(s) salvos em ${state.outputDirectoryName}.`;
+  } catch (error) {
+    state.error = error;
+    state.autoSaveStatus = "Falha ao salvar automaticamente. Os links de download continuam disponiveis.";
+  } finally {
+    state.isAutoSavingOutputs = false;
+    render();
+  }
+}
+
 async function loadPreviewObjectUrl(downloadPath) {
   revokePreviewObjectUrl();
   const download = await apiClient.downloadBlob(downloadPath);
@@ -244,4 +326,8 @@ function triggerBrowserDownload(blob, filename) {
   link.click();
   link.remove();
   window.setTimeout(() => window.URL.revokeObjectURL(objectUrl), 0);
+}
+
+function safeFilename(filename) {
+  return String(filename || "artifact.bin").replace(/[\\/:*?"<>|]+/g, "_");
 }

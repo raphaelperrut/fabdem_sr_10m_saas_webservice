@@ -100,9 +100,12 @@ export function renderUploadForm(root, state) {
 export function renderJobTimeline(root, job, options = {}) {
   const status = job?.status || "empty";
   const percent = job?.progress?.percent || 0;
+  const stagePercent = job?.progress?.stage_percent;
+  const hasStageProgress = Number.isFinite(Number(stagePercent));
   const currentStep = job?.progress?.current_step || "Aguardando upload";
   const etaLabel = formatEta(job?.progress?.eta_seconds);
   const progressMessage = job?.progress?.message || "";
+  const unitsLabel = formatUnits(job?.progress?.completed_units, job?.progress?.total_units);
   const canCancel = ["queued", "running"].includes(status);
 
   root.innerHTML = `
@@ -115,10 +118,8 @@ export function renderJobTimeline(root, job, options = {}) {
         ${timelineItem("running", status, "Processando stack e inferência")}
         ${timelineItem("succeeded", status, "Artefatos disponíveis")}
       </ol>
-      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}">
-        <span style="width: ${percent}%"></span>
-      </div>
-      <p><strong>Progresso:</strong> ${escapeHtml(percent)}%${etaLabel ? ` - ${escapeHtml(etaLabel)}` : ""}</p>
+      ${renderProgressBar("Progresso global", percent, etaLabel)}
+      ${hasStageProgress ? renderProgressBar("Etapa atual", Number(stagePercent), unitsLabel) : ""}
       <p><strong>Status:</strong> ${STATUS_LABELS[status] || status}</p>
       <p><strong>Etapa atual:</strong> ${escapeHtml(currentStep)}</p>
       ${progressMessage ? `<p><strong>Detalhe:</strong> ${escapeHtml(progressMessage)}</p>` : ""}
@@ -131,6 +132,21 @@ export function renderJobTimeline(root, job, options = {}) {
           : ""
       }
     </section>
+  `;
+}
+
+function renderProgressBar(label, percent, detail = "") {
+  const safePercent = clampPercent(percent);
+  return `
+    <div class="progress-row">
+      <div class="progress-label">
+        <strong>${escapeHtml(label)}</strong>
+        <span>${escapeHtml(safePercent)}%${detail ? ` - ${escapeHtml(detail)}` : ""}</span>
+      </div>
+      <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${safePercent}">
+        <span style="width: ${safePercent}%"></span>
+      </div>
+    </div>
   `;
 }
 
@@ -158,6 +174,7 @@ export function renderResultArtifacts(root, artifactsResponse, apiClient, previe
         Baixe o raster final, metadata técnica e QA report quando estiverem registrados.
         Downloads usam apenas o endpoint público de artefatos.
       </p>
+      ${renderAutoSavePanelMarkup(previewContext.autoSave)}
       ${renderResultPreviewMarkup(artifacts, apiClient, previewContext.previewUrl)}
       ${renderMetadataPanelMarkup(previewContext.metadata, previewContext.qaReport)}
       ${renderCleanupPanelMarkup(previewContext.cleanupResult, previewContext.isCleaningTemporaryFiles)}
@@ -244,6 +261,46 @@ function renderCleanupPanelMarkup(cleanupResult = null, isCleaning = false) {
       <button type="button" data-clean-temp-files="true" ${isCleaning ? "disabled" : ""}>
         ${isCleaning ? "Limpando..." : "Limpar temporários"}
       </button>
+    </section>
+  `;
+}
+
+function renderAutoSavePanelMarkup(autoSave = {}) {
+  const isSupported = autoSave?.isSupported !== false;
+  const isEnabled = Boolean(autoSave?.isEnabled);
+  const directoryName = autoSave?.directoryName || "";
+  const status = autoSave?.status || "";
+  const isSaving = Boolean(autoSave?.isSaving);
+
+  return `
+    <section class="auto-save-panel" data-component="auto-save-panel">
+      <h3>Salvar automaticamente</h3>
+      <label class="checkbox-row">
+        <input
+          type="checkbox"
+          data-auto-save-toggle="true"
+          ${isEnabled ? "checked" : ""}
+          ${isSupported ? "" : "disabled"}
+        />
+        <span>Salvar outputs em uma pasta local escolhida</span>
+      </label>
+      <button
+        type="button"
+        data-choose-output-directory="true"
+        ${!isEnabled || !isSupported || isSaving ? "disabled" : ""}
+      >
+        ${directoryName ? "Trocar pasta" : "Procurar pasta"}
+      </button>
+      <p class="microcopy">
+        ${escapeHtml(
+          isSupported
+            ? directoryName
+              ? `Pasta selecionada: ${directoryName}`
+              : "Selecione uma pasta antes do job terminar."
+            : "Seu navegador nao permite escolher pasta local por esta tela.",
+        )}
+      </p>
+      ${status ? `<p class="microcopy">${escapeHtml(status)}</p>` : ""}
     </section>
   `;
 }
@@ -392,6 +449,18 @@ function formatBytes(sizeBytes) {
 
 function formatNumber(value) {
   return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value);
+}
+
+function formatUnits(completedUnits, totalUnits) {
+  if (completedUnits === null || completedUnits === undefined) return "";
+  if (totalUnits === null || totalUnits === undefined) return "";
+  return `${completedUnits}/${totalUnits}`;
+}
+
+function clampPercent(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 0;
+  return Math.max(0, Math.min(100, Math.round(number)));
 }
 
 function formatEta(etaSeconds) {

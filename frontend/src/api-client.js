@@ -26,6 +26,11 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
     return parseDownloadResponse(response);
   }
 
+  async function requestDownloadToFile(downloadPath, fileHandle) {
+    const response = await fetch(resolveDownloadUrl(downloadPath, baseUrl), withAuth({}, bearerToken));
+    await writeDownloadResponseToFile(response, fileHandle);
+  }
+
   return {
     createJob(file, options = {}) {
       const formData = new FormData();
@@ -83,6 +88,10 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
       return requestDownload(downloadPath);
     },
 
+    downloadToFile(downloadPath, fileHandle) {
+      return requestDownloadToFile(downloadPath, fileHandle);
+    },
+
     cleanupTemporaryFiles() {
       return request("/maintenance/temporary-files/cleanup", { method: "POST" });
     },
@@ -128,6 +137,27 @@ async function parseDownloadResponse(response) {
     filename: filenameFromContentDisposition(response.headers.get("content-disposition")),
     contentType,
   };
+}
+
+async function writeDownloadResponseToFile(response, fileHandle) {
+  const contentType = response.headers.get("content-type") || "";
+
+  if (!response.ok) {
+    const payload = contentType.includes("application/json") ? await response.json() : {};
+    throw new ApiClientError(payload.error, response.status);
+  }
+
+  const writable = await fileHandle.createWritable();
+  if (response.body?.pipeTo) {
+    await response.body.pipeTo(writable);
+    return;
+  }
+
+  try {
+    await writable.write(await response.blob());
+  } finally {
+    await writable.close();
+  }
 }
 
 function withAuth(options, bearerToken) {

@@ -64,6 +64,9 @@ def test_component_job_timeline() -> None:
     assert "apiClient.cancelJob(state.job.job_id)" in app
     assert "getJob(jobId)" in api_client
     assert "cancelJob(jobId)" in api_client
+    assert "stage_percent" in components
+    assert "Progresso global" in components
+    assert "Etapa atual" in components
     assert "sentinel_temporal_start" in api_client
     assert "sentinel_temporal_end" in api_client
     assert "sentinel_max_cloud_cover_percent" in api_client
@@ -73,6 +76,22 @@ def test_component_job_timeline() -> None:
     assert "renderFailureReasonMarkup" in components
     assert "failure_reason" in components
     assert "GET" not in app or "fetch" not in app
+
+
+def test_ui_exposes_auto_save_to_local_directory() -> None:
+    """Large outputs can be streamed to a user-selected local folder."""
+    api_client = read_text(API_CLIENT)
+    components = read_text(COMPONENTS)
+    app = read_text(APP)
+
+    assert 'data-component="auto-save-panel"' in components
+    assert 'data-auto-save-toggle="true"' in components
+    assert 'data-choose-output-directory="true"' in components
+    assert "window.showDirectoryPicker" in app
+    assert "outputDirectoryHandle.getFileHandle" in app
+    assert "apiClient.downloadToFile" in app
+    assert "downloadToFile(downloadPath, fileHandle)" in api_client
+    assert "response.body.pipeTo(writable)" in api_client
 
 
 def test_component_error_state() -> None:
