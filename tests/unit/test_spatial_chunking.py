@@ -11,7 +11,7 @@ from dtm_sr.application.processing import (
     SpatialChunkPlanner,
     SpatialChunkPlannerConfig,
 )
-from dtm_sr.domain import AreaOfInterest, ProcessingStep
+from dtm_sr.domain import AreaOfInterest, GridSpec, ProcessingStep
 from dtm_sr.infrastructure.raster.chunked_executor import (
     _chunk_progress_callback,
     _mosaic_outputs,
@@ -88,7 +88,7 @@ def test_chunk_progress_callback_includes_chunk_position() -> None:
     ]
 
 
-def test_mosaic_outputs_preserves_expanded_overlap_without_nodata_gap(tmp_path: Path) -> None:
+def test_mosaic_outputs_discards_black_expanded_chunk_edges(tmp_path: Path) -> None:
     rasterio = pytest.importorskip("rasterio")
     np = pytest.importorskip("numpy")
 
@@ -98,29 +98,57 @@ def test_mosaic_outputs_preserves_expanded_overlap_without_nodata_gap(tmp_path: 
         rasterio,
         np,
         left_path,
-        [[1.0, 1.0, 1.0], [1.0, 1.0, 1.0]],
+        [[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]],
         x_origin=0.0,
     )
     _write_test_geotiff(
         rasterio,
         np,
         right_path,
-        [[2.0, 2.0, 2.0], [2.0, 2.0, 2.0]],
-        x_origin=2.0,
+        [[0.0, 2.0, 2.0, 2.0], [0.0, 2.0, 2.0, 2.0]],
+        x_origin=1.0,
+    )
+    chunks = (
+        SpatialChunk(
+            index=0,
+            row=0,
+            col=0,
+            core_aoi=AreaOfInterest(bounds=(0.0, 0.0, 2.0, 2.0), crs="EPSG:4326"),
+            expanded_aoi=AreaOfInterest(bounds=(0.0, 0.0, 4.0, 2.0), crs="EPSG:4326"),
+        ),
+        SpatialChunk(
+            index=1,
+            row=0,
+            col=1,
+            core_aoi=AreaOfInterest(bounds=(2.0, 0.0, 5.0, 2.0), crs="EPSG:4326"),
+            expanded_aoi=AreaOfInterest(bounds=(1.0, 0.0, 5.0, 2.0), crs="EPSG:4326"),
+        ),
+    )
+    target_grid = GridSpec(
+        crs="EPSG:4326",
+        transform=(1.0, 0.0, 0.0, 0.0, -1.0, 2.0),
+        width=5,
+        height=2,
+        resolution=(1.0, 1.0),
     )
 
     output = _mosaic_outputs(
         [left_path, right_path],
+        chunks,
         "model",
         "v1",
         AreaOfInterest(bounds=(0.0, 0.0, 5.0, 2.0), crs="EPSG:4326"),
-        2,
+        target_grid,
     )
 
     assert output.target_grid.width == 5
     assert output.target_grid.height == 2
-    assert all(-9999.0 not in row for row in output.values)
-    assert output.metadata["spatial_chunking"]["mosaic_strategy"] == "expanded_overlap_first_valid"
+    assert output.values == ((1.0, 1.0, 2.0, 2.0, 2.0), (1.0, 1.0, 2.0, 2.0, 2.0))
+    assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
+    assert (
+        output.metadata["spatial_chunking"]["mosaic_strategy"]
+        == "core_on_full_grid_with_expanded_gap_fill"
+    )
 
 
 def _write_test_geotiff(

@@ -6,12 +6,14 @@ import tempfile
 from collections.abc import Mapping
 from dataclasses import replace
 from importlib import import_module
+from math import ceil, floor
 from pathlib import Path
 from typing import Any
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ModelOutput
 from dtm_sr.application.processing import (
+    GridAlignmentService,
     SpatialChunk,
     SpatialChunkPlanner,
     SpatialChunkPlannerConfig,
@@ -25,9 +27,11 @@ from dtm_sr.application.workers.real_pipeline_execution import (
     RealPipelineProgressCallback,
     RealPipelineStepCallback,
 )
-from dtm_sr.domain import AreaOfInterest, GridSpec, ProcessingStep
+from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, ProcessingStep, RasterSpec
 from dtm_sr.infrastructure.raster.aoi_transform import transform_aoi_to_wgs84
 from dtm_sr.infrastructure.raster.cog_exporter import CogExporter
+
+DEFAULT_MOSAIC_NODATA = -9999.0
 
 
 class RasterioChunkedRealPipelineExecutor:
@@ -60,6 +64,7 @@ class RasterioChunkedRealPipelineExecutor:
             )
 
         source_aoi = _fabdem_aoi_wgs84(request.fabdem_path)
+        target_grid = _fabdem_target_grid(request.fabdem_path)
         chunks = self._planner.plan(source_aoi)
         if len(chunks) <= 1:
             return self._delegate.execute(
@@ -111,10 +116,11 @@ class RasterioChunkedRealPipelineExecutor:
 
             model_output = _mosaic_outputs(
                 chunk_paths,
+                chunks,
                 first_result.model_output.model_id,
                 first_result.model_output.model_version,
                 source_aoi,
-                len(chunks),
+                target_grid,
             )
             output_export = CogExporter().export(model_output)
             return replace(
@@ -200,36 +206,90 @@ def _fabdem_aoi_wgs84(path: Path) -> AreaOfInterest:
     return transform_aoi_to_wgs84(source)
 
 
+def _fabdem_target_grid(path: Path) -> GridSpec:
+    rasterio = _rasterio()
+    with rasterio.open(path) as dataset:
+        if dataset.crs is None:
+            raise _chunk_error(
+                "FABDEM CRS is required before planning the final mosaic grid.",
+                {"path": str(path)},
+            )
+        transform = dataset.transform
+        bounds = dataset.bounds
+        raster_spec = RasterSpec(
+            crs=str(dataset.crs),
+            transform=(
+                float(transform.a),
+                float(transform.b),
+                float(transform.c),
+                float(transform.d),
+                float(transform.e),
+                float(transform.f),
+            ),
+            width=int(dataset.width),
+            height=int(dataset.height),
+            resolution=(abs(float(dataset.res[0])), abs(float(dataset.res[1]))),
+            bounds=(
+                float(bounds.left),
+                float(bounds.bottom),
+                float(bounds.right),
+                float(bounds.top),
+            ),
+            nodata_policy=NodataPolicy(
+                nodata_value=(float(dataset.nodata) if dataset.nodata is not None else None),
+                nodata_ratio=0.0,
+            ),
+        )
+    return GridAlignmentService().build_target_grid(raster_spec).grid
+
+
 def _mosaic_outputs(
     paths: list[Path],
+    chunks: tuple[SpatialChunk, ...],
     model_id: str,
     model_version: str,
     source_aoi: AreaOfInterest,
-    chunk_count: int,
+    target_grid: GridSpec,
 ) -> ModelOutput:
+    if len(paths) != len(chunks):
+        raise _chunk_error(
+            "Spatial chunk mosaic received a mismatched path/chunk count.",
+            {"path_count": len(paths), "chunk_count": len(chunks)},
+        )
+
     rasterio = _rasterio()
-    merge = import_module("rasterio.merge")
+    np = _numpy()
+    nodata = DEFAULT_MOSAIC_NODATA
+    mosaic = np.full((target_grid.height, target_grid.width), nodata, dtype="float32")
+    filled = np.zeros((target_grid.height, target_grid.width), dtype=bool)
+
     datasets = [rasterio.open(path) for path in paths]
     try:
-        nodata = datasets[0].nodata if datasets[0].nodata is not None else -9999.0
-        mosaic, transform = merge.merge(datasets, method="first", nodata=nodata)
-        first = datasets[0]
-        affine_transform = (
-            float(transform.a),
-            float(transform.b),
-            float(transform.c),
-            float(transform.d),
-            float(transform.e),
-            float(transform.f),
-        )
-        grid = GridSpec(
-            crs=str(first.crs),
-            transform=affine_transform,
-            width=int(mosaic.shape[2]),
-            height=int(mosaic.shape[1]),
-            resolution=(abs(float(transform.a)), abs(float(transform.e))),
-        )
-        values = tuple(tuple(float(value) for value in row) for row in mosaic[0].tolist())
+        for dataset, chunk in zip(datasets, chunks, strict=True):
+            _burn_chunk_aoi(
+                dataset=dataset,
+                chunk_aoi=chunk.core_aoi,
+                target_grid=target_grid,
+                mosaic=mosaic,
+                filled=filled,
+                nodata=nodata,
+                fill_only_empty=False,
+            )
+
+        if not bool(filled.all()):
+            for dataset, chunk in zip(datasets, chunks, strict=True):
+                _burn_chunk_aoi(
+                    dataset=dataset,
+                    chunk_aoi=chunk.expanded_aoi,
+                    target_grid=target_grid,
+                    mosaic=mosaic,
+                    filled=filled,
+                    nodata=nodata,
+                    fill_only_empty=True,
+                )
+
+        unfilled_pixel_count = int(np.size(filled) - np.count_nonzero(filled))
+        values = tuple(tuple(float(value) for value in row) for row in mosaic.tolist())
     finally:
         for dataset in datasets:
             dataset.close()
@@ -237,18 +297,141 @@ def _mosaic_outputs(
     return ModelOutput(
         model_id=model_id,
         model_version=model_version,
-        target_grid=grid,
+        target_grid=target_grid,
         values=values,
         metadata={
             "runner": "spatial_chunked",
             "output_semantics": "absolute_dem_meters",
             "spatial_chunking": {
-                "chunk_count": chunk_count,
-                "mosaic_strategy": "expanded_overlap_first_valid",
+                "chunk_count": len(chunks),
+                "mosaic_strategy": "core_on_full_grid_with_expanded_gap_fill",
+                "unfilled_pixel_count": unfilled_pixel_count,
                 "source_aoi": {"bounds": source_aoi.bounds, "crs": source_aoi.crs},
             },
         },
     )
+
+
+def _burn_chunk_aoi(
+    *,
+    dataset: Any,
+    chunk_aoi: AreaOfInterest,
+    target_grid: GridSpec,
+    mosaic: Any,
+    filled: Any,
+    nodata: float,
+    fill_only_empty: bool,
+) -> None:
+    np = _numpy()
+    warp = _rasterio_warp()
+    features = import_module("rasterio.features")
+    windows = import_module("rasterio.windows")
+    enums = import_module("rasterio.enums")
+
+    source_nodata = float(dataset.nodata) if dataset.nodata is not None else nodata
+    source_data = dataset.read(1, out_dtype="float32")
+    source_valid = np.isfinite(source_data) & (source_data != source_nodata)
+    source_bounds = _aoi_bounds_for_crs(chunk_aoi, str(dataset.crs))
+    source_mask = features.geometry_mask(
+        [_bounds_polygon(source_bounds)],
+        out_shape=(int(dataset.height), int(dataset.width)),
+        transform=dataset.transform,
+        invert=True,
+        all_touched=True,
+    )
+    source = np.where(source_valid & source_mask, source_data, nodata).astype("float32")
+
+    target_bounds = _aoi_bounds_for_crs(chunk_aoi, target_grid.crs)
+    window = _window_for_bounds(target_bounds, target_grid)
+    if int(window.width) <= 0 or int(window.height) <= 0:
+        return
+
+    target_transform = windows.transform(window, _affine_from_grid(target_grid))
+    destination = np.full((int(window.height), int(window.width)), nodata, dtype="float32")
+    warp.reproject(
+        source=source,
+        destination=destination,
+        src_transform=dataset.transform,
+        src_crs=dataset.crs,
+        src_nodata=nodata,
+        dst_transform=target_transform,
+        dst_crs=target_grid.crs,
+        dst_nodata=nodata,
+        resampling=enums.Resampling.nearest,
+    )
+
+    row_start = int(window.row_off)
+    row_end = row_start + int(window.height)
+    col_start = int(window.col_off)
+    col_end = col_start + int(window.width)
+    valid = np.isfinite(destination) & (destination != nodata)
+    target_filled = filled[row_start:row_end, col_start:col_end]
+    copy_mask = valid & (~target_filled if fill_only_empty else True)
+    if not bool(copy_mask.any()):
+        return
+    target = mosaic[row_start:row_end, col_start:col_end]
+    target[copy_mask] = destination[copy_mask]
+    target_filled[copy_mask] = True
+
+
+def _window_for_bounds(bounds: tuple[float, float, float, float], grid: GridSpec) -> Any:
+    windows = import_module("rasterio.windows")
+    raw_window = windows.from_bounds(*bounds, transform=_affine_from_grid(grid))
+    col_start = max(0, floor(float(raw_window.col_off)))
+    row_start = max(0, floor(float(raw_window.row_off)))
+    col_end = min(grid.width, ceil(float(raw_window.col_off + raw_window.width)))
+    row_end = min(grid.height, ceil(float(raw_window.row_off + raw_window.height)))
+    return windows.Window(
+        col_start,
+        row_start,
+        max(0, col_end - col_start),
+        max(0, row_end - row_start),
+    )
+
+
+def _aoi_bounds_for_crs(aoi: AreaOfInterest, target_crs: str) -> tuple[float, float, float, float]:
+    if _same_crs(aoi.crs, target_crs):
+        return aoi.bounds
+    transformed = _rasterio_warp().transform_bounds(
+        aoi.crs,
+        target_crs,
+        aoi.min_x,
+        aoi.min_y,
+        aoi.max_x,
+        aoi.max_y,
+        densify_pts=21,
+    )
+    return (
+        float(transformed[0]),
+        float(transformed[1]),
+        float(transformed[2]),
+        float(transformed[3]),
+    )
+
+
+def _bounds_polygon(bounds: tuple[float, float, float, float]) -> dict[str, Any]:
+    min_x, min_y, max_x, max_y = bounds
+    return {
+        "type": "Polygon",
+        "coordinates": [
+            [
+                (min_x, min_y),
+                (min_x, max_y),
+                (max_x, max_y),
+                (max_x, min_y),
+                (min_x, min_y),
+            ]
+        ],
+    }
+
+
+def _same_crs(left: str, right: str) -> bool:
+    return left.strip().lower().replace(" ", "") == right.strip().lower().replace(" ", "")
+
+
+def _affine_from_grid(grid: GridSpec) -> Any:
+    affine_module = import_module("affine")
+    return affine_module.Affine(*grid.transform)
 
 
 def _cost_estimate_for_output(output: ModelOutput) -> RealPipelineCostEstimate:
@@ -285,6 +468,26 @@ def _rasterio() -> Any:
     except ImportError as exc:  # pragma: no cover - depends on optional geo extra.
         raise _chunk_error(
             "Rasterio is required for spatial chunked real pipeline execution.",
+            {"extra": "geo"},
+        ) from exc
+
+
+def _rasterio_warp() -> Any:
+    try:
+        return import_module("rasterio.warp")
+    except ImportError as exc:  # pragma: no cover - depends on optional geo extra.
+        raise _chunk_error(
+            "Rasterio warp support is required for spatial chunked real pipeline execution.",
+            {"extra": "geo"},
+        ) from exc
+
+
+def _numpy() -> Any:
+    try:
+        return import_module("numpy")
+    except ImportError as exc:  # pragma: no cover - depends on optional geo extra.
+        raise _chunk_error(
+            "NumPy is required for spatial chunked real pipeline mosaics.",
             {"extra": "geo"},
         ) from exc
 
