@@ -266,11 +266,14 @@ function renderCleanupPanelMarkup(cleanupResult = null, isCleaning = false) {
 }
 
 function renderAutoSavePanelMarkup(autoSave = {}) {
-  const isSupported = autoSave?.isSupported !== false;
+  const canChooseDirectory = Boolean(autoSave?.canChooseDirectory);
   const isEnabled = Boolean(autoSave?.isEnabled);
   const directoryName = autoSave?.directoryName || "";
   const status = autoSave?.status || "";
   const isSaving = Boolean(autoSave?.isSaving);
+  const destinationLabel = canChooseDirectory
+    ? "Salvar outputs em uma pasta local escolhida"
+    : "Baixar outputs automaticamente pelo navegador";
 
   return `
     <section class="auto-save-panel" data-component="auto-save-panel">
@@ -280,24 +283,23 @@ function renderAutoSavePanelMarkup(autoSave = {}) {
           type="checkbox"
           data-auto-save-toggle="true"
           ${isEnabled ? "checked" : ""}
-          ${isSupported ? "" : "disabled"}
         />
-        <span>Salvar outputs em uma pasta local escolhida</span>
+        <span>${escapeHtml(destinationLabel)}</span>
       </label>
       <button
         type="button"
         data-choose-output-directory="true"
-        ${!isEnabled || !isSupported || isSaving ? "disabled" : ""}
+        ${!isEnabled || !canChooseDirectory || isSaving ? "disabled" : ""}
       >
         ${directoryName ? "Trocar pasta" : "Procurar pasta"}
       </button>
       <p class="microcopy">
         ${escapeHtml(
-          isSupported
+          canChooseDirectory
             ? directoryName
               ? `Pasta selecionada: ${directoryName}`
               : "Selecione uma pasta antes do job terminar."
-            : "Seu navegador nao permite escolher pasta local por esta tela.",
+            : "Este navegador nao permite escolher pasta local; os arquivos serao enviados para os downloads configurados no navegador.",
         )}
       </p>
       ${status ? `<p class="microcopy">${escapeHtml(status)}</p>` : ""}

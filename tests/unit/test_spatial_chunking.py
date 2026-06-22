@@ -88,7 +88,7 @@ def test_chunk_progress_callback_includes_chunk_position() -> None:
     ]
 
 
-def test_mosaic_outputs_discards_black_expanded_chunk_edges(tmp_path: Path) -> None:
+def test_mosaic_outputs_discards_near_zero_chunk_seam_values(tmp_path: Path) -> None:
     rasterio = pytest.importorskip("rasterio")
     np = pytest.importorskip("numpy")
 
@@ -98,14 +98,14 @@ def test_mosaic_outputs_discards_black_expanded_chunk_edges(tmp_path: Path) -> N
         rasterio,
         np,
         left_path,
-        [[1.0, 1.0, 0.0, 0.0], [1.0, 1.0, 0.0, 0.0]],
+        [[1.0, 1.0, 1.0, 0.0], [1.0, 1.0, 1.0, 0.0]],
         x_origin=0.0,
     )
     _write_test_geotiff(
         rasterio,
         np,
         right_path,
-        [[0.0, 2.0, 2.0, 2.0], [0.0, 2.0, 2.0, 2.0]],
+        [[0.0141249, 0.0141249, 2.0, 2.0], [0.0141249, 0.0141249, 2.0, 2.0]],
         x_origin=1.0,
     )
     chunks = (
@@ -143,7 +143,10 @@ def test_mosaic_outputs_discards_black_expanded_chunk_edges(tmp_path: Path) -> N
 
     assert output.target_grid.width == 5
     assert output.target_grid.height == 2
-    assert output.values == ((1.0, 1.0, 2.0, 2.0, 2.0), (1.0, 1.0, 2.0, 2.0, 2.0))
+    assert output.values == ((1.0, 1.0, 1.0, 2.0, 2.0), (1.0, 1.0, 1.0, 2.0, 2.0))
+    assert output.metadata["spatial_chunking"]["near_zero_value_policy"] == (
+        "treated_as_missing_in_chunk_mosaic"
+    )
     assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
     assert (
         output.metadata["spatial_chunking"]["mosaic_strategy"]

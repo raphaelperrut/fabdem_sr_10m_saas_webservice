@@ -87,9 +87,12 @@ def test_ui_exposes_auto_save_to_local_directory() -> None:
     assert 'data-component="auto-save-panel"' in components
     assert 'data-auto-save-toggle="true"' in components
     assert 'data-choose-output-directory="true"' in components
+    assert "Baixar outputs automaticamente pelo navegador" in components
+    assert "canChooseDirectory" in components
     assert "window.showDirectoryPicker" in app
     assert "outputDirectoryHandle.getFileHandle" in app
     assert "apiClient.downloadToFile" in app
+    assert "triggerBrowserDownload(download.blob" in app
     assert "downloadToFile(downloadPath, fileHandle)" in api_client
     assert "response.body.pipeTo(writable)" in api_client
 

@@ -59,7 +59,7 @@ function render() {
     cleanupResult: state.cleanupResult,
     isCleaningTemporaryFiles: state.isCleaningTemporaryFiles,
     autoSave: {
-      isSupported: Boolean(window.showDirectoryPicker),
+      canChooseDirectory: Boolean(window.showDirectoryPicker),
       isEnabled: state.autoSaveOutputs,
       directoryName: state.outputDirectoryName,
       status: state.autoSaveStatus,
@@ -181,6 +181,8 @@ function attachAutoSaveHandlers() {
       state.autoSaveOutputs = Boolean(toggle.checked);
       if (!state.autoSaveOutputs) {
         state.autoSaveStatus = "";
+      } else if (!window.showDirectoryPicker) {
+        state.autoSaveStatus = "Os artifacts serao baixados automaticamente pelo navegador.";
       }
       render();
     });
@@ -280,21 +282,36 @@ async function loadResultReports(artifactsResponse) {
 
 async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
   const artifacts = artifactsResponse?.artifacts || [];
-  if (!state.autoSaveOutputs || !state.outputDirectoryHandle || !artifacts.length) return;
+  if (!state.autoSaveOutputs || !artifacts.length) return;
   if (state.autoSavedJobId === jobId) return;
+  const canChooseDirectory = Boolean(window.showDirectoryPicker);
+  if (canChooseDirectory && !state.outputDirectoryHandle) {
+    state.autoSaveStatus = "Escolha uma pasta para salvar automaticamente os artifacts.";
+    render();
+    return;
+  }
 
   state.isAutoSavingOutputs = true;
-  state.autoSaveStatus = `Salvando ${artifacts.length} artifact(s) na pasta selecionada...`;
+  state.autoSaveStatus = canChooseDirectory
+    ? `Salvando ${artifacts.length} artifact(s) na pasta selecionada...`
+    : `Baixando automaticamente ${artifacts.length} artifact(s) pelo navegador...`;
   render();
 
   try {
     for (const artifact of artifacts) {
       const filename = safeFilename(artifact.filename || `${artifact.artifact_id || "artifact"}.bin`);
-      const fileHandle = await state.outputDirectoryHandle.getFileHandle(filename, { create: true });
-      await apiClient.downloadToFile(artifact.links.download, fileHandle);
+      if (canChooseDirectory) {
+        const fileHandle = await state.outputDirectoryHandle.getFileHandle(filename, { create: true });
+        await apiClient.downloadToFile(artifact.links.download, fileHandle);
+      } else {
+        const download = await apiClient.downloadBlob(artifact.links.download);
+        triggerBrowserDownload(download.blob, download.filename || filename);
+      }
     }
     state.autoSavedJobId = jobId;
-    state.autoSaveStatus = `${artifacts.length} artifact(s) salvos em ${state.outputDirectoryName}.`;
+    state.autoSaveStatus = canChooseDirectory
+      ? `${artifacts.length} artifact(s) salvos em ${state.outputDirectoryName}.`
+      : `${artifacts.length} artifact(s) enviados para os downloads do navegador.`;
   } catch (error) {
     state.error = error;
     state.autoSaveStatus = "Falha ao salvar automaticamente. Os links de download continuam disponiveis.";

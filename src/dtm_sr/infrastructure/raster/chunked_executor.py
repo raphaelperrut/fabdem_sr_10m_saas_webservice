@@ -32,6 +32,8 @@ from dtm_sr.infrastructure.raster.aoi_transform import transform_aoi_to_wgs84
 from dtm_sr.infrastructure.raster.cog_exporter import CogExporter
 
 DEFAULT_MOSAIC_NODATA = -9999.0
+DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR = 0.1
+DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX = 5.0
 
 
 class RasterioChunkedRealPipelineExecutor:
@@ -288,6 +290,7 @@ def _mosaic_outputs(
                     fill_only_empty=True,
                 )
 
+        _fill_remaining_mosaic_gaps(mosaic=mosaic, filled=filled, nodata=nodata)
         unfilled_pixel_count = int(np.size(filled) - np.count_nonzero(filled))
         values = tuple(tuple(float(value) for value in row) for row in mosaic.tolist())
     finally:
@@ -305,6 +308,7 @@ def _mosaic_outputs(
             "spatial_chunking": {
                 "chunk_count": len(chunks),
                 "mosaic_strategy": "core_on_full_grid_with_expanded_gap_fill",
+                "near_zero_value_policy": "treated_as_missing_in_chunk_mosaic",
                 "unfilled_pixel_count": unfilled_pixel_count,
                 "source_aoi": {"bounds": source_aoi.bounds, "crs": source_aoi.crs},
             },
@@ -330,7 +334,12 @@ def _burn_chunk_aoi(
 
     source_nodata = float(dataset.nodata) if dataset.nodata is not None else nodata
     source_data = dataset.read(1, out_dtype="float32")
-    source_valid = np.isfinite(source_data) & (source_data != source_nodata)
+    near_zero_threshold = _near_zero_missing_threshold(source_data, source_nodata, np)
+    source_valid = (
+        np.isfinite(source_data)
+        & (source_data != source_nodata)
+        & (np.abs(source_data) > near_zero_threshold)
+    )
     source_bounds = _aoi_bounds_for_crs(chunk_aoi, str(dataset.crs))
     source_mask = features.geometry_mask(
         [_bounds_polygon(source_bounds)],
@@ -372,6 +381,50 @@ def _burn_chunk_aoi(
     target = mosaic[row_start:row_end, col_start:col_end]
     target[copy_mask] = destination[copy_mask]
     target_filled[copy_mask] = True
+
+
+def _fill_remaining_mosaic_gaps(*, mosaic: Any, filled: Any, nodata: float) -> None:
+    if bool(filled.all()):
+        return
+    fill = import_module("rasterio.fill")
+    np = _numpy()
+    valid_mask = filled.astype("uint8")
+    if not bool(valid_mask.any()):
+        return
+    filled_values = fill.fillnodata(
+        mosaic,
+        mask=valid_mask,
+        max_search_distance=256,
+        smoothing_iterations=0,
+    )
+    gap_mask = ~filled
+    finite_fill = np.isfinite(filled_values) & (filled_values != nodata)
+    copy_mask = gap_mask & finite_fill
+    if not bool(copy_mask.any()):
+        return
+    mosaic[copy_mask] = filled_values[copy_mask]
+    filled[copy_mask] = True
+
+
+def _near_zero_missing_threshold(source_data: Any, source_nodata: float, np: Any) -> float:
+    finite = np.isfinite(source_data) & (source_data != source_nodata)
+    if not bool(finite.any()):
+        return DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR
+
+    values = np.abs(source_data[finite])
+    non_zero_values = values[values > DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR]
+    if int(non_zero_values.size) < 16:
+        return DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR
+
+    low_percentile = float(np.percentile(non_zero_values, 5))
+    median = float(np.percentile(non_zero_values, 50))
+    if median < 5.0 or low_percentile < 1.0:
+        return DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR
+
+    return min(
+        DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX,
+        max(DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR, low_percentile * 0.1),
+    )
 
 
 def _window_for_bounds(bounds: tuple[float, float, float, float], grid: GridSpec) -> Any:
