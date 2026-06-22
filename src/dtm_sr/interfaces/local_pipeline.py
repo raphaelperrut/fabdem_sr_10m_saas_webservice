@@ -16,6 +16,8 @@ from urllib.parse import urlparse
 
 from dtm_sr.application.ports import ArtifactMetadata
 from dtm_sr.application.processing import (
+    DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
+    DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
     MAX_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
     TilePlanner,
     TilePlannerConfig,
@@ -114,8 +116,8 @@ class RealLocalPipelineConfig:
     tile_size: int = 128
     tile_overlap: int = 16
     max_output_pixels: int | None = 25_000_000
-    chunk_size_arc_minutes: float = 10.0
-    chunk_overlap_arc_seconds: float = 15.0
+    chunk_size_arc_minutes: float = DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES
+    chunk_overlap_arc_seconds: float = DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS
     architecture: str = DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
 
     @classmethod
@@ -138,8 +140,8 @@ class RealLocalPipelineConfig:
         tile_size: int = 128,
         tile_overlap: int = 16,
         max_output_pixels: int | None = 25_000_000,
-        chunk_size_arc_minutes: float = 10.0,
-        chunk_overlap_arc_seconds: float = 15.0,
+        chunk_size_arc_minutes: float = DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+        chunk_overlap_arc_seconds: float = DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
     ) -> RealLocalPipelineConfig:
         """Build config while normalizing CLI primitive values."""
         return cls(

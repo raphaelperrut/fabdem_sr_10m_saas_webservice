@@ -124,6 +124,7 @@ class RasterioChunkedRealPipelineExecutor:
                 first_result.model_output.model_version,
                 source_aoi,
                 target_grid,
+                self._planner.config,
             )
             output_export = CogExporter().export(model_output)
             return replace(
@@ -253,6 +254,7 @@ def _mosaic_outputs(
     model_version: str,
     source_aoi: AreaOfInterest,
     target_grid: GridSpec,
+    planner_config: SpatialChunkPlannerConfig,
 ) -> ModelOutput:
     if len(paths) != len(chunks):
         raise _chunk_error(
@@ -280,7 +282,12 @@ def _mosaic_outputs(
                 nodata=nodata,
             )
 
-        unfilled_pixel_count = int(np.size(filled) - np.count_nonzero(filled))
+        target_pixel_count = int(np.size(filled))
+        filled_pixel_count = int(np.count_nonzero(filled))
+        unfilled_pixel_count = target_pixel_count - filled_pixel_count
+        coverage_ratio = (
+            float(filled_pixel_count / target_pixel_count) if target_pixel_count > 0 else 0.0
+        )
         values = tuple(tuple(float(value) for value in row) for row in mosaic.tolist())
     finally:
         for dataset in datasets:
@@ -296,10 +303,15 @@ def _mosaic_outputs(
             "output_semantics": "absolute_dem_meters",
             "spatial_chunking": {
                 "chunk_count": len(chunks),
+                "chunk_size_arc_minutes": planner_config.chunk_size_arc_minutes,
+                "overlap_arc_seconds": planner_config.overlap_arc_seconds,
                 "mosaic_strategy": "expanded_overlap_best_distance_to_chunk_edge",
                 "near_zero_value_policy": "treated_as_missing_in_chunk_mosaic",
                 "edge_nodata_width_pixels": DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS,
+                "target_pixel_count": target_pixel_count,
+                "filled_pixel_count": filled_pixel_count,
                 "unfilled_pixel_count": unfilled_pixel_count,
+                "coverage_ratio": coverage_ratio,
                 "source_aoi": {"bounds": source_aoi.bounds, "crs": source_aoi.crs},
             },
         },

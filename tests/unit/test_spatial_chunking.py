@@ -7,6 +7,7 @@ import pytest
 
 from dtm_sr.application.errors import ApplicationError
 from dtm_sr.application.processing import (
+    DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
     SpatialChunk,
     SpatialChunkPlanner,
     SpatialChunkPlannerConfig,
@@ -139,6 +140,7 @@ def test_mosaic_outputs_discards_near_zero_chunk_seam_values(tmp_path: Path) -> 
         "v1",
         AreaOfInterest(bounds=(0.0, 0.0, 5.0, 2.0), crs="EPSG:4326"),
         target_grid,
+        SpatialChunkPlannerConfig(chunk_size_arc_minutes=10.0, overlap_arc_seconds=15.0),
     )
 
     assert output.target_grid.width == 5
@@ -148,10 +150,18 @@ def test_mosaic_outputs_discards_near_zero_chunk_seam_values(tmp_path: Path) -> 
         "treated_as_missing_in_chunk_mosaic"
     )
     assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
+    assert output.metadata["spatial_chunking"]["filled_pixel_count"] == 10
+    assert output.metadata["spatial_chunking"]["target_pixel_count"] == 10
+    assert output.metadata["spatial_chunking"]["coverage_ratio"] == 1.0
+    assert output.metadata["spatial_chunking"]["overlap_arc_seconds"] == 15.0
     assert (
         output.metadata["spatial_chunking"]["mosaic_strategy"]
         == "expanded_overlap_best_distance_to_chunk_edge"
     )
+
+
+def test_default_spatial_chunk_overlap_leaves_room_for_edge_discard() -> None:
+    assert DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS == 45.0
 
 
 def _write_test_geotiff(

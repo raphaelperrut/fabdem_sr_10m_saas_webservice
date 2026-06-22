@@ -9,6 +9,10 @@ import os
 import sys
 from pathlib import Path
 
+from dtm_sr.application.processing import (
+    DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
+    DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+)
 from dtm_sr.interfaces.local_pipeline import (
     RealLocalPipelineConfig,
     RealLocalPipelineError,
@@ -96,14 +100,24 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--chunk-size-arc-minutes",
         type=float,
-        default=float(os.environ.get("REAL_PIPELINE_CHUNK_SIZE_ARC_MINUTES", "10")),
+        default=float(
+            os.environ.get(
+                "REAL_PIPELINE_CHUNK_SIZE_ARC_MINUTES",
+                str(DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES),
+            )
+        ),
         help="Maximum WGS84 spatial chunk size. Defaults to 10 arc-minutes.",
     )
     parser.add_argument(
         "--chunk-overlap-arc-seconds",
         type=float,
-        default=float(os.environ.get("REAL_PIPELINE_CHUNK_OVERLAP_ARC_SECONDS", "15")),
-        help="Extra WGS84 overlap around each spatial chunk. Defaults to 15 arc-seconds.",
+        default=float(
+            os.environ.get(
+                "REAL_PIPELINE_CHUNK_OVERLAP_ARC_SECONDS",
+                str(DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS),
+            )
+        ),
+        help="Extra WGS84 overlap around each spatial chunk. Defaults to 45 arc-seconds.",
     )
     parser.add_argument(
         "--allow-large-run",

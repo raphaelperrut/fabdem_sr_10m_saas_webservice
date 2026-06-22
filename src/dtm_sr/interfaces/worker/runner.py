@@ -12,6 +12,10 @@ from datetime import date, timedelta
 from pathlib import Path
 from types import FrameType
 
+from dtm_sr.application.processing import (
+    DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
+    DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
+)
 from dtm_sr.application.workers import FakeJobWorker, RealPipelineWorker, RealPipelineWorkerConfig
 from dtm_sr.domain import JobStatus
 from dtm_sr.interfaces.api.dependencies import AppContainer, build_container
@@ -34,8 +38,8 @@ class WorkerRuntimeConfig:
     sentinel_window_days: int = 365
     max_cloud_cover_percent: float = 30.0
     export_input_stack: bool = False
-    chunk_size_arc_minutes: float = 10.0
-    chunk_overlap_arc_seconds: float = 15.0
+    chunk_size_arc_minutes: float = DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES
+    chunk_overlap_arc_seconds: float = DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS
 
     @classmethod
     def from_env(cls) -> WorkerRuntimeConfig:
@@ -54,11 +58,11 @@ class WorkerRuntimeConfig:
             export_input_stack=_truthy(os.getenv("EXPORT_INPUT_STACK", "false")),
             chunk_size_arc_minutes=_positive_float_env(
                 "REAL_PIPELINE_CHUNK_SIZE_ARC_MINUTES",
-                10.0,
+                DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
             ),
             chunk_overlap_arc_seconds=_non_negative_float_env(
                 "REAL_PIPELINE_CHUNK_OVERLAP_ARC_SECONDS",
-                15.0,
+                DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
             ),
         )
 
