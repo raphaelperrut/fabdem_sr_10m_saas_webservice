@@ -291,7 +291,7 @@ function renderAutoSavePanelMarkup(autoSave = {}) {
         data-choose-output-directory="true"
         ${!isEnabled || !canChooseDirectory || isSaving ? "disabled" : ""}
       >
-        ${directoryName ? "Trocar pasta" : "Procurar pasta"}
+        ${canChooseDirectory ? (directoryName ? "Trocar pasta" : "Procurar pasta") : "Pasta indisponivel"}
       </button>
       <p class="microcopy">
         ${escapeHtml(

@@ -281,7 +281,7 @@ async function loadResultReports(artifactsResponse) {
 }
 
 async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
-  const artifacts = artifactsResponse?.artifacts || [];
+  const artifacts = autoSaveArtifactList(artifactsResponse?.artifacts || []);
   if (!state.autoSaveOutputs || !artifacts.length) return;
   if (state.autoSavedJobId === jobId) return;
   const canChooseDirectory = Boolean(window.showDirectoryPicker);
@@ -347,4 +347,29 @@ function triggerBrowserDownload(blob, filename) {
 
 function safeFilename(filename) {
   return String(filename || "artifact.bin").replace(/[\\/:*?"<>|]+/g, "_");
+}
+
+function autoSaveArtifactList(artifacts) {
+  return [...artifacts]
+    .filter((artifact) => {
+      const type = String(artifact.type || "").toLowerCase();
+      const filename = String(artifact.filename || "").toLowerCase();
+      if (type === "input_raster") return false;
+      if (filename.includes("input") && filename.includes(".tif")) return false;
+      if (type.includes("thumbnail") || filename.includes("thumbnail") || filename.includes("preview")) {
+        return false;
+      }
+      return true;
+    })
+    .sort((left, right) => autoSavePriority(left) - autoSavePriority(right));
+}
+
+function autoSavePriority(artifact) {
+  const type = String(artifact.type || "").toLowerCase();
+  const filename = String(artifact.filename || "").toLowerCase();
+  if (type === "fabdem_sr_10m" || filename.includes("fabdem_sr_10m")) return 0;
+  if (type.includes("output") || filename.endsWith(".tif") || filename.endsWith(".tiff")) return 1;
+  if (filename === "metadata.json") return 2;
+  if (filename === "qa_report.json") return 3;
+  return 10;
 }

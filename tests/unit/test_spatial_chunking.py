@@ -150,7 +150,7 @@ def test_mosaic_outputs_discards_near_zero_chunk_seam_values(tmp_path: Path) -> 
     assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
     assert (
         output.metadata["spatial_chunking"]["mosaic_strategy"]
-        == "core_on_full_grid_with_expanded_gap_fill"
+        == "expanded_overlap_best_distance_to_chunk_edge"
     )
 
 

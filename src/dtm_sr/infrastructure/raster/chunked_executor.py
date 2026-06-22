@@ -32,6 +32,7 @@ from dtm_sr.infrastructure.raster.aoi_transform import transform_aoi_to_wgs84
 from dtm_sr.infrastructure.raster.cog_exporter import CogExporter
 
 DEFAULT_MOSAIC_NODATA = -9999.0
+DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS = 32
 DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR = 0.1
 DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX = 5.0
 
@@ -264,33 +265,21 @@ def _mosaic_outputs(
     nodata = DEFAULT_MOSAIC_NODATA
     mosaic = np.full((target_grid.height, target_grid.width), nodata, dtype="float32")
     filled = np.zeros((target_grid.height, target_grid.width), dtype=bool)
+    scores = np.full((target_grid.height, target_grid.width), -1.0, dtype="float32")
 
     datasets = [rasterio.open(path) for path in paths]
     try:
         for dataset, chunk in zip(datasets, chunks, strict=True):
-            _burn_chunk_aoi(
+            _burn_chunk_by_quality(
                 dataset=dataset,
-                chunk_aoi=chunk.core_aoi,
+                chunk_aoi=chunk.expanded_aoi,
                 target_grid=target_grid,
                 mosaic=mosaic,
                 filled=filled,
+                scores=scores,
                 nodata=nodata,
-                fill_only_empty=False,
             )
 
-        if not bool(filled.all()):
-            for dataset, chunk in zip(datasets, chunks, strict=True):
-                _burn_chunk_aoi(
-                    dataset=dataset,
-                    chunk_aoi=chunk.expanded_aoi,
-                    target_grid=target_grid,
-                    mosaic=mosaic,
-                    filled=filled,
-                    nodata=nodata,
-                    fill_only_empty=True,
-                )
-
-        _fill_remaining_mosaic_gaps(mosaic=mosaic, filled=filled, nodata=nodata)
         unfilled_pixel_count = int(np.size(filled) - np.count_nonzero(filled))
         values = tuple(tuple(float(value) for value in row) for row in mosaic.tolist())
     finally:
@@ -307,8 +296,9 @@ def _mosaic_outputs(
             "output_semantics": "absolute_dem_meters",
             "spatial_chunking": {
                 "chunk_count": len(chunks),
-                "mosaic_strategy": "core_on_full_grid_with_expanded_gap_fill",
+                "mosaic_strategy": "expanded_overlap_best_distance_to_chunk_edge",
                 "near_zero_value_policy": "treated_as_missing_in_chunk_mosaic",
+                "edge_nodata_width_pixels": DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS,
                 "unfilled_pixel_count": unfilled_pixel_count,
                 "source_aoi": {"bounds": source_aoi.bounds, "crs": source_aoi.crs},
             },
@@ -316,15 +306,15 @@ def _mosaic_outputs(
     )
 
 
-def _burn_chunk_aoi(
+def _burn_chunk_by_quality(
     *,
     dataset: Any,
     chunk_aoi: AreaOfInterest,
     target_grid: GridSpec,
     mosaic: Any,
     filled: Any,
+    scores: Any,
     nodata: float,
-    fill_only_empty: bool,
 ) -> None:
     np = _numpy()
     warp = _rasterio_warp()
@@ -335,10 +325,13 @@ def _burn_chunk_aoi(
     source_nodata = float(dataset.nodata) if dataset.nodata is not None else nodata
     source_data = dataset.read(1, out_dtype="float32")
     near_zero_threshold = _near_zero_missing_threshold(source_data, source_nodata, np)
+    source_edge_distance = _edge_distance_grid(int(dataset.height), int(dataset.width), np)
+    edge_region = source_edge_distance <= DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS
+    near_zero_edge = np.abs(source_data) <= near_zero_threshold
     source_valid = (
         np.isfinite(source_data)
         & (source_data != source_nodata)
-        & (np.abs(source_data) > near_zero_threshold)
+        & ~(edge_region & near_zero_edge)
     )
     source_bounds = _aoi_bounds_for_crs(chunk_aoi, str(dataset.crs))
     source_mask = features.geometry_mask(
@@ -349,6 +342,9 @@ def _burn_chunk_aoi(
         all_touched=True,
     )
     source = np.where(source_valid & source_mask, source_data, nodata).astype("float32")
+    source_score = np.where(source_valid & source_mask, source_edge_distance, -1.0).astype(
+        "float32"
+    )
 
     target_bounds = _aoi_bounds_for_crs(chunk_aoi, target_grid.crs)
     window = _window_for_bounds(target_bounds, target_grid)
@@ -357,6 +353,7 @@ def _burn_chunk_aoi(
 
     target_transform = windows.transform(window, _affine_from_grid(target_grid))
     destination = np.full((int(window.height), int(window.width)), nodata, dtype="float32")
+    destination_score = np.full((int(window.height), int(window.width)), -1.0, dtype="float32")
     warp.reproject(
         source=source,
         destination=destination,
@@ -368,42 +365,32 @@ def _burn_chunk_aoi(
         dst_nodata=nodata,
         resampling=enums.Resampling.nearest,
     )
+    warp.reproject(
+        source=source_score,
+        destination=destination_score,
+        src_transform=dataset.transform,
+        src_crs=dataset.crs,
+        src_nodata=-1.0,
+        dst_transform=target_transform,
+        dst_crs=target_grid.crs,
+        dst_nodata=-1.0,
+        resampling=enums.Resampling.nearest,
+    )
 
     row_start = int(window.row_off)
     row_end = row_start + int(window.height)
     col_start = int(window.col_off)
     col_end = col_start + int(window.width)
     valid = np.isfinite(destination) & (destination != nodata)
+    target_scores = scores[row_start:row_end, col_start:col_end]
     target_filled = filled[row_start:row_end, col_start:col_end]
-    copy_mask = valid & (~target_filled if fill_only_empty else True)
+    copy_mask = valid & (destination_score > target_scores)
     if not bool(copy_mask.any()):
         return
     target = mosaic[row_start:row_end, col_start:col_end]
     target[copy_mask] = destination[copy_mask]
+    target_scores[copy_mask] = destination_score[copy_mask]
     target_filled[copy_mask] = True
-
-
-def _fill_remaining_mosaic_gaps(*, mosaic: Any, filled: Any, nodata: float) -> None:
-    if bool(filled.all()):
-        return
-    fill = import_module("rasterio.fill")
-    np = _numpy()
-    valid_mask = filled.astype("uint8")
-    if not bool(valid_mask.any()):
-        return
-    filled_values = fill.fillnodata(
-        mosaic,
-        mask=valid_mask,
-        max_search_distance=256,
-        smoothing_iterations=0,
-    )
-    gap_mask = ~filled
-    finite_fill = np.isfinite(filled_values) & (filled_values != nodata)
-    copy_mask = gap_mask & finite_fill
-    if not bool(copy_mask.any()):
-        return
-    mosaic[copy_mask] = filled_values[copy_mask]
-    filled[copy_mask] = True
 
 
 def _near_zero_missing_threshold(source_data: Any, source_nodata: float, np: Any) -> float:
@@ -424,6 +411,15 @@ def _near_zero_missing_threshold(source_data: Any, source_nodata: float, np: Any
     return min(
         DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX,
         max(DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR, low_percentile * 0.1),
+    )
+
+
+def _edge_distance_grid(height: int, width: int, np: Any) -> Any:
+    rows = np.arange(height, dtype="float32")[:, None]
+    cols = np.arange(width, dtype="float32")[None, :]
+    return np.minimum(
+        np.minimum(rows, float(height - 1) - rows),
+        np.minimum(cols, float(width - 1) - cols),
     )
 
 
