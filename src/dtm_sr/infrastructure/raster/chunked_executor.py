@@ -125,6 +125,7 @@ class RasterioChunkedRealPipelineExecutor:
                 source_aoi,
                 target_grid,
                 self._planner.config,
+                request.fabdem_path,
             )
             output_export = CogExporter().export(model_output)
             return replace(
@@ -255,6 +256,7 @@ def _mosaic_outputs(
     source_aoi: AreaOfInterest,
     target_grid: GridSpec,
     planner_config: SpatialChunkPlannerConfig,
+    reference_dem_path: Path | None = None,
 ) -> ModelOutput:
     if len(paths) != len(chunks):
         raise _chunk_error(
@@ -282,6 +284,17 @@ def _mosaic_outputs(
                 nodata=nodata,
             )
 
+        repair_stats = (
+            _repair_mosaic_with_reference_dem(
+                mosaic=mosaic,
+                filled=filled,
+                reference_dem_path=reference_dem_path,
+                target_grid=target_grid,
+                nodata=nodata,
+            )
+            if reference_dem_path is not None
+            else _empty_reference_repair_stats()
+        )
         target_pixel_count = int(np.size(filled))
         filled_pixel_count = int(np.count_nonzero(filled))
         unfilled_pixel_count = target_pixel_count - filled_pixel_count
@@ -308,6 +321,10 @@ def _mosaic_outputs(
                 "mosaic_strategy": "expanded_overlap_best_distance_to_chunk_edge",
                 "near_zero_value_policy": "treated_as_missing_in_chunk_mosaic",
                 "edge_nodata_width_pixels": DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS,
+                "reference_dem_repair_policy": (
+                    "replace_unfilled_or_near_zero_pixels_when_reference_dem_is_significant"
+                ),
+                **repair_stats,
                 "target_pixel_count": target_pixel_count,
                 "filled_pixel_count": filled_pixel_count,
                 "unfilled_pixel_count": unfilled_pixel_count,
@@ -339,11 +356,11 @@ def _burn_chunk_by_quality(
     near_zero_threshold = _near_zero_missing_threshold(source_data, source_nodata, np)
     source_edge_distance = _edge_distance_grid(int(dataset.height), int(dataset.width), np)
     edge_region = source_edge_distance <= DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS
-    near_zero_edge = np.abs(source_data) <= near_zero_threshold
+    near_zero_artifact = edge_region & (np.abs(source_data) <= near_zero_threshold)
     source_valid = (
         np.isfinite(source_data)
         & (source_data != source_nodata)
-        & ~(edge_region & near_zero_edge)
+        & ~near_zero_artifact
     )
     source_bounds = _aoi_bounds_for_crs(chunk_aoi, str(dataset.crs))
     source_mask = features.geometry_mask(
@@ -424,6 +441,86 @@ def _near_zero_missing_threshold(source_data: Any, source_nodata: float, np: Any
         DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX,
         max(DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR, low_percentile * 0.1),
     )
+
+
+def _repair_mosaic_with_reference_dem(
+    *,
+    mosaic: Any,
+    filled: Any,
+    reference_dem_path: Path,
+    target_grid: GridSpec,
+    nodata: float,
+) -> dict[str, int]:
+    np = _numpy()
+    rasterio = _rasterio()
+    enums = import_module("rasterio.enums")
+    vrt_module = import_module("rasterio.vrt")
+    windows = import_module("rasterio.windows")
+    repair_block_size = 1024
+    repaired_pixels = 0
+    repaired_unfilled_pixels = 0
+    repaired_near_zero_pixels = 0
+
+    with rasterio.open(reference_dem_path) as source:
+        source_nodata = float(source.nodata) if source.nodata is not None else nodata
+        with vrt_module.WarpedVRT(
+            source,
+            crs=target_grid.crs,
+            transform=_affine_from_grid(target_grid),
+            width=target_grid.width,
+            height=target_grid.height,
+            resampling=enums.Resampling.bilinear,
+            src_nodata=source_nodata,
+            nodata=nodata,
+        ) as vrt:
+            for row_start in range(0, target_grid.height, repair_block_size):
+                row_end = min(target_grid.height, row_start + repair_block_size)
+                for col_start in range(0, target_grid.width, repair_block_size):
+                    col_end = min(target_grid.width, col_start + repair_block_size)
+                    window = windows.Window(
+                        col_start,
+                        row_start,
+                        col_end - col_start,
+                        row_end - row_start,
+                    )
+                    reference = vrt.read(1, window=window, out_dtype="float32")
+                    target = mosaic[row_start:row_end, col_start:col_end]
+                    target_filled = filled[row_start:row_end, col_start:col_end]
+                    reference_valid = (
+                        np.isfinite(reference)
+                        & (reference != nodata)
+                        & (np.abs(reference) > DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX)
+                    )
+                    target_near_zero = (
+                        target_filled
+                        & np.isfinite(target)
+                        & (np.abs(target) <= DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX)
+                    )
+                    target_unfilled = ~target_filled
+                    repair_mask = reference_valid & (target_unfilled | target_near_zero)
+                    if not bool(repair_mask.any()):
+                        continue
+                    repaired_unfilled_pixels += int(np.count_nonzero(repair_mask & target_unfilled))
+                    repaired_near_zero_pixels += int(
+                        np.count_nonzero(repair_mask & target_near_zero)
+                    )
+                    repaired_pixels += int(np.count_nonzero(repair_mask))
+                    target[repair_mask] = reference[repair_mask]
+                    target_filled[repair_mask] = True
+
+    return {
+        "reference_dem_repaired_pixel_count": repaired_pixels,
+        "reference_dem_repaired_unfilled_pixel_count": repaired_unfilled_pixels,
+        "reference_dem_repaired_near_zero_pixel_count": repaired_near_zero_pixels,
+    }
+
+
+def _empty_reference_repair_stats() -> dict[str, int]:
+    return {
+        "reference_dem_repaired_pixel_count": 0,
+        "reference_dem_repaired_unfilled_pixel_count": 0,
+        "reference_dem_repaired_near_zero_pixel_count": 0,
+    }
 
 
 def _edge_distance_grid(height: int, width: int, np: Any) -> Any:

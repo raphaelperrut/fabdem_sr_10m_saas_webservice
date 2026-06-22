@@ -164,6 +164,68 @@ def test_default_spatial_chunk_overlap_leaves_room_for_edge_discard() -> None:
     assert DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS == 45.0
 
 
+def test_mosaic_outputs_repairs_near_zero_artifacts_from_reference_dem(
+    tmp_path: Path,
+) -> None:
+    rasterio = pytest.importorskip("rasterio")
+    np = pytest.importorskip("numpy")
+
+    chunk_path = tmp_path / "chunk.tif"
+    reference_path = tmp_path / "reference.tif"
+    chunk_values = np.full((70, 70), 100.0, dtype="float32")
+    chunk_values[:, 33:38] = 0.0141249
+    reference_values = np.full((70, 70), 100.0, dtype="float32")
+    reference_values[:, 33:38] = 110.0
+    _write_test_geotiff(
+        rasterio,
+        np,
+        chunk_path,
+        chunk_values.tolist(),
+        x_origin=0.0,
+    )
+    _write_test_geotiff(
+        rasterio,
+        np,
+        reference_path,
+        reference_values.tolist(),
+        x_origin=0.0,
+    )
+    chunks = (
+        SpatialChunk(
+            index=0,
+            row=0,
+            col=0,
+            core_aoi=AreaOfInterest(bounds=(0.0, -68.0, 70.0, 2.0), crs="EPSG:4326"),
+            expanded_aoi=AreaOfInterest(bounds=(0.0, -68.0, 70.0, 2.0), crs="EPSG:4326"),
+        ),
+    )
+    target_grid = GridSpec(
+        crs="EPSG:4326",
+        transform=(1.0, 0.0, 0.0, 0.0, -1.0, 2.0),
+        width=70,
+        height=70,
+        resolution=(1.0, 1.0),
+    )
+
+    output = _mosaic_outputs(
+        [chunk_path],
+        chunks,
+        "model",
+        "v1",
+        AreaOfInterest(bounds=(0.0, -68.0, 70.0, 2.0), crs="EPSG:4326"),
+        target_grid,
+        SpatialChunkPlannerConfig(chunk_size_arc_minutes=10.0, overlap_arc_seconds=45.0),
+        reference_path,
+    )
+
+    assert output.values[35][35] == 110.0
+    assert output.values[35][32] == 100.0
+    assert output.values[35][38] == 100.0
+    assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
+    assert output.metadata["spatial_chunking"]["reference_dem_repaired_pixel_count"] == 350
+    assert output.metadata["spatial_chunking"]["reference_dem_repaired_near_zero_pixel_count"] == 16
+
+
 def _write_test_geotiff(
     rasterio: Any,
     np: Any,
