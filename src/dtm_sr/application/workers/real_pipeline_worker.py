@@ -31,6 +31,7 @@ DEFAULT_REAL_METADATA_ARTIFACT_TYPE = "metadata"
 DEFAULT_REAL_QA_REPORT_ARTIFACT_TYPE = "qa_report"
 DEFAULT_REAL_INPUT_STACK_ARTIFACT_TYPE = "input_stack_10m"
 INPUT_RASTER_ARTIFACT_TYPE = "input_raster"
+REFERENCE_DEM_ARTIFACT_TYPE = "reference_dem"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,7 @@ class RealPipelineWorkerConfig:
     qa_report_artifact_type: str = DEFAULT_REAL_QA_REPORT_ARTIFACT_TYPE
     input_stack_artifact_type: str = DEFAULT_REAL_INPUT_STACK_ARTIFACT_TYPE
     input_artifact_type: str = INPUT_RASTER_ARTIFACT_TYPE
+    reference_dem_artifact_type: str = REFERENCE_DEM_ARTIFACT_TYPE
 
     def __post_init__(self) -> None:
         if self.temporal_start > self.temporal_end:
@@ -123,11 +125,21 @@ class RealPipelineWorker:
         try:
             self._ensure_running_job(job_id, resolved_correlation_id)
             input_artifact = self._find_input_raster_artifact(job_id)
+            reference_artifact = self._find_reference_dem_artifact(job_id)
             with tempfile.TemporaryDirectory(prefix="dtm_sr_real_worker_") as temp_dir:
                 fabdem_path = self._materialize_input_artifact(
                     job_id=job_id,
                     artifact=input_artifact,
                     temp_dir=Path(temp_dir),
+                )
+                reference_dem_path = (
+                    self._materialize_reference_artifact(
+                        job_id=job_id,
+                        artifact=reference_artifact,
+                        temp_dir=Path(temp_dir),
+                    )
+                    if reference_artifact is not None
+                    else None
                 )
                 execution_config = _execution_config_for_job(
                     default_config=self._config.execution_config(),
@@ -160,6 +172,7 @@ class RealPipelineWorker:
                         job_id=str(job_id),
                         correlation_id=resolved_correlation_id,
                         execution_config_override=execution_config,
+                        reference_dem_path=reference_dem_path,
                     ),
                     on_step_completed=on_step_completed,
                     on_progress=on_progress,
@@ -276,6 +289,12 @@ class RealPipelineWorker:
             retryable=False,
         )
 
+    def _find_reference_dem_artifact(self, job_id: JobId) -> ArtifactMetadata | None:
+        for artifact in self._repository.list_artifacts(job_id):
+            if artifact.artifact_type == self._config.reference_dem_artifact_type:
+                return artifact
+        return None
+
     def _materialize_input_artifact(
         self,
         *,
@@ -285,6 +304,19 @@ class RealPipelineWorker:
     ) -> Path:
         suffix = Path(artifact.filename).suffix or ".tif"
         path = temp_dir / f"input_fabdem{suffix}"
+        content = self._storage.load_bytes(job_id=str(job_id), artifact_id=artifact.artifact_id)
+        path.write_bytes(content)
+        return path
+
+    def _materialize_reference_artifact(
+        self,
+        *,
+        job_id: JobId,
+        artifact: ArtifactMetadata,
+        temp_dir: Path,
+    ) -> Path:
+        suffix = Path(artifact.filename).suffix or ".tif"
+        path = temp_dir / f"reference_dem{suffix}"
         content = self._storage.load_bytes(job_id=str(job_id), artifact_id=artifact.artifact_id)
         path.write_bytes(content)
         return path

@@ -72,6 +72,10 @@ def create_job(
     file: Annotated[UploadFile, File(description="FABDEM GeoTIFF/COG input raster.")],
     container: Annotated[AppContainer, Depends(get_container)],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    reference_file: Annotated[
+        UploadFile | None,
+        File(description="Optional reference DEM/MDT GeoTIFF for scientific QA benchmark."),
+    ] = None,
     sentinel_temporal_start: Annotated[
         date | None,
         Form(description="Optional Sentinel-2 search start date, YYYY-MM-DD."),
@@ -99,18 +103,36 @@ def create_job(
             container.job_queue,
             container.quota_service,
         )
-        result = use_case.execute(
-            CreateRasterJobCommand(
-                input_path=upload.path,
-                original_filename=upload.original_filename,
-                content_type=upload.content_type,
-                correlation_id=x_correlation_id,
-                owner_id=current_user.owner_id,
-                sentinel_temporal_start=sentinel_temporal_start,
-                sentinel_temporal_end=sentinel_temporal_end,
-                sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
+        if reference_file is None:
+            result = use_case.execute(
+                CreateRasterJobCommand(
+                    input_path=upload.path,
+                    original_filename=upload.original_filename,
+                    content_type=upload.content_type,
+                    correlation_id=x_correlation_id,
+                    owner_id=current_user.owner_id,
+                    sentinel_temporal_start=sentinel_temporal_start,
+                    sentinel_temporal_end=sentinel_temporal_end,
+                    sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
+                )
             )
-        )
+        else:
+            with hardened_upload_file(reference_file, upload_policy) as reference_upload:
+                result = use_case.execute(
+                    CreateRasterJobCommand(
+                        input_path=upload.path,
+                        original_filename=upload.original_filename,
+                        content_type=upload.content_type,
+                        correlation_id=x_correlation_id,
+                        owner_id=current_user.owner_id,
+                        sentinel_temporal_start=sentinel_temporal_start,
+                        sentinel_temporal_end=sentinel_temporal_end,
+                        sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
+                        reference_path=reference_upload.path,
+                        reference_original_filename=reference_upload.original_filename,
+                        reference_content_type=reference_upload.content_type,
+                    )
+            )
     return JobCreateResponse.from_dto(result, api_prefix=container.settings.api_prefix)
 
 

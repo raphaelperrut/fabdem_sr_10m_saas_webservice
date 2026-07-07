@@ -68,6 +68,7 @@ class QAReportRequest:
     input_specs: Mapping[str, Any]
     input_statistics: Mapping[str, Any]
     output_metadata: Mapping[str, Any] = field(default_factory=dict)
+    scientific_validation: Mapping[str, Any] = field(default_factory=dict)
     sentinel_scenes: Sequence[SceneMetadata] = ()
     warnings: Sequence[
         InputValidationIssue | OutputValidationIssue | ValidationIssueDTO | Mapping[str, Any]
@@ -82,6 +83,11 @@ class QAReportRequest:
         object.__setattr__(self, "input_specs", MappingProxyType(dict(self.input_specs)))
         object.__setattr__(self, "input_statistics", MappingProxyType(dict(self.input_statistics)))
         object.__setattr__(self, "output_metadata", MappingProxyType(dict(self.output_metadata)))
+        object.__setattr__(
+            self,
+            "scientific_validation",
+            MappingProxyType(dict(self.scientific_validation)),
+        )
         object.__setattr__(self, "sentinel_scenes", tuple(self.sentinel_scenes))
         object.__setattr__(self, "warnings", tuple(self.warnings))
         object.__setattr__(self, "related_artifacts", tuple(self.related_artifacts))
@@ -110,6 +116,7 @@ class QAReportBuilder:
         related_artifacts = tuple(
             _artifact_metadata_dict(artifact) for artifact in request.related_artifacts
         )
+        scientific_validation = _scientific_validation_dict(request)
         return {
             "schema_version": TECHNICAL_METADATA_SCHEMA_VERSION,
             "generated_at": generated_at,
@@ -132,6 +139,7 @@ class QAReportBuilder:
                 "model_output": _to_json_value(_model_output_dict(request.model_output)),
                 "export_metadata": _to_json_value(request.output_metadata),
             },
+            "scientific_validation": _to_json_value(scientific_validation),
             "warnings": [_to_json_value(_warning_dict(warning)) for warning in request.warnings],
             "checksums": _to_json_value(_checksum_index(final_artifact, related_artifacts)),
         }
@@ -140,6 +148,7 @@ class QAReportBuilder:
         """Build the interpretable QA payload for users and operational review."""
         model = _model_metadata_dict(request)
         warning_payloads = tuple(_warning_dict(warning) for warning in request.warnings)
+        scientific_validation = _scientific_validation_dict(request)
         return {
             "schema_version": QA_REPORT_SCHEMA_VERSION,
             "generated_at": _iso_datetime(request.generated_at),
@@ -173,6 +182,7 @@ class QAReportBuilder:
                 "checksum_sha256": request.output_artifact.checksum_sha256,
                 "grid": _to_json_value(_grid_dict(request.model_output.target_grid)),
             },
+            "scientific_validation": _to_json_value(scientific_validation),
             "warnings": [_to_json_value(warning) for warning in warning_payloads],
             "checksums": _to_json_value(
                 _checksum_index(
@@ -228,6 +238,28 @@ def _model_output_dict(output: ModelOutput) -> dict[str, JsonValue]:
         "shape": [output.shape[0], output.shape[1]],
         "target_grid": _to_json_value(_grid_dict(output.target_grid)),
         "metadata": _to_json_value(output.metadata),
+    }
+
+
+def _scientific_validation_dict(request: QAReportRequest) -> Mapping[str, Any]:
+    explicit = dict(request.scientific_validation)
+    if explicit:
+        return explicit
+
+    model_output_metadata = dict(request.model_output.metadata)
+    embedded = model_output_metadata.get("scientific_validation")
+    if isinstance(embedded, Mapping):
+        return embedded
+
+    source_metadata = request.output_metadata.get("source_metadata")
+    if isinstance(source_metadata, Mapping):
+        embedded = source_metadata.get("scientific_validation")
+        if isinstance(embedded, Mapping):
+            return embedded
+
+    return {
+        "available": False,
+        "reason": "scientific_validation_not_computed",
     }
 
 

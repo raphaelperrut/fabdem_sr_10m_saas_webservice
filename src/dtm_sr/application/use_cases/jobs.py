@@ -60,6 +60,9 @@ class CreateRasterJobCommand:
     sentinel_temporal_start: date | None = None
     sentinel_temporal_end: date | None = None
     sentinel_max_cloud_cover_percent: float | None = None
+    reference_path: Path | None = None
+    reference_original_filename: str | None = None
+    reference_content_type: str | None = None
 
 
 class CreateRasterJob:
@@ -130,9 +133,41 @@ class CreateRasterJob:
             content_type=command.content_type or "application/octet-stream",
             metadata=processing_options,
         )
+        reference_artifact = None
+        if command.reference_path is not None:
+            reference_validation_report = self._validator.validate(command.reference_path)
+            if not reference_validation_report.accepted:
+                raise ApplicationError(
+                    ApplicationErrorCode.INVALID_RASTER,
+                    "Reference DEM raster failed validation.",
+                    {
+                        "errors": [
+                            issue.as_dict() for issue in reference_validation_report.errors
+                        ],
+                        "warnings": [
+                            issue.as_dict() for issue in reference_validation_report.warnings
+                        ],
+                    },
+                    retryable=False,
+                )
+            reference_artifact = self._artifact_storage.save_bytes(
+                job_id=str(job.job_id),
+                artifact_type="reference_dem",
+                filename=_display_filename(
+                    command.reference_original_filename or "reference_dem.tif"
+                ),
+                content=command.reference_path.read_bytes(),
+                content_type=command.reference_content_type or "application/octet-stream",
+                metadata={
+                    "role": "scientific_reference_dem",
+                    "qa_usage": "benchmark_sr_bilinear_bicubic_against_reference",
+                },
+            )
         job.enqueue()
         self._repository.save(job, owner_id=owner_id)
         self._repository.add_artifact(job.job_id, input_artifact)
+        if reference_artifact is not None:
+            self._repository.add_artifact(job.job_id, reference_artifact)
         if self._job_queue is not None:
             self._job_queue.enqueue(
                 job.job_id,

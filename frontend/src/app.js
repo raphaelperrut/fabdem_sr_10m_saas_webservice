@@ -120,6 +120,7 @@ function attachUploadHandler() {
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const file = document.querySelector("#raster-file").files[0];
+    const referenceFile = document.querySelector("#reference-dem-file")?.files?.[0] || null;
     if (!file) return;
 
     state.isSubmitting = true;
@@ -135,6 +136,7 @@ function attachUploadHandler() {
     try {
       const formData = new FormData(form);
       const created = await apiClient.createJob(file, {
+        referenceFile,
         sentinelTemporalStart: formData.get("sentinelTemporalStart"),
         sentinelTemporalEnd: formData.get("sentinelTemporalEnd"),
         sentinelMaxCloudCoverPercent: formData.get("sentinelMaxCloudCoverPercent"),

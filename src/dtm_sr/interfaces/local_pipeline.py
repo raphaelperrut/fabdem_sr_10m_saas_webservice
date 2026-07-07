@@ -118,6 +118,7 @@ class RealLocalPipelineConfig:
     max_output_pixels: int | None = 25_000_000
     chunk_size_arc_minutes: float = DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES
     chunk_overlap_arc_seconds: float = DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS
+    reference_dem_path: Path | None = None
     architecture: str = DEEPDEM_SMP_UNET_RESNET34_ARCHITECTURE
 
     @classmethod
@@ -142,6 +143,7 @@ class RealLocalPipelineConfig:
         max_output_pixels: int | None = 25_000_000,
         chunk_size_arc_minutes: float = DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES,
         chunk_overlap_arc_seconds: float = DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
+        reference_dem_path: str | Path | None = None,
     ) -> RealLocalPipelineConfig:
         """Build config while normalizing CLI primitive values."""
         return cls(
@@ -163,6 +165,9 @@ class RealLocalPipelineConfig:
             max_output_pixels=max_output_pixels,
             chunk_size_arc_minutes=float(chunk_size_arc_minutes),
             chunk_overlap_arc_seconds=float(chunk_overlap_arc_seconds),
+            reference_dem_path=(
+                Path(reference_dem_path) if reference_dem_path is not None else None
+            ),
         )
 
     def as_dict(self) -> dict[str, Any]:
@@ -187,6 +192,9 @@ class RealLocalPipelineConfig:
             "max_output_pixels": self.max_output_pixels,
             "chunk_size_arc_minutes": self.chunk_size_arc_minutes,
             "chunk_overlap_arc_seconds": self.chunk_overlap_arc_seconds,
+            "reference_dem_path": (
+                str(self.reference_dem_path) if self.reference_dem_path is not None else None
+            ),
         }
 
 
@@ -269,6 +277,7 @@ def run_real_local_pipeline(
                 correlation_id="local-cli",
                 stac_aoi_override=_bbox_override_aoi(config),
                 processing_aoi_override=_bbox_override_aoi(config),
+                reference_dem_path=config.reference_dem_path,
             ),
             on_step_completed=on_step_completed,
         )
@@ -558,6 +567,13 @@ def _validate_config(
             not_file_code=RealLocalPipelineErrorCode.FABDEM_NOT_FILE,
             path_label="fabdem_path",
         )
+        if config.reference_dem_path is not None:
+            _validate_existing_file(
+                config.reference_dem_path,
+                missing_code=RealLocalPipelineErrorCode.FABDEM_NOT_FOUND,
+                not_file_code=RealLocalPipelineErrorCode.FABDEM_NOT_FILE,
+                path_label="reference_dem_path",
+            )
 
 
 def _validate_stac_settings(config: RealLocalPipelineConfig) -> None:

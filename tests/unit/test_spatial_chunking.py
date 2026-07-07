@@ -224,6 +224,10 @@ def test_mosaic_outputs_repairs_near_zero_artifacts_from_reference_dem(
     assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
     assert output.metadata["spatial_chunking"]["reference_dem_repaired_pixel_count"] == 350
     assert output.metadata["spatial_chunking"]["reference_dem_repaired_near_zero_pixel_count"] == 16
+    scientific = output.metadata["scientific_validation"]
+    assert scientific["available"] is True
+    assert scientific["sample_count"] == 4900
+    assert scientific["interpolation_difference"]["bicubic"]["sample_count"] == 4900
 
 
 def _write_test_geotiff(

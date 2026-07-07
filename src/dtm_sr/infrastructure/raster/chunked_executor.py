@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import replace
 from importlib import import_module
-from math import ceil, floor
+from math import ceil, floor, sqrt
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,9 @@ DEFAULT_MOSAIC_NODATA = -9999.0
 DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS = 32
 DEFAULT_MOSAIC_NEAR_ZERO_NODATA_FLOOR = 0.1
 DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX = 5.0
+DEFAULT_SCIENTIFIC_QA_MAX_SAMPLES = 200_000
+DEFAULT_SCIENTIFIC_QA_DELTA_THRESHOLD_METERS = 0.5
+SCIENTIFIC_QA_SCHEMA_VERSION = "sr-scientific-validation.v1"
 
 
 class RasterioChunkedRealPipelineExecutor:
@@ -92,6 +96,7 @@ class RasterioChunkedRealPipelineExecutor:
                         stac_aoi_override=chunk.expanded_aoi,
                         processing_aoi_override=chunk.expanded_aoi,
                         execution_config_override=request.execution_config_override,
+                        reference_dem_path=request.reference_dem_path,
                     ),
                     on_step_completed=_chunk_step_callback(on_step_completed, chunk, len(chunks)),
                     on_progress=_chunk_progress_callback(on_progress, chunk, len(chunks)),
@@ -126,6 +131,7 @@ class RasterioChunkedRealPipelineExecutor:
                 target_grid,
                 self._planner.config,
                 request.fabdem_path,
+                request.reference_dem_path,
             )
             output_export = CogExporter().export(model_output)
             return replace(
@@ -257,6 +263,7 @@ def _mosaic_outputs(
     target_grid: GridSpec,
     planner_config: SpatialChunkPlannerConfig,
     reference_dem_path: Path | None = None,
+    benchmark_reference_dem_path: Path | None = None,
 ) -> ModelOutput:
     if len(paths) != len(chunks):
         raise _chunk_error(
@@ -301,6 +308,14 @@ def _mosaic_outputs(
         coverage_ratio = (
             float(filled_pixel_count / target_pixel_count) if target_pixel_count > 0 else 0.0
         )
+        scientific_validation = _build_scientific_validation(
+            mosaic=mosaic,
+            target_grid=target_grid,
+            input_dem_path=reference_dem_path,
+            benchmark_reference_dem_path=benchmark_reference_dem_path,
+            nodata=nodata,
+            repair_stats=repair_stats,
+        )
         values = tuple(tuple(float(value) for value in row) for row in mosaic.tolist())
     finally:
         for dataset in datasets:
@@ -331,6 +346,7 @@ def _mosaic_outputs(
                 "coverage_ratio": coverage_ratio,
                 "source_aoi": {"bounds": source_aoi.bounds, "crs": source_aoi.crs},
             },
+            "scientific_validation": scientific_validation,
         },
     )
 
@@ -521,6 +537,356 @@ def _empty_reference_repair_stats() -> dict[str, int]:
         "reference_dem_repaired_unfilled_pixel_count": 0,
         "reference_dem_repaired_near_zero_pixel_count": 0,
     }
+
+
+def _build_scientific_validation(
+    *,
+    mosaic: Any,
+    target_grid: GridSpec,
+    input_dem_path: Path | None,
+    benchmark_reference_dem_path: Path | None,
+    nodata: float,
+    repair_stats: Mapping[str, int],
+) -> dict[str, Any]:
+    if input_dem_path is None:
+        return {
+            "schema_version": SCIENTIFIC_QA_SCHEMA_VERSION,
+            "available": False,
+            "reason": "input_dem_path_not_available",
+        }
+
+    np = _numpy()
+    rasterio = _rasterio()
+    enums = import_module("rasterio.enums")
+    vrt_module = import_module("rasterio.vrt")
+    windows = import_module("rasterio.windows")
+    sample_step = _scientific_sample_step(target_grid)
+    block_size = 1024
+    sr_vs_bilinear: list[float] = []
+    sr_vs_bicubic: list[float] = []
+    sr_vs_reference: list[float] = []
+    bilinear_vs_reference: list[float] = []
+    bicubic_vs_reference: list[float] = []
+    sample_count = 0
+
+    with rasterio.open(input_dem_path) as source:
+        source_nodata = float(source.nodata) if source.nodata is not None else nodata
+        with vrt_module.WarpedVRT(
+            source,
+            crs=target_grid.crs,
+            transform=_affine_from_grid(target_grid),
+            width=target_grid.width,
+            height=target_grid.height,
+            resampling=enums.Resampling.bilinear,
+            src_nodata=source_nodata,
+            nodata=nodata,
+        ) as bilinear_vrt, vrt_module.WarpedVRT(
+            source,
+            crs=target_grid.crs,
+            transform=_affine_from_grid(target_grid),
+            width=target_grid.width,
+            height=target_grid.height,
+            resampling=enums.Resampling.cubic,
+            src_nodata=source_nodata,
+            nodata=nodata,
+        ) as bicubic_vrt:
+            reference_context = (
+                _reference_vrt_context(
+                    benchmark_reference_dem_path=benchmark_reference_dem_path,
+                    target_grid=target_grid,
+                    nodata=nodata,
+                )
+                if benchmark_reference_dem_path is not None
+                else None
+            )
+            if reference_context is None:
+                for window, row_offsets, col_offsets in _scientific_sample_windows(
+                    target_grid,
+                    windows,
+                    sample_step,
+                    block_size,
+                    np,
+                ):
+                    sample_count += _collect_interpolation_deltas(
+                        mosaic=mosaic,
+                        bilinear_vrt=bilinear_vrt,
+                        bicubic_vrt=bicubic_vrt,
+                        reference_vrt=None,
+                        window=window,
+                        row_offsets=row_offsets,
+                        col_offsets=col_offsets,
+                        nodata=nodata,
+                        np=np,
+                        sr_vs_bilinear=sr_vs_bilinear,
+                        sr_vs_bicubic=sr_vs_bicubic,
+                        sr_vs_reference=sr_vs_reference,
+                        bilinear_vs_reference=bilinear_vs_reference,
+                        bicubic_vs_reference=bicubic_vs_reference,
+                    )
+            else:
+                with reference_context as reference_vrt:
+                    for window, row_offsets, col_offsets in _scientific_sample_windows(
+                        target_grid,
+                        windows,
+                        sample_step,
+                        block_size,
+                        np,
+                    ):
+                        sample_count += _collect_interpolation_deltas(
+                            mosaic=mosaic,
+                            bilinear_vrt=bilinear_vrt,
+                            bicubic_vrt=bicubic_vrt,
+                            reference_vrt=reference_vrt,
+                            window=window,
+                            row_offsets=row_offsets,
+                            col_offsets=col_offsets,
+                            nodata=nodata,
+                            np=np,
+                            sr_vs_bilinear=sr_vs_bilinear,
+                            sr_vs_bicubic=sr_vs_bicubic,
+                            sr_vs_reference=sr_vs_reference,
+                            bilinear_vs_reference=bilinear_vs_reference,
+                            bicubic_vs_reference=bicubic_vs_reference,
+                        )
+
+    repaired_pixels = int(repair_stats.get("reference_dem_repaired_pixel_count", 0))
+    target_pixel_count = int(target_grid.width * target_grid.height)
+    effective_sr_pixel_ratio = (
+        float(max(0, target_pixel_count - repaired_pixels) / target_pixel_count)
+        if target_pixel_count > 0
+        else 0.0
+    )
+    interpolation = {
+        "bilinear": _delta_metrics(sr_vs_bilinear),
+        "bicubic": _delta_metrics(sr_vs_bicubic),
+    }
+    validation: dict[str, Any] = {
+        "schema_version": SCIENTIFIC_QA_SCHEMA_VERSION,
+        "available": sample_count > 0,
+        "validation_mode": (
+            "sampled_with_reference"
+            if benchmark_reference_dem_path is not None
+            else "sampled_interpolation_difference"
+        ),
+        "sample_strategy": "regular_grid",
+        "max_samples": DEFAULT_SCIENTIFIC_QA_MAX_SAMPLES,
+        "sample_step_pixels": sample_step,
+        "sample_count": sample_count,
+        "interpolation_difference": interpolation,
+        "effective_sr_pixel_ratio": effective_sr_pixel_ratio,
+        "fallback_repair": dict(repair_stats),
+        "decision": _scientific_decision(interpolation),
+        "interpretation": (
+            "Measures whether the SR output differs from interpolation-only baselines. "
+            "Superiority requires an independent reference DEM."
+        ),
+    }
+    if benchmark_reference_dem_path is not None:
+        sr_reference_metrics = _error_metrics(sr_vs_reference)
+        bilinear_reference_metrics = _error_metrics(bilinear_vs_reference)
+        bicubic_reference_metrics = _error_metrics(bicubic_vs_reference)
+        reference_metrics = {
+            "available": bool(sr_vs_reference),
+            "reference_path": str(benchmark_reference_dem_path),
+            "sr": sr_reference_metrics,
+            "bilinear": bilinear_reference_metrics,
+            "bicubic": bicubic_reference_metrics,
+        }
+        reference_metrics["sr_gain_over_bicubic_rmse_percent"] = _rmse_gain_percent(
+            sr_reference_metrics,
+            bicubic_reference_metrics,
+        )
+        reference_metrics["sr_gain_over_bilinear_rmse_percent"] = _rmse_gain_percent(
+            sr_reference_metrics,
+            bilinear_reference_metrics,
+        )
+        validation["reference_benchmark"] = reference_metrics
+    else:
+        validation["reference_benchmark"] = {
+            "available": False,
+            "reason": "reference_dem_not_provided",
+        }
+    return validation
+
+
+@contextmanager
+def _reference_vrt_context(
+    *,
+    benchmark_reference_dem_path: Path,
+    target_grid: GridSpec,
+    nodata: float,
+) -> Iterator[Any]:
+    rasterio = _rasterio()
+    enums = import_module("rasterio.enums")
+    vrt_module = import_module("rasterio.vrt")
+    with rasterio.open(benchmark_reference_dem_path) as source:
+        source_nodata = float(source.nodata) if source.nodata is not None else nodata
+        with vrt_module.WarpedVRT(
+            source,
+            crs=target_grid.crs,
+            transform=_affine_from_grid(target_grid),
+            width=target_grid.width,
+            height=target_grid.height,
+            resampling=enums.Resampling.bilinear,
+            src_nodata=source_nodata,
+            nodata=nodata,
+        ) as vrt:
+            yield vrt
+
+
+def _scientific_sample_step(target_grid: GridSpec) -> int:
+    pixel_count = max(1, int(target_grid.width) * int(target_grid.height))
+    return max(1, int(ceil(sqrt(pixel_count / DEFAULT_SCIENTIFIC_QA_MAX_SAMPLES))))
+
+
+def _scientific_sample_windows(
+    target_grid: GridSpec,
+    windows: Any,
+    sample_step: int,
+    block_size: int,
+    np: Any,
+) -> Any:
+    for row_start in range(0, target_grid.height, block_size):
+        row_end = min(target_grid.height, row_start + block_size)
+        row_positions = np.arange(row_start, row_end)
+        row_offsets = np.nonzero((row_positions % sample_step) == 0)[0]
+        if int(row_offsets.size) == 0:
+            continue
+        for col_start in range(0, target_grid.width, block_size):
+            col_end = min(target_grid.width, col_start + block_size)
+            col_positions = np.arange(col_start, col_end)
+            col_offsets = np.nonzero((col_positions % sample_step) == 0)[0]
+            if int(col_offsets.size) == 0:
+                continue
+            yield (
+                windows.Window(col_start, row_start, col_end - col_start, row_end - row_start),
+                row_offsets,
+                col_offsets,
+            )
+
+
+def _collect_interpolation_deltas(
+    *,
+    mosaic: Any,
+    bilinear_vrt: Any,
+    bicubic_vrt: Any,
+    reference_vrt: Any | None,
+    window: Any,
+    row_offsets: Any,
+    col_offsets: Any,
+    nodata: float,
+    np: Any,
+    sr_vs_bilinear: list[float],
+    sr_vs_bicubic: list[float],
+    sr_vs_reference: list[float],
+    bilinear_vs_reference: list[float],
+    bicubic_vs_reference: list[float],
+) -> int:
+    row_start = int(window.row_off)
+    row_end = row_start + int(window.height)
+    col_start = int(window.col_off)
+    col_end = col_start + int(window.width)
+    sample_index = np.ix_(row_offsets, col_offsets)
+    sr = mosaic[row_start:row_end, col_start:col_end][sample_index]
+    bilinear = bilinear_vrt.read(1, window=window, out_dtype="float32")[sample_index]
+    bicubic = bicubic_vrt.read(1, window=window, out_dtype="float32")[sample_index]
+    valid = (
+        np.isfinite(sr)
+        & np.isfinite(bilinear)
+        & np.isfinite(bicubic)
+        & (sr != nodata)
+        & (bilinear != nodata)
+        & (bicubic != nodata)
+    )
+    if not bool(valid.any()):
+        return 0
+
+    sr_vs_bilinear.extend((sr[valid] - bilinear[valid]).astype("float64").tolist())
+    sr_vs_bicubic.extend((sr[valid] - bicubic[valid]).astype("float64").tolist())
+    if reference_vrt is not None:
+        reference = reference_vrt.read(1, window=window, out_dtype="float32")[sample_index]
+        reference_valid = valid & np.isfinite(reference) & (reference != nodata)
+        if bool(reference_valid.any()):
+            sr_vs_reference.extend(
+                (sr[reference_valid] - reference[reference_valid]).astype("float64").tolist()
+            )
+            bilinear_vs_reference.extend(
+                (bilinear[reference_valid] - reference[reference_valid])
+                .astype("float64")
+                .tolist()
+            )
+            bicubic_vs_reference.extend(
+                (bicubic[reference_valid] - reference[reference_valid])
+                .astype("float64")
+                .tolist()
+            )
+    return int(np.count_nonzero(valid))
+
+
+def _delta_metrics(values: list[float]) -> dict[str, Any]:
+    if not values:
+        return _empty_metric_payload()
+    np = _numpy()
+    arr = np.asarray(values, dtype="float64")
+    abs_arr = np.abs(arr)
+    return {
+        "sample_count": int(arr.size),
+        "mean_delta_m": float(np.mean(arr)),
+        "mean_abs_delta_m": float(np.mean(abs_arr)),
+        "rmse_delta_m": float(np.sqrt(np.mean(arr * arr))),
+        "median_abs_delta_m": float(np.percentile(abs_arr, 50)),
+        "p95_abs_delta_m": float(np.percentile(abs_arr, 95)),
+        "max_abs_delta_m": float(np.max(abs_arr)),
+        "changed_pixel_ratio_abs_gt_0_5m": float(
+            np.count_nonzero(abs_arr > DEFAULT_SCIENTIFIC_QA_DELTA_THRESHOLD_METERS) / arr.size
+        ),
+        "changed_pixel_ratio_abs_gt_1m": float(np.count_nonzero(abs_arr > 1.0) / arr.size),
+    }
+
+
+def _error_metrics(values: list[float]) -> dict[str, Any]:
+    if not values:
+        return _empty_metric_payload()
+    np = _numpy()
+    arr = np.asarray(values, dtype="float64")
+    abs_arr = np.abs(arr)
+    return {
+        "sample_count": int(arr.size),
+        "mae_m": float(np.mean(abs_arr)),
+        "rmse_m": float(np.sqrt(np.mean(arr * arr))),
+        "median_error_m": float(np.percentile(arr, 50)),
+        "median_abs_error_m": float(np.percentile(abs_arr, 50)),
+        "p95_abs_error_m": float(np.percentile(abs_arr, 95)),
+    }
+
+
+def _empty_metric_payload() -> dict[str, Any]:
+    return {
+        "sample_count": 0,
+        "available": False,
+    }
+
+
+def _scientific_decision(interpolation: Mapping[str, Mapping[str, Any]]) -> str:
+    bicubic = interpolation.get("bicubic", {})
+    p95 = float(bicubic.get("p95_abs_delta_m", 0.0) or 0.0)
+    changed_ratio = float(bicubic.get("changed_pixel_ratio_abs_gt_0_5m", 0.0) or 0.0)
+    if p95 > DEFAULT_SCIENTIFIC_QA_DELTA_THRESHOLD_METERS or changed_ratio > 0.01:
+        return "different_from_interpolation"
+    return "similar_to_interpolation_warning"
+
+
+def _rmse_gain_percent(
+    sr_metrics: Mapping[str, Any],
+    baseline_metrics: Mapping[str, Any],
+) -> float | None:
+    sr_rmse = sr_metrics.get("rmse_m")
+    baseline_rmse = baseline_metrics.get("rmse_m")
+    if not isinstance(sr_rmse, int | float) or not isinstance(baseline_rmse, int | float):
+        return None
+    if float(baseline_rmse) <= 0:
+        return None
+    return float(((float(baseline_rmse) - float(sr_rmse)) / float(baseline_rmse)) * 100.0)
 
 
 def _edge_distance_grid(height: int, width: int, np: Any) -> Any:

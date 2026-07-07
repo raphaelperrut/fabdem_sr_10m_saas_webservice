@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from dtm_sr.application import (
@@ -104,3 +105,24 @@ def test_metadata_schema_version_present() -> None:
     assert qa["schema_version"] == QA_REPORT_SCHEMA_VERSION
     assert metadata["associated_reports"]["qa_report"] == "qa_report.json"
     assert metadata["checksums"]["fabdem_sr_10m.tif"] == "a" * 64
+
+
+def test_qa_report_contains_scientific_validation() -> None:
+    request = replace(
+        _request(),
+        scientific_validation={
+            "available": True,
+            "decision": "different_from_interpolation",
+            "sample_count": 100,
+            "interpolation_difference": {
+                "bicubic": {"p95_abs_delta_m": 1.25},
+            },
+        },
+    )
+
+    reports = QAReportBuilder().build(request)
+    metadata = json.loads(reports.metadata.content.decode("utf-8"))
+    qa = json.loads(reports.qa_report.content.decode("utf-8"))
+
+    assert qa["scientific_validation"]["decision"] == "different_from_interpolation"
+    assert metadata["scientific_validation"]["sample_count"] == 100

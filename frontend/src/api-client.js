@@ -35,6 +35,9 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
     createJob(file, options = {}) {
       const formData = new FormData();
       formData.append("file", file);
+      if (options.referenceFile) {
+        formData.append("reference_file", options.referenceFile);
+      }
       appendOptional(formData, "sentinel_temporal_start", options.sentinelTemporalStart);
       appendOptional(formData, "sentinel_temporal_end", options.sentinelTemporalEnd);
       appendOptional(

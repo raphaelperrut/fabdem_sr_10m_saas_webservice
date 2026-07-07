@@ -136,6 +136,7 @@ class RealPipelineExecutionRequest:
     stac_aoi_override: AreaOfInterest | None = None
     processing_aoi_override: AreaOfInterest | None = None
     execution_config_override: RealPipelineExecutionConfig | None = None
+    reference_dem_path: Path | None = None
 
 
 @dataclass(frozen=True, slots=True)

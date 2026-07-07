@@ -69,6 +69,8 @@ export function renderUploadForm(root, state) {
       <form id="job-upload-form">
         <label for="raster-file">Arquivo de entrada</label>
         <input id="raster-file" name="file" type="file" accept=".tif,.tiff" required />
+        <label for="reference-dem-file">MDT de referencia para QA (opcional)</label>
+        <input id="reference-dem-file" name="referenceFile" type="file" accept=".tif,.tiff" />
         <div class="sentinel-options">
           <label for="sentinel-temporal-start">Início Sentinel-2</label>
           <input id="sentinel-temporal-start" name="sentinelTemporalStart" type="date" />
@@ -341,6 +343,7 @@ function renderResultPreviewMarkup(artifacts, apiClient, previewUrl = null) {
 function renderMetadataPanelMarkup(metadata, qaReport) {
   const grid = extractGrid(metadata, qaReport);
   const warnings = extractWarnings(metadata, qaReport);
+  const scientific = extractScientificValidation(metadata, qaReport);
   const areaLabel = grid.area_square_meters ? `${formatNumber(grid.area_square_meters)} m²` : "não registrado";
   const resolutionLabel = grid.resolution ? grid.resolution.join(" × ") : "não registrada";
   const crsLabel = grid.crs || "não registrado";
@@ -353,6 +356,7 @@ function renderMetadataPanelMarkup(metadata, qaReport) {
         <div><dt>Área</dt><dd>${escapeHtml(areaLabel)}</dd></div>
         <div><dt>Resolução</dt><dd>${escapeHtml(resolutionLabel)}</dd></div>
         <div><dt>CRS</dt><dd>${escapeHtml(crsLabel)}</dd></div>
+        <div><dt>QA SR</dt><dd>${escapeHtml(scientific)}</dd></div>
       </dl>
       <aside class="warnings preview-warnings">
         <h4>Warnings antes do download</h4>
@@ -376,6 +380,24 @@ function extractGrid(metadata, qaReport) {
     resolution,
     crs: grid.crs,
   };
+}
+
+function extractScientificValidation(metadata, qaReport) {
+  const scientific =
+    qaReport?.scientific_validation ||
+    metadata?.scientific_validation ||
+    metadata?.model?.metadata?.scientific_validation;
+  if (!scientific?.available) return "nao calculado";
+  const decision = scientific.decision || "sem decisao";
+  const p95 = scientific.interpolation_difference?.bicubic?.p95_abs_delta_m;
+  const samples = scientific.sample_count;
+  const suffix = Number.isFinite(Number(p95))
+    ? `; P95 vs bicubica ${Number(p95).toFixed(2)} m`
+    : "";
+  const sampleSuffix = Number.isFinite(Number(samples))
+    ? `; ${formatNumber(samples)} amostras`
+    : "";
+  return `${decision}${suffix}${sampleSuffix}`;
 }
 
 function extractWarnings(metadata, qaReport) {

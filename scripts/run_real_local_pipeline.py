@@ -30,6 +30,14 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument("--fabdem-path", required=True, help="Input FABDEM GeoTIFF path.")
     parser.add_argument(
+        "--reference-dem-path",
+        default=os.environ.get("REFERENCE_DEM_PATH"),
+        help=(
+            "Optional independent reference DEM/MDT GeoTIFF for QA benchmark against SR, "
+            "bilinear and bicubic outputs."
+        ),
+    )
+    parser.add_argument(
         "--checkpoint",
         default=os.environ.get("MODEL_CHECKPOINT_PATH") or os.environ.get("MODEL_PATH"),
         required=(os.environ.get("MODEL_CHECKPOINT_PATH") or os.environ.get("MODEL_PATH")) is None,
@@ -139,6 +147,7 @@ def main() -> int:
         config = RealLocalPipelineConfig.from_values(
             fabdem_path=Path(args.fabdem_path),
             checkpoint_path=Path(args.checkpoint),
+            reference_dem_path=(Path(args.reference_dem_path) if args.reference_dem_path else None),
             output_dir=Path(args.output_dir),
             device=str(args.device),
             temporal_start=str(args.temporal_start),
