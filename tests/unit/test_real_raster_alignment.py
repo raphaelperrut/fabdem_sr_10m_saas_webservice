@@ -243,15 +243,15 @@ def test_wgs84_wkt_aoi_is_accepted_without_reprojection() -> None:
 
 
 def test_wgs84_wkt_aoi_is_accepted_when_crs_parser_fails(monkeypatch: pytest.MonkeyPatch) -> None:
-    aoi_transform = import_module("dtm_sr.infrastructure.raster.aoi_transform")
-    real_import_module = aoi_transform.import_module
+    crs_utils = import_module("dtm_sr.infrastructure.raster.crs_utils")
+    real_import_module = crs_utils.import_module
 
     def fail_for_rasterio_crs(module_name: str) -> Any:
         if module_name == "rasterio.crs":
             raise RuntimeError("proj database unavailable")
         return real_import_module(module_name)
 
-    monkeypatch.setattr(aoi_transform, "import_module", fail_for_rasterio_crs)
+    monkeypatch.setattr(crs_utils, "import_module", fail_for_rasterio_crs)
     wgs84_wkt = (
         'GEOGCS["WGS 84",DATUM["World Geodetic System 1984",'
         'SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],'
@@ -267,6 +267,38 @@ def test_wgs84_wkt_aoi_is_accepted_when_crs_parser_fails(monkeypatch: pytest.Mon
 
     assert transformed.crs == "EPSG:4326"
     assert transformed.bounds == pytest.approx(aoi.bounds)
+
+
+def test_processing_aoi_accepts_equivalent_wgs84_wkt_source_crs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    crs_utils = import_module("dtm_sr.infrastructure.raster.crs_utils")
+    real_input_alignment = import_module("dtm_sr.infrastructure.raster.real_input_alignment")
+    real_import_module = crs_utils.import_module
+
+    def fail_for_rasterio_crs(module_name: str) -> Any:
+        if module_name == "rasterio.crs":
+            raise RuntimeError("proj database unavailable")
+        return real_import_module(module_name)
+
+    monkeypatch.setattr(crs_utils, "import_module", fail_for_rasterio_crs)
+    wgs84_wkt = (
+        'GEOGCS["WGS 84",DATUM["World Geodetic System 1984",'
+        'SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],'
+        'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],'
+        'AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]'
+    )
+    aoi = AreaOfInterest(
+        bounds=(-55.92, -22.445, -55.740833333333335, -22.265833333333333),
+        crs="EPSG:4326",
+    )
+
+    transformed = real_input_alignment._processing_aoi_bounds_in_source_crs(
+        processing_aoi=aoi,
+        source_crs=wgs84_wkt,
+    )
+
+    assert transformed == pytest.approx(aoi.bounds)
 
 
 def test_missing_fabdem_crs_fails_with_actionable_error() -> None:

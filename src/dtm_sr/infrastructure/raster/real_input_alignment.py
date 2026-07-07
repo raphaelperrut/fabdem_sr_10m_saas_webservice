@@ -26,6 +26,7 @@ from dtm_sr.application.processing.stack_builder import (
 )
 from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, RasterSpec
 from dtm_sr.domain.geospatial import Bounds
+from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent
 
 SENTINEL2_MODEL_BANDS: tuple[str, ...] = ("B02", "B03", "B04", "B08")
 SENTINEL2_MODEL_CHANNEL_BY_BAND: Mapping[str, str] = MappingProxyType(
@@ -487,7 +488,7 @@ def _intersect_bounds(left: Bounds, right: Bounds) -> Bounds | None:
 
 
 def _same_crs(left: str, right: str) -> bool:
-    return left.strip().lower().replace(" ", "") == right.strip().lower().replace(" ", "")
+    return crs_equivalent(left, right)
 
 
 def _align_sentinel_asset(

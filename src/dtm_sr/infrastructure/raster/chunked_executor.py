@@ -31,6 +31,7 @@ from dtm_sr.application.workers.real_pipeline_execution import (
 from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, ProcessingStep, RasterSpec
 from dtm_sr.infrastructure.raster.aoi_transform import transform_aoi_to_wgs84
 from dtm_sr.infrastructure.raster.cog_exporter import CogExporter
+from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent
 
 DEFAULT_MOSAIC_NODATA = -9999.0
 DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS = 32
@@ -945,7 +946,7 @@ def _bounds_polygon(bounds: tuple[float, float, float, float]) -> dict[str, Any]
 
 
 def _same_crs(left: str, right: str) -> bool:
-    return left.strip().lower().replace(" ", "") == right.strip().lower().replace(" ", "")
+    return crs_equivalent(left, right)
 
 
 def _affine_from_grid(grid: GridSpec) -> Any:
