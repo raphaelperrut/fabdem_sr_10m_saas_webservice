@@ -577,6 +577,17 @@ def _reproject_dataset_band(
     code: RasterAlignmentErrorCode,
 ) -> tuple[NumericGrid, MaskGrid]:
     np = _numpy()
+    if dataset.crs is not None and crs_equivalent(str(dataset.crs), target_grid.crs):
+        destination = _read_dataset_band_same_crs(
+            dataset=dataset,
+            target_grid=target_grid,
+            src_nodata=src_nodata,
+            resampling=resampling,
+            np=np,
+        )
+        invalid = np.logical_not(np.isfinite(destination))
+        return _array_to_numeric_grid(destination), _array_to_mask_grid(invalid)
+
     warp = _rasterio_warp()
     destination = np.full((target_grid.height, target_grid.width), np.nan, dtype="float32")
     try:
@@ -609,6 +620,44 @@ def _reproject_dataset_band(
     values = _array_to_numeric_grid(destination)
     mask = _array_to_mask_grid(invalid)
     return values, mask
+
+
+def _read_dataset_band_same_crs(
+    *,
+    dataset: Any,
+    target_grid: GridSpec,
+    src_nodata: float | None,
+    resampling: str,
+    np: Any,
+) -> Any:
+    windows = import_module("rasterio.windows")
+    bounds = _grid_bounds(target_grid)
+    window = windows.from_bounds(*bounds, transform=dataset.transform)
+    fill_value = src_nodata if src_nodata is not None else np.nan
+    values = dataset.read(
+        1,
+        window=window,
+        out_shape=(int(target_grid.height), int(target_grid.width)),
+        boundless=True,
+        fill_value=fill_value,
+        out_dtype="float32",
+        resampling=_resampling(resampling),
+    )
+    if src_nodata is not None:
+        values = np.where(values == src_nodata, np.nan, values).astype("float32")
+    return values
+
+
+def _grid_bounds(grid: GridSpec) -> tuple[float, float, float, float]:
+    pixel_width, _, origin_x, _, pixel_height, origin_y = grid.transform
+    x2 = float(origin_x) + (float(pixel_width) * int(grid.width))
+    y2 = float(origin_y) + (float(pixel_height) * int(grid.height))
+    return (
+        min(float(origin_x), x2),
+        min(float(origin_y), y2),
+        max(float(origin_x), x2),
+        max(float(origin_y), y2),
+    )
 
 
 def _raster_spec_from_dataset(dataset: Any) -> RasterSpec:

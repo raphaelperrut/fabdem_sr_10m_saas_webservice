@@ -192,6 +192,31 @@ def test_wgs84_wkt_fabdem_reader_normalizes_target_grid_crs(tmp_path: Path) -> N
     assert result.target_grid.crs == "EPSG:4326"
 
 
+def test_wgs84_wkt_fabdem_reader_resamples_without_warp(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_input_alignment = import_module("dtm_sr.infrastructure.raster.real_input_alignment")
+    fabdem_path = tmp_path / "fabdem_wgs84_wkt_no_warp.tif"
+    _write_geographic_geotiff(
+        fabdem_path,
+        [[100.0, 101.0], [102.0, 103.0]],
+        nodata=-9999.0,
+        crs=WGS84_WKT,
+    )
+
+    def fail_if_warp_is_requested() -> Any:
+        raise RuntimeError("warp should not be needed for equivalent CRS resampling")
+
+    monkeypatch.setattr(real_input_alignment, "_rasterio_warp", fail_if_warp_is_requested)
+
+    result = read_fabdem(fabdem_path)
+
+    assert result.target_grid.crs == "EPSG:4326"
+    assert result.target_grid.width > 1
+    assert result.target_grid.height > 1
+
+
 def test_aligned_sentinel_bands_match_target_grid(tmp_path: Path) -> None:
     scene = _scene(tmp_path)
 
@@ -207,7 +232,11 @@ def test_aligned_sentinel_bands_match_target_grid(tmp_path: Path) -> None:
     assert result.ndvi.mask == ((False, False), (False, False))
 
 
-def test_aligned_sentinel_bands_accept_wgs84_wkt_target_grid(tmp_path: Path) -> None:
+def test_aligned_sentinel_bands_accept_wgs84_wkt_target_grid(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_input_alignment = import_module("dtm_sr.infrastructure.raster.real_input_alignment")
     bands: dict[str, BandAsset] = {}
     for band_id in ("B02", "B03", "B04", "B08"):
         path = tmp_path / f"wgs84_{band_id}.tif"
@@ -227,6 +256,11 @@ def test_aligned_sentinel_bands_accept_wgs84_wkt_target_grid(tmp_path: Path) -> 
         height=1,
         resolution=(0.0002777777777777778, 0.0002777777777777778),
     )
+
+    def fail_if_warp_is_requested() -> Any:
+        raise RuntimeError("warp should not be needed for equivalent CRS resampling")
+
+    monkeypatch.setattr(real_input_alignment, "_rasterio_warp", fail_if_warp_is_requested)
 
     result = align_sentinel2_scene(scene=scene, target_grid=target_grid)
 
