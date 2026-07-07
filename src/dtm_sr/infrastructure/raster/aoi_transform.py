@@ -6,7 +6,11 @@ from importlib import import_module
 from typing import Any
 
 from dtm_sr.domain import AreaOfInterest
-from dtm_sr.infrastructure.raster.crs_utils import is_wgs84_crs, normalize_crs_for_rasterio
+from dtm_sr.infrastructure.raster.crs_utils import (
+    ensure_rasterio_proj_data,
+    is_wgs84_crs,
+    normalize_crs_for_rasterio,
+)
 from dtm_sr.infrastructure.raster.real_input_alignment import (
     RasterAlignmentError,
     RasterAlignmentErrorCode,
@@ -94,6 +98,7 @@ def _missing_crs_error(aoi: AreaOfInterest) -> RasterAlignmentError:
 
 def _rasterio_warp_for_aoi_transform() -> Any:
     try:
+        ensure_rasterio_proj_data()
         return import_module("rasterio.warp")
     except ImportError as exc:  # pragma: no cover - depends on optional environment
         raise RasterAlignmentError(

@@ -10,6 +10,7 @@ from typing import Any
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ModelOutput, ModelOutputExportResult
 from dtm_sr.domain import GridSpec
+from dtm_sr.infrastructure.raster.crs_utils import ensure_rasterio_proj_data
 
 DEFAULT_COG_OUTPUT_FILENAME = "fabdem_sr_10m.tif"
 DEFAULT_COG_OUTPUT_CONTENT_TYPE = "image/tiff; application=geotiff; profile=cloud-optimized"
@@ -249,6 +250,7 @@ class CogExporter:
 def _load_raster_dependencies() -> tuple[Any, Any, Any]:
     try:
         rasterio_module: Any = import_module("rasterio")
+        ensure_rasterio_proj_data(rasterio_module)
         transform_module: Any = import_module("rasterio.transform")
         numpy_module: Any = import_module("numpy")
     except ImportError as exc:  # pragma: no cover - exercised without geo extras installed.

@@ -31,7 +31,11 @@ from dtm_sr.application.workers.real_pipeline_execution import (
 from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, ProcessingStep, RasterSpec
 from dtm_sr.infrastructure.raster.aoi_transform import transform_aoi_to_wgs84
 from dtm_sr.infrastructure.raster.cog_exporter import CogExporter
-from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent, normalize_crs_for_rasterio
+from dtm_sr.infrastructure.raster.crs_utils import (
+    crs_equivalent,
+    ensure_rasterio_proj_data,
+    normalize_crs_for_rasterio,
+)
 
 DEFAULT_MOSAIC_NODATA = -9999.0
 DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS = 32
@@ -984,7 +988,9 @@ def _raise_if_canceled(
 
 def _rasterio() -> Any:
     try:
-        return import_module("rasterio")
+        rasterio = import_module("rasterio")
+        ensure_rasterio_proj_data(rasterio)
+        return rasterio
     except ImportError as exc:  # pragma: no cover - depends on optional geo extra.
         raise _chunk_error(
             "Rasterio is required for spatial chunked real pipeline execution.",
@@ -994,6 +1000,7 @@ def _rasterio() -> Any:
 
 def _rasterio_warp() -> Any:
     try:
+        ensure_rasterio_proj_data()
         return import_module("rasterio.warp")
     except ImportError as exc:  # pragma: no cover - depends on optional geo extra.
         raise _chunk_error(

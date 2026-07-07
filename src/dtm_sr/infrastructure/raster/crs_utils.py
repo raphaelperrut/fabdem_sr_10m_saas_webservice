@@ -2,9 +2,30 @@
 
 from __future__ import annotations
 
+import os
 from importlib import import_module
+from pathlib import Path
+from typing import Any
 
 WGS84_ALIASES = {"epsg:4326", "ogc:crs84", "crs84"}
+
+
+def ensure_rasterio_proj_data(rasterio_module: Any | None = None) -> None:
+    """Point GDAL/PROJ at Rasterio's bundled proj.db when it is available."""
+    module = rasterio_module or import_module("rasterio")
+    proj_data = _rasterio_proj_data_path(module)
+    if proj_data is None:
+        return
+
+    proj_data_path = str(proj_data)
+    os.environ["PROJ_DATA"] = proj_data_path
+    os.environ["PROJ_LIB"] = proj_data_path
+    try:
+        rasterio_env = import_module("rasterio.env")
+        rasterio_env.set_gdal_config("PROJ_DATA", proj_data_path)
+        rasterio_env.set_gdal_config("PROJ_LIB", proj_data_path)
+    except Exception:
+        return
 
 
 def crs_equivalent(left: str, right: str) -> bool:
@@ -19,6 +40,7 @@ def crs_equivalent(left: str, right: str) -> bool:
         return True
 
     try:
+        ensure_rasterio_proj_data()
         crs_module = import_module("rasterio.crs")
         left_crs = crs_module.CRS.from_user_input(left)
         right_crs = crs_module.CRS.from_user_input(right)
@@ -36,6 +58,7 @@ def is_wgs84_crs(source_crs: str) -> bool:
         return True
 
     try:
+        ensure_rasterio_proj_data()
         crs_module = import_module("rasterio.crs")
         crs = crs_module.CRS.from_user_input(source_crs)
         return bool(crs.to_epsg() == 4326 or crs == crs_module.CRS.from_epsg(4326))
@@ -55,6 +78,16 @@ def _normalize_crs_text(source_crs: str) -> str:
     return source_crs.strip().lower().replace(" ", "")
 
 
+def _rasterio_proj_data_path(rasterio_module: Any) -> Path | None:
+    module_file = getattr(rasterio_module, "__file__", None)
+    if not module_file:
+        return None
+    candidate = Path(module_file).resolve().parent / "proj_data"
+    if (candidate / "proj.db").exists():
+        return candidate
+    return None
+
+
 def _looks_like_wgs84_geographic_wkt(source_crs: str) -> bool:
     normalized = _normalize_crs_text(source_crs)
     return (
@@ -66,4 +99,10 @@ def _looks_like_wgs84_geographic_wkt(source_crs: str) -> bool:
     )
 
 
-__all__ = ["WGS84_ALIASES", "crs_equivalent", "is_wgs84_crs", "normalize_crs_for_rasterio"]
+__all__ = [
+    "WGS84_ALIASES",
+    "crs_equivalent",
+    "ensure_rasterio_proj_data",
+    "is_wgs84_crs",
+    "normalize_crs_for_rasterio",
+]

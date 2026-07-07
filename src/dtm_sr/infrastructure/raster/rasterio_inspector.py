@@ -12,6 +12,7 @@ from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import RasterBandStatistics, RasterInspection, RasterInspector
 from dtm_sr.domain import NodataPolicy, RasterSpec
 from dtm_sr.domain.errors import DomainError
+from dtm_sr.infrastructure.raster.crs_utils import ensure_rasterio_proj_data
 
 
 class CrsLike(Protocol):
@@ -89,6 +90,7 @@ class RasterioRasterInspector(RasterInspector):
 def _default_rasterio_open(path: Path) -> AbstractContextManager[RasterDataset]:
     try:
         rasterio_module = import_module("rasterio")
+        ensure_rasterio_proj_data(rasterio_module)
     except ImportError as exc:  # pragma: no cover - depends on optional environment
         raise ApplicationError(
             ApplicationErrorCode.INVALID_RASTER,

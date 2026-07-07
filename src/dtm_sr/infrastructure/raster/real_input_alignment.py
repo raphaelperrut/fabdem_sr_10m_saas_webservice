@@ -26,7 +26,11 @@ from dtm_sr.application.processing.stack_builder import (
 )
 from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, RasterSpec
 from dtm_sr.domain.geospatial import Bounds
-from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent, normalize_crs_for_rasterio
+from dtm_sr.infrastructure.raster.crs_utils import (
+    crs_equivalent,
+    ensure_rasterio_proj_data,
+    normalize_crs_for_rasterio,
+)
 
 SENTINEL2_MODEL_BANDS: tuple[str, ...] = ("B02", "B03", "B04", "B08")
 SENTINEL2_MODEL_CHANNEL_BY_BAND: Mapping[str, str] = MappingProxyType(
@@ -731,7 +735,9 @@ def _resampling(name: str) -> Any:
 
 def _rasterio() -> Any:
     try:
-        return import_module("rasterio")
+        rasterio = import_module("rasterio")
+        ensure_rasterio_proj_data(rasterio)
+        return rasterio
     except ImportError as exc:  # pragma: no cover - depends on optional environment
         raise RasterAlignmentError(
             RasterAlignmentErrorCode.OPTIONAL_DEPENDENCY_MISSING,
@@ -744,6 +750,7 @@ def _rasterio() -> Any:
 
 def _rasterio_warp() -> Any:
     try:
+        ensure_rasterio_proj_data()
         return import_module("rasterio.warp")
     except ImportError as exc:  # pragma: no cover - depends on optional environment
         raise RasterAlignmentError(

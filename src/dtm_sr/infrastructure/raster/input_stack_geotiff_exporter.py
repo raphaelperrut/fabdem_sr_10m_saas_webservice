@@ -12,6 +12,7 @@ from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.model_contracts import ModelInputSchema, load_default_input_schema
 from dtm_sr.application.ports import InputStackChannelStatistics, InputStackExportResult
 from dtm_sr.application.processing import InputStack, StackChannel
+from dtm_sr.infrastructure.raster.crs_utils import ensure_rasterio_proj_data
 
 DEFAULT_INPUT_STACK_FILENAME = "input_stack_10m.tif"
 DEFAULT_INPUT_STACK_CONTENT_TYPE = "image/tiff; application=geotiff"
@@ -49,8 +50,11 @@ class RasterioInputStackGeoTiffExporter:
         """Write stack to an in-memory multiband GeoTIFF and return bytes."""
         _ensure_stack_matches_schema(stack, self._schema)
         try:
-            from rasterio import MemoryFile
-            from rasterio.transform import Affine
+            rasterio_module: Any = import_module("rasterio")
+            ensure_rasterio_proj_data(rasterio_module)
+            transform_module: Any = import_module("rasterio.transform")
+            memory_file_type = rasterio_module.MemoryFile
+            affine_type = transform_module.Affine
         except ImportError as exc:  # pragma: no cover - exercised only without rasterio installed
             raise ApplicationError(
                 ApplicationErrorCode.INPUT_STACK_EXPORT_ERROR,
@@ -66,7 +70,7 @@ class RasterioInputStackGeoTiffExporter:
             "count": len(stack.channels),
             "dtype": self._options.dtype,
             "crs": stack.target_grid.crs,
-            "transform": Affine(*stack.target_grid.transform),
+            "transform": affine_type(*stack.target_grid.transform),
             "compress": self._options.compress,
             "tiled": self._options.tiled,
         }
@@ -74,7 +78,7 @@ class RasterioInputStackGeoTiffExporter:
         tags = band_tags_for_stack(stack, self._schema)
 
         try:
-            with MemoryFile() as memory_file:
+            with memory_file_type() as memory_file:
                 with memory_file.open(**profile) as dataset:
                     for band_index, channel in enumerate(stack.channels, start=1):
                         dataset.write(_grid_to_float32_array(channel.values), band_index)

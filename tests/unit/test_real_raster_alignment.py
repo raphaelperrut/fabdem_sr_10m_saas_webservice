@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import date
 from importlib import import_module
 from pathlib import Path
@@ -21,6 +22,7 @@ from dtm_sr.infrastructure.raster import (
     read_fabdem,
     transform_aoi_to_wgs84,
 )
+from dtm_sr.infrastructure.raster.crs_utils import ensure_rasterio_proj_data
 
 rasterio = cast(Any, pytest.importorskip("rasterio"))
 np = cast(Any, pytest.importorskip("numpy"))
@@ -48,6 +50,7 @@ def _write_geotiff(
     pixel_size: float = 10.0,
     nodata: float | None = None,
 ) -> None:
+    ensure_rasterio_proj_data(rasterio)
     data = np.array(values, dtype="float32")
     transform = rasterio.transform.from_origin(500_000.0, 7_500_000.0, pixel_size, pixel_size)
     with rasterio.open(
@@ -73,6 +76,7 @@ def _write_geographic_geotiff(
     nodata: float | None = None,
     crs: str = "EPSG:4326",
 ) -> None:
+    ensure_rasterio_proj_data(rasterio)
     data = np.array(values, dtype="float32")
     transform = rasterio.transform.from_origin(
         -55.9,
@@ -147,6 +151,20 @@ def test_fabdem_reader_produces_dem_base_channel(tmp_path: Path) -> None:
     assert len(result.dem_base.values) == 4
     assert len(result.dem_base.values[0]) == 4
     assert any(any(row) for row in result.dem_base.invalid_mask)
+
+
+def test_rasterio_proj_data_is_forced_to_bundled_database(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("PROJ_DATA", "C:/invalid/proj_data")
+    monkeypatch.setenv("PROJ_LIB", "C:/invalid/proj_lib")
+    expected = Path(rasterio.__file__).resolve().parent / "proj_data"
+
+    ensure_rasterio_proj_data(rasterio)
+
+    assert expected.joinpath("proj.db").exists()
+    assert str(expected) == os.environ["PROJ_DATA"]
+    assert str(expected) == os.environ["PROJ_LIB"]
 
 
 def test_geographic_fabdem_reader_uses_degree_target_pixels_without_huge_extent(
