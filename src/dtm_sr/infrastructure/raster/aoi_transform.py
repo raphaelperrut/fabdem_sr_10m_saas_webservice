@@ -85,6 +85,8 @@ def _float_bounds(bounds: tuple[float, float, float, float]) -> tuple[float, flo
 def _is_wgs84_crs(source_crs: str) -> bool:
     if source_crs.lower() in _WGS84_ALIASES:
         return True
+    if _looks_like_wgs84_geographic_wkt(source_crs):
+        return True
 
     try:
         crs_module = import_module("rasterio.crs")
@@ -92,6 +94,17 @@ def _is_wgs84_crs(source_crs: str) -> bool:
         return bool(crs.to_epsg() == 4326 or crs == crs_module.CRS.from_epsg(4326))
     except Exception:
         return False
+
+
+def _looks_like_wgs84_geographic_wkt(source_crs: str) -> bool:
+    normalized = source_crs.lower().replace(" ", "")
+    return (
+        normalized.startswith("geogcs[")
+        and '"wgs84"' in normalized
+        and '"worldgeodeticsystem1984"' in normalized
+        and 'spheroid["wgs84",6378137' in normalized
+        and 'unit["degree"' in normalized
+    )
 
 
 def _missing_crs_error(aoi: AreaOfInterest) -> RasterAlignmentError:

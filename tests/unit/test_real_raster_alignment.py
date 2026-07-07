@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from importlib import import_module
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, cast
@@ -224,6 +225,33 @@ def test_fabdem_projected_aoi_transforms_to_wgs84_for_stac_query() -> None:
 
 
 def test_wgs84_wkt_aoi_is_accepted_without_reprojection() -> None:
+    wgs84_wkt = (
+        'GEOGCS["WGS 84",DATUM["World Geodetic System 1984",'
+        'SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],'
+        'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],'
+        'AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]'
+    )
+    aoi = AreaOfInterest(
+        bounds=(-55.92, -22.811944444444443, -55.475833333333334, -22.265833333333333),
+        crs=wgs84_wkt,
+    )
+
+    transformed = transform_aoi_to_wgs84(aoi)
+
+    assert transformed.crs == "EPSG:4326"
+    assert transformed.bounds == pytest.approx(aoi.bounds)
+
+
+def test_wgs84_wkt_aoi_is_accepted_when_crs_parser_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    aoi_transform = import_module("dtm_sr.infrastructure.raster.aoi_transform")
+    real_import_module = aoi_transform.import_module
+
+    def fail_for_rasterio_crs(module_name: str) -> Any:
+        if module_name == "rasterio.crs":
+            raise RuntimeError("proj database unavailable")
+        return real_import_module(module_name)
+
+    monkeypatch.setattr(aoi_transform, "import_module", fail_for_rasterio_crs)
     wgs84_wkt = (
         'GEOGCS["WGS 84",DATUM["World Geodetic System 1984",'
         'SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],'
