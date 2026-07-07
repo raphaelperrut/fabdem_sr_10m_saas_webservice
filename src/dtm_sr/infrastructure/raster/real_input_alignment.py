@@ -26,7 +26,7 @@ from dtm_sr.application.processing.stack_builder import (
 )
 from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, RasterSpec
 from dtm_sr.domain.geospatial import Bounds
-from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent
+from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent, normalize_crs_for_rasterio
 
 SENTINEL2_MODEL_BANDS: tuple[str, ...] = ("B02", "B03", "B04", "B08")
 SENTINEL2_MODEL_CHANNEL_BY_BAND: Mapping[str, str] = MappingProxyType(
@@ -453,8 +453,8 @@ def _processing_aoi_bounds_in_source_crs(
         return processing_aoi.bounds
     try:
         transformed = _rasterio_warp().transform_bounds(
-            processing_aoi.crs,
-            source_crs,
+            normalize_crs_for_rasterio(processing_aoi.crs),
+            normalize_crs_for_rasterio(source_crs),
             processing_aoi.min_x,
             processing_aoi.min_y,
             processing_aoi.max_x,
@@ -584,10 +584,10 @@ def _reproject_dataset_band(
             source=_rasterio().band(dataset, 1),
             destination=destination,
             src_transform=dataset.transform,
-            src_crs=dataset.crs,
+            src_crs=_dataset_crs_for_warp(dataset),
             src_nodata=src_nodata,
             dst_transform=_affine_from_grid(target_grid),
-            dst_crs=target_grid.crs,
+            dst_crs=normalize_crs_for_rasterio(target_grid.crs),
             dst_nodata=np.nan,
             resampling=_resampling(resampling),
         )
@@ -612,7 +612,7 @@ def _reproject_dataset_band(
 
 
 def _raster_spec_from_dataset(dataset: Any) -> RasterSpec:
-    crs = "" if dataset.crs is None else str(dataset.crs)
+    crs = "" if dataset.crs is None else normalize_crs_for_rasterio(str(dataset.crs))
     transform = dataset.transform
     bounds = dataset.bounds
     nodata_value = _dataset_nodata(dataset)
@@ -656,6 +656,12 @@ def _array_to_mask_grid(array: Any) -> MaskGrid:
 def _dataset_nodata(dataset: Any) -> float | None:
     nodata = getattr(dataset, "nodata", None)
     return float(nodata) if nodata is not None else None
+
+
+def _dataset_crs_for_warp(dataset: Any) -> str:
+    if dataset.crs is None:
+        return ""
+    return normalize_crs_for_rasterio(str(dataset.crs))
 
 
 def _asset_or_dataset_nodata(asset: BandAsset, dataset: Any) -> float | None:

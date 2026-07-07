@@ -6,7 +6,7 @@ from importlib import import_module
 from typing import Any
 
 from dtm_sr.domain import AreaOfInterest
-from dtm_sr.infrastructure.raster.crs_utils import is_wgs84_crs
+from dtm_sr.infrastructure.raster.crs_utils import is_wgs84_crs, normalize_crs_for_rasterio
 from dtm_sr.infrastructure.raster.real_input_alignment import (
     RasterAlignmentError,
     RasterAlignmentErrorCode,
@@ -50,7 +50,7 @@ def transform_aoi_to_wgs84(
     warp = _rasterio_warp_for_aoi_transform()
     try:
         min_lon, min_lat, max_lon, max_lat = warp.transform_bounds(
-            source_crs,
+            normalize_crs_for_rasterio(source_crs),
             STAC_WGS84_CRS,
             float(aoi.min_x),
             float(aoi.min_y),

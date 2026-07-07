@@ -26,6 +26,12 @@ rasterio = cast(Any, pytest.importorskip("rasterio"))
 np = cast(Any, pytest.importorskip("numpy"))
 
 VALID_CRS = "EPSG:31983"
+WGS84_WKT = (
+    'GEOGCS["WGS 84",DATUM["World Geodetic System 1984",'
+    'SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],'
+    'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],'
+    'AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]'
+)
 TARGET_GRID_2X2 = GridSpec(
     crs=VALID_CRS,
     transform=(10.0, 0.0, 500_000.0, 0.0, -10.0, 7_500_000.0),
@@ -65,6 +71,7 @@ def _write_geographic_geotiff(
     *,
     pixel_size_degrees: float = 0.0002777777777777778,
     nodata: float | None = None,
+    crs: str = "EPSG:4326",
 ) -> None:
     data = np.array(values, dtype="float32")
     transform = rasterio.transform.from_origin(
@@ -81,7 +88,7 @@ def _write_geographic_geotiff(
         width=data.shape[1],
         count=1,
         dtype="float32",
-        crs="EPSG:4326",
+        crs=crs,
         transform=transform,
         nodata=nodata,
     ) as dataset:
@@ -170,6 +177,21 @@ def test_geographic_fabdem_reader_uses_degree_target_pixels_without_huge_extent(
     assert source_bounds[3] - covered_bounds[1] < 0.002
 
 
+def test_wgs84_wkt_fabdem_reader_normalizes_target_grid_crs(tmp_path: Path) -> None:
+    fabdem_path = tmp_path / "fabdem_wgs84_wkt.tif"
+    _write_geographic_geotiff(
+        fabdem_path,
+        [[100.0]],
+        nodata=-9999.0,
+        crs=WGS84_WKT,
+    )
+
+    result = read_fabdem(fabdem_path)
+
+    assert result.raster_spec.crs == "EPSG:4326"
+    assert result.target_grid.crs == "EPSG:4326"
+
+
 def test_aligned_sentinel_bands_match_target_grid(tmp_path: Path) -> None:
     scene = _scene(tmp_path)
 
@@ -183,6 +205,34 @@ def test_aligned_sentinel_bands_match_target_grid(tmp_path: Path) -> None:
         assert len(band.invalid_mask[0]) == TARGET_GRID_2X2.width
     assert result.ndvi.values[0][0] == pytest.approx((1300.0 - 1000.0) / (1300.0 + 1000.0))
     assert result.ndvi.mask == ((False, False), (False, False))
+
+
+def test_aligned_sentinel_bands_accept_wgs84_wkt_target_grid(tmp_path: Path) -> None:
+    bands: dict[str, BandAsset] = {}
+    for band_id in ("B02", "B03", "B04", "B08"):
+        path = tmp_path / f"wgs84_{band_id}.tif"
+        _write_geographic_geotiff(path, [[1200.0]], nodata=0.0)
+        bands[band_id] = _band_asset(band_id, path)
+    scene = SceneMetadata(
+        provider="fixture",
+        scene_id="S2_WGS84_FIXTURE",
+        acquired_at=date(2024, 8, 1),
+        cloud_cover_percent=2.0,
+        bands=bands,
+    )
+    target_grid = GridSpec(
+        crs=WGS84_WKT,
+        transform=(0.0002777777777777778, 0.0, -55.9, 0.0, -0.0002777777777777778, -22.8),
+        width=1,
+        height=1,
+        resolution=(0.0002777777777777778, 0.0002777777777777778),
+    )
+
+    result = align_sentinel2_scene(scene=scene, target_grid=target_grid)
+
+    assert result.blue.grid == target_grid
+    assert len(result.blue.values) == 1
+    assert len(result.blue.values[0]) == 1
 
 
 def test_real_stack_builder_receives_7_aligned_channels(tmp_path: Path) -> None:

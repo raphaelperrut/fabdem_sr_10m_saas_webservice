@@ -31,7 +31,7 @@ from dtm_sr.application.workers.real_pipeline_execution import (
 from dtm_sr.domain import AreaOfInterest, GridSpec, NodataPolicy, ProcessingStep, RasterSpec
 from dtm_sr.infrastructure.raster.aoi_transform import transform_aoi_to_wgs84
 from dtm_sr.infrastructure.raster.cog_exporter import CogExporter
-from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent
+from dtm_sr.infrastructure.raster.crs_utils import crs_equivalent, normalize_crs_for_rasterio
 
 DEFAULT_MOSAIC_NODATA = -9999.0
 DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS = 32
@@ -213,7 +213,7 @@ def _fabdem_aoi_wgs84(path: Path) -> AreaOfInterest:
                 float(dataset.bounds.right),
                 float(dataset.bounds.top),
             ),
-            crs=str(dataset.crs),
+            crs=normalize_crs_for_rasterio(str(dataset.crs)),
         )
     return transform_aoi_to_wgs84(source)
 
@@ -229,7 +229,7 @@ def _fabdem_target_grid(path: Path) -> GridSpec:
         transform = dataset.transform
         bounds = dataset.bounds
         raster_spec = RasterSpec(
-            crs=str(dataset.crs),
+            crs=normalize_crs_for_rasterio(str(dataset.crs)),
             transform=(
                 float(transform.a),
                 float(transform.b),
@@ -400,10 +400,10 @@ def _burn_chunk_by_quality(
         source=source,
         destination=destination,
         src_transform=dataset.transform,
-        src_crs=dataset.crs,
+        src_crs=normalize_crs_for_rasterio(str(dataset.crs)),
         src_nodata=nodata,
         dst_transform=target_transform,
-        dst_crs=target_grid.crs,
+        dst_crs=normalize_crs_for_rasterio(target_grid.crs),
         dst_nodata=nodata,
         resampling=enums.Resampling.nearest,
     )
@@ -411,10 +411,10 @@ def _burn_chunk_by_quality(
         source=source_score,
         destination=destination_score,
         src_transform=dataset.transform,
-        src_crs=dataset.crs,
+        src_crs=normalize_crs_for_rasterio(str(dataset.crs)),
         src_nodata=-1.0,
         dst_transform=target_transform,
-        dst_crs=target_grid.crs,
+        dst_crs=normalize_crs_for_rasterio(target_grid.crs),
         dst_nodata=-1.0,
         resampling=enums.Resampling.nearest,
     )
@@ -478,7 +478,7 @@ def _repair_mosaic_with_reference_dem(
         source_nodata = float(source.nodata) if source.nodata is not None else nodata
         with vrt_module.WarpedVRT(
             source,
-            crs=target_grid.crs,
+            crs=normalize_crs_for_rasterio(target_grid.crs),
             transform=_affine_from_grid(target_grid),
             width=target_grid.width,
             height=target_grid.height,
@@ -571,7 +571,7 @@ def _build_scientific_validation(
         with (
             vrt_module.WarpedVRT(
                 source,
-                crs=target_grid.crs,
+                crs=normalize_crs_for_rasterio(target_grid.crs),
                 transform=_affine_from_grid(target_grid),
                 width=target_grid.width,
                 height=target_grid.height,
@@ -581,7 +581,7 @@ def _build_scientific_validation(
             ) as bilinear_vrt,
             vrt_module.WarpedVRT(
                 source,
-                crs=target_grid.crs,
+                crs=normalize_crs_for_rasterio(target_grid.crs),
                 transform=_affine_from_grid(target_grid),
                 width=target_grid.width,
                 height=target_grid.height,
@@ -723,7 +723,7 @@ def _reference_vrt_context(
         source_nodata = float(source.nodata) if source.nodata is not None else nodata
         with vrt_module.WarpedVRT(
             source,
-            crs=target_grid.crs,
+            crs=normalize_crs_for_rasterio(target_grid.crs),
             transform=_affine_from_grid(target_grid),
             width=target_grid.width,
             height=target_grid.height,
@@ -913,8 +913,8 @@ def _aoi_bounds_for_crs(aoi: AreaOfInterest, target_crs: str) -> tuple[float, fl
     if _same_crs(aoi.crs, target_crs):
         return aoi.bounds
     transformed = _rasterio_warp().transform_bounds(
-        aoi.crs,
-        target_crs,
+        normalize_crs_for_rasterio(aoi.crs),
+        normalize_crs_for_rasterio(target_crs),
         aoi.min_x,
         aoi.min_y,
         aoi.max_x,

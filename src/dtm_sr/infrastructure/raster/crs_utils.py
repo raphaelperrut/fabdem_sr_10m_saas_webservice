@@ -43,6 +43,14 @@ def is_wgs84_crs(source_crs: str) -> bool:
         return False
 
 
+def normalize_crs_for_rasterio(source_crs: str) -> str:
+    """Return a stable CRS string for Rasterio/GDAL calls and internal grids."""
+    stripped = source_crs.strip()
+    if is_wgs84_crs(stripped):
+        return "EPSG:4326"
+    return stripped
+
+
 def _normalize_crs_text(source_crs: str) -> str:
     return source_crs.strip().lower().replace(" ", "")
 
@@ -58,4 +66,4 @@ def _looks_like_wgs84_geographic_wkt(source_crs: str) -> bool:
     )
 
 
-__all__ = ["WGS84_ALIASES", "crs_equivalent", "is_wgs84_crs"]
+__all__ = ["WGS84_ALIASES", "crs_equivalent", "is_wgs84_crs", "normalize_crs_for_rasterio"]
