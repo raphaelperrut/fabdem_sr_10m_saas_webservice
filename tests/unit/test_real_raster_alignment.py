@@ -223,6 +223,24 @@ def test_fabdem_projected_aoi_transforms_to_wgs84_for_stac_query() -> None:
     assert -25.0 < max_lat < -5.0
 
 
+def test_wgs84_wkt_aoi_is_accepted_without_reprojection() -> None:
+    wgs84_wkt = (
+        'GEOGCS["WGS 84",DATUM["World Geodetic System 1984",'
+        'SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],'
+        'UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],'
+        'AXIS["Latitude",NORTH],AXIS["Longitude",EAST]]'
+    )
+    aoi = AreaOfInterest(
+        bounds=(-55.92, -22.811944444444443, -55.475833333333334, -22.265833333333333),
+        crs=wgs84_wkt,
+    )
+
+    transformed = transform_aoi_to_wgs84(aoi)
+
+    assert transformed.crs == "EPSG:4326"
+    assert transformed.bounds == pytest.approx(aoi.bounds)
+
+
 def test_missing_fabdem_crs_fails_with_actionable_error() -> None:
     raw_aoi = cast(
         AreaOfInterest,

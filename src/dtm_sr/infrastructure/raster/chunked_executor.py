@@ -373,11 +373,7 @@ def _burn_chunk_by_quality(
     source_edge_distance = _edge_distance_grid(int(dataset.height), int(dataset.width), np)
     edge_region = source_edge_distance <= DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS
     near_zero_artifact = edge_region & (np.abs(source_data) <= near_zero_threshold)
-    source_valid = (
-        np.isfinite(source_data)
-        & (source_data != source_nodata)
-        & ~near_zero_artifact
-    )
+    source_valid = np.isfinite(source_data) & (source_data != source_nodata) & ~near_zero_artifact
     source_bounds = _aoi_bounds_for_crs(chunk_aoi, str(dataset.crs))
     source_mask = features.geometry_mask(
         [_bounds_polygon(source_bounds)],
@@ -571,25 +567,28 @@ def _build_scientific_validation(
 
     with rasterio.open(input_dem_path) as source:
         source_nodata = float(source.nodata) if source.nodata is not None else nodata
-        with vrt_module.WarpedVRT(
-            source,
-            crs=target_grid.crs,
-            transform=_affine_from_grid(target_grid),
-            width=target_grid.width,
-            height=target_grid.height,
-            resampling=enums.Resampling.bilinear,
-            src_nodata=source_nodata,
-            nodata=nodata,
-        ) as bilinear_vrt, vrt_module.WarpedVRT(
-            source,
-            crs=target_grid.crs,
-            transform=_affine_from_grid(target_grid),
-            width=target_grid.width,
-            height=target_grid.height,
-            resampling=enums.Resampling.cubic,
-            src_nodata=source_nodata,
-            nodata=nodata,
-        ) as bicubic_vrt:
+        with (
+            vrt_module.WarpedVRT(
+                source,
+                crs=target_grid.crs,
+                transform=_affine_from_grid(target_grid),
+                width=target_grid.width,
+                height=target_grid.height,
+                resampling=enums.Resampling.bilinear,
+                src_nodata=source_nodata,
+                nodata=nodata,
+            ) as bilinear_vrt,
+            vrt_module.WarpedVRT(
+                source,
+                crs=target_grid.crs,
+                transform=_affine_from_grid(target_grid),
+                width=target_grid.width,
+                height=target_grid.height,
+                resampling=enums.Resampling.cubic,
+                src_nodata=source_nodata,
+                nodata=nodata,
+            ) as bicubic_vrt,
+        ):
             reference_context = (
                 _reference_vrt_context(
                     benchmark_reference_dem_path=benchmark_reference_dem_path,
@@ -811,14 +810,10 @@ def _collect_interpolation_deltas(
                 (sr[reference_valid] - reference[reference_valid]).astype("float64").tolist()
             )
             bilinear_vs_reference.extend(
-                (bilinear[reference_valid] - reference[reference_valid])
-                .astype("float64")
-                .tolist()
+                (bilinear[reference_valid] - reference[reference_valid]).astype("float64").tolist()
             )
             bicubic_vs_reference.extend(
-                (bicubic[reference_valid] - reference[reference_valid])
-                .astype("float64")
-                .tolist()
+                (bicubic[reference_valid] - reference[reference_valid]).astype("float64").tolist()
             )
     return int(np.count_nonzero(valid))
 

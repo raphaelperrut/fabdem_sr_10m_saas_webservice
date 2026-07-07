@@ -44,7 +44,7 @@ def transform_aoi_to_wgs84(
     if not source_crs:
         raise _missing_crs_error(aoi)
 
-    if source_crs.lower() in _WGS84_ALIASES:
+    if _is_wgs84_crs(source_crs):
         return AreaOfInterest(bounds=_float_bounds(aoi.bounds), crs=STAC_WGS84_CRS)
 
     warp = _rasterio_warp_for_aoi_transform()
@@ -80,6 +80,18 @@ def transform_aoi_to_wgs84(
 
 def _float_bounds(bounds: tuple[float, float, float, float]) -> tuple[float, float, float, float]:
     return (float(bounds[0]), float(bounds[1]), float(bounds[2]), float(bounds[3]))
+
+
+def _is_wgs84_crs(source_crs: str) -> bool:
+    if source_crs.lower() in _WGS84_ALIASES:
+        return True
+
+    try:
+        crs_module = import_module("rasterio.crs")
+        crs = crs_module.CRS.from_user_input(source_crs)
+        return bool(crs.to_epsg() == 4326 or crs == crs_module.CRS.from_epsg(4326))
+    except Exception:
+        return False
 
 
 def _missing_crs_error(aoi: AreaOfInterest) -> RasterAlignmentError:

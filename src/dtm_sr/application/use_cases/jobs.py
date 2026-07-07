@@ -141,9 +141,7 @@ class CreateRasterJob:
                     ApplicationErrorCode.INVALID_RASTER,
                     "Reference DEM raster failed validation.",
                     {
-                        "errors": [
-                            issue.as_dict() for issue in reference_validation_report.errors
-                        ],
+                        "errors": [issue.as_dict() for issue in reference_validation_report.errors],
                         "warnings": [
                             issue.as_dict() for issue in reference_validation_report.warnings
                         ],

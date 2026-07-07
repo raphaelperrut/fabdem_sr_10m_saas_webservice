@@ -132,7 +132,7 @@ def create_job(
                         reference_original_filename=reference_upload.original_filename,
                         reference_content_type=reference_upload.content_type,
                     )
-            )
+                )
     return JobCreateResponse.from_dto(result, api_prefix=container.settings.api_prefix)
 
 
