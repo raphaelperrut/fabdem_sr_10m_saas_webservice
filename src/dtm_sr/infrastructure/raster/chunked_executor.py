@@ -271,7 +271,7 @@ def _valid_cached_chunk(path: Path) -> bool:
         return False
     try:
         with _rasterio().open(path) as dataset:
-            return dataset.width > 0 and dataset.height > 0 and dataset.count == 1
+            return bool(dataset.width > 0 and dataset.height > 0 and dataset.count == 1)
     except Exception:
         return False
 
