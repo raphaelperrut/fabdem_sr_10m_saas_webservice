@@ -107,6 +107,9 @@ def _build_satellite_provider(settings: AppSettings) -> SatelliteImageryProvider
                 provider_name=settings.stac_provider_name,
                 max_items=settings.stac_max_items,
                 timeout_seconds=settings.stac_timeout_seconds,
+                retry_max_attempts=settings.stac_retry_max_attempts,
+                retry_initial_delay_seconds=settings.stac_retry_initial_delay_seconds,
+                retry_max_delay_seconds=settings.stac_retry_max_delay_seconds,
             )
         )
 

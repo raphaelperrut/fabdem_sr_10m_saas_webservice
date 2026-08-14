@@ -109,6 +109,7 @@ export function renderJobTimeline(root, job, options = {}) {
   const progressMessage = job?.progress?.message || "";
   const unitsLabel = formatUnits(job?.progress?.completed_units, job?.progress?.total_units);
   const canCancel = ["queued", "running"].includes(status);
+  const canRetry = status === "failed" && Boolean(job?.failure_reason?.retryable);
 
   root.innerHTML = `
     <section class="job-timeline" data-component="job-timeline" aria-live="polite">
@@ -130,6 +131,13 @@ export function renderJobTimeline(root, job, options = {}) {
         canCancel
           ? `<button type="button" data-cancel-job="true" ${options.isCanceling ? "disabled" : ""}>
               ${options.isCanceling ? "Cancelando..." : "Cancelar job"}
+            </button>`
+          : ""
+      }
+      ${
+        canRetry
+          ? `<button type="button" data-retry-job="true" ${options.isRetrying ? "disabled" : ""}>
+              ${options.isRetrying ? "Reenfileirando..." : "Tentar novamente"}
             </button>`
           : ""
       }
@@ -273,9 +281,7 @@ function renderAutoSavePanelMarkup(autoSave = {}) {
   const directoryName = autoSave?.directoryName || "";
   const status = autoSave?.status || "";
   const isSaving = Boolean(autoSave?.isSaving);
-  const destinationLabel = canChooseDirectory
-    ? "Salvar outputs em uma pasta local escolhida"
-    : "Baixar outputs automaticamente pelo navegador";
+  const destinationLabel = "Baixar outputs automaticamente pelo navegador";
 
   return `
     <section class="auto-save-panel" data-component="auto-save-panel">
@@ -293,7 +299,13 @@ function renderAutoSavePanelMarkup(autoSave = {}) {
         data-choose-output-directory="true"
         ${!isEnabled || !canChooseDirectory || isSaving ? "disabled" : ""}
       >
-        ${canChooseDirectory ? (directoryName ? "Trocar pasta" : "Procurar pasta") : "Pasta indisponivel"}
+        ${
+          canChooseDirectory
+            ? directoryName
+              ? "Trocar pasta"
+              : "Selecionar pasta"
+            : "Escolher pasta requer Chrome ou Edge"
+        }
       </button>
       <p class="microcopy">
         ${escapeHtml(
@@ -301,7 +313,7 @@ function renderAutoSavePanelMarkup(autoSave = {}) {
             ? directoryName
               ? `Pasta selecionada: ${directoryName}`
               : "Selecione uma pasta antes do job terminar."
-            : "Este navegador nao permite escolher pasta local; os arquivos serao enviados para os downloads configurados no navegador.",
+            : "O Firefox nao permite que uma aplicacao web escreva em uma pasta escolhida. Use Chrome/Edge para selecionar a pasta, ou configure a pasta de Downloads no navegador.",
         )}
       </p>
       ${status ? `<p class="microcopy">${escapeHtml(status)}</p>` : ""}

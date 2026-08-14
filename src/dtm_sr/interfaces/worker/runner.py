@@ -40,6 +40,7 @@ class WorkerRuntimeConfig:
     export_input_stack: bool = False
     chunk_size_arc_minutes: float = DEFAULT_SPATIAL_CHUNK_SIZE_ARC_MINUTES
     chunk_overlap_arc_seconds: float = DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS
+    chunk_cache_root: Path = Path("var/cache/real_pipeline_chunks")
 
     @classmethod
     def from_env(cls) -> WorkerRuntimeConfig:
@@ -63,6 +64,9 @@ class WorkerRuntimeConfig:
             chunk_overlap_arc_seconds=_non_negative_float_env(
                 "REAL_PIPELINE_CHUNK_OVERLAP_ARC_SECONDS",
                 DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
+            ),
+            chunk_cache_root=Path(
+                os.getenv("REAL_PIPELINE_CHUNK_CACHE_ROOT", "var/cache/real_pipeline_chunks")
             ),
         )
 
@@ -178,6 +182,7 @@ def _build_real_worker(config: WorkerRuntimeConfig, container: AppContainer) -> 
             chunk_size_arc_minutes=config.chunk_size_arc_minutes,
             overlap_arc_seconds=config.chunk_overlap_arc_seconds,
         ),
+        cache_root=config.chunk_cache_root,
     )
     return RealPipelineWorker(
         repository=container.job_repository,

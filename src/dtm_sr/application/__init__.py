@@ -133,6 +133,8 @@ from dtm_sr.application.use_cases import (
     GetJobQuery,
     ListArtifacts,
     ListArtifactsQuery,
+    RetryJob,
+    RetryJobCommand,
     RunSuperResolution,
     RunSuperResolutionCommand,
 )
@@ -188,6 +190,8 @@ __all__ = [
     "QuotaUsage",
     "CancelJob",
     "CancelJobCommand",
+    "RetryJob",
+    "RetryJobCommand",
     "DEFAULT_METADATA_FILENAME",
     "DEFAULT_QA_REPORT_FILENAME",
     "GeneratedQAReports",

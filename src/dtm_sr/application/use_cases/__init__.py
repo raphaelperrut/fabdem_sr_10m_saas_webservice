@@ -13,6 +13,8 @@ from dtm_sr.application.use_cases.jobs import (
     GetJobQuery,
     ListArtifacts,
     ListArtifactsQuery,
+    RetryJob,
+    RetryJobCommand,
 )
 from dtm_sr.application.use_cases.super_resolution import (
     RunSuperResolution,
@@ -34,4 +36,6 @@ __all__ = [
     "GetJobQuery",
     "ListArtifacts",
     "ListArtifactsQuery",
+    "RetryJob",
+    "RetryJobCommand",
 ]

@@ -751,6 +751,14 @@ O `FakePipelineWorker` prova o lifecycle ponta a ponta antes do modelo real e an
 
 O worker muda o job de `queued` para `running`, registra etapas observáveis e finaliza em `succeeded` quando o artifact fake é salvo. Em erro de stack, provider ou modelo, o job vai para `failed` com `FailureReason.code`, mensagem, `retryable` e o `step` em que a falha ocorreu.
 
+No worker real, cada chunk concluído é gravado atomicamente em
+`REAL_PIPELINE_CHUNK_CACHE_ROOT/<job_id>`. O endpoint
+`POST /api/v1/jobs/{job_id}/retry` reenfileira somente falhas marcadas como
+`retryable` e reutiliza os chunks cujo manifesto ainda corresponde ao MDT e às
+opções Sentinel. Consultas STAC transitórias também usam retry exponencial
+limitado por `STAC_RETRY_MAX_ATTEMPTS`, `STAC_RETRY_INITIAL_DELAY_SECONDS` e
+`STAC_RETRY_MAX_DELAY_SECONDS`.
+
 O artifact fake inicial é `fabdem_sr_10m_fake.asc`, um Esri ASCII Grid gerado sem dependências nativas. Esse exportador é temporário para o harness de engenharia; o produto COG definitivo entra em sprint posterior.
 
 

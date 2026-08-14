@@ -1,9 +1,8 @@
 import { createApiClient } from "./api-client.js";
-import { loadRuntimeConfig, saveRuntimeConfig } from "./config.js";
+import { loadRuntimeConfig } from "./config.js";
 import {
   findJsonArtifact,
   findPreviewArtifact,
-  renderApiConfiguration,
   renderErrorState,
   renderJobTimeline,
   renderResultArtifacts,
@@ -22,6 +21,7 @@ const state = {
   qaReport: null,
   previewObjectUrl: null,
   isCancelingJob: false,
+  isRetryingJob: false,
   cleanupResult: null,
   isCleaningTemporaryFiles: false,
   autoSaveOutputs: false,
@@ -36,11 +36,12 @@ const state = {
 
 let apiClient = buildApiClient();
 
-const configRoot = document.querySelector("#config-root");
 const uploadRoot = document.querySelector("#upload-root");
 const timelineRoot = document.querySelector("#timeline-root");
 const resultRoot = document.querySelector("#result-root");
 const errorRoot = document.querySelector("#error-root");
+
+let uploadFormRendered = false;
 
 render();
 
@@ -49,9 +50,15 @@ function buildApiClient() {
 }
 
 function render() {
-  renderApiConfiguration(configRoot, state.config);
-  renderUploadForm(uploadRoot, state);
-  renderJobTimeline(timelineRoot, state.job, { isCanceling: state.isCancelingJob });
+  if (!uploadFormRendered) {
+    renderUploadForm(uploadRoot, state);
+    attachUploadHandler();
+    uploadFormRendered = true;
+  }
+  renderJobTimeline(timelineRoot, state.job, {
+    isCanceling: state.isCancelingJob,
+    isRetrying: state.isRetryingJob,
+  });
   renderResultArtifacts(resultRoot, state.artifacts, apiClient, {
     metadata: state.metadata,
     qaReport: state.qaReport,
@@ -67,12 +74,32 @@ function render() {
     },
   });
   renderErrorState(errorRoot, state.error);
-  attachConfigHandler();
-  attachUploadHandler();
   attachCancelHandler();
+  attachRetryHandler();
   attachDownloadHandlers();
   attachAutoSaveHandlers();
   attachCleanupHandler();
+}
+
+function attachRetryHandler() {
+  const button = document.querySelector("[data-retry-job]");
+  if (!button || !state.job?.job_id) return;
+
+  button.addEventListener("click", async () => {
+    state.isRetryingJob = true;
+    state.error = null;
+    render();
+    try {
+      state.job = await apiClient.retryJob(state.job.job_id);
+      state.artifacts = null;
+      startPolling(state.job.job_id);
+    } catch (error) {
+      state.error = error;
+    } finally {
+      state.isRetryingJob = false;
+      render();
+    }
+  });
 }
 
 function attachCancelHandler() {
@@ -99,22 +126,6 @@ function attachCancelHandler() {
   });
 }
 
-function attachConfigHandler() {
-  const form = document.querySelector("#api-config-form");
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const formData = new FormData(form);
-    state.config = {
-      apiBaseUrl: String(formData.get("apiBaseUrl") || "").trim(),
-      apiToken: String(formData.get("apiToken") || "").trim(),
-    };
-    saveRuntimeConfig(state.config);
-    apiClient = buildApiClient();
-    state.error = null;
-    render();
-  });
-}
-
 function attachUploadHandler() {
   const form = document.querySelector("#job-upload-form");
   form.addEventListener("submit", async (event) => {
@@ -124,6 +135,11 @@ function attachUploadHandler() {
     if (!file) return;
 
     state.isSubmitting = true;
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.textContent = "Enviando...";
+    }
     state.error = null;
     state.metadata = null;
     state.qaReport = null;
@@ -152,6 +168,10 @@ function attachUploadHandler() {
       state.error = error;
     } finally {
       state.isSubmitting = false;
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = "Criar job";
+      }
       render();
     }
   });

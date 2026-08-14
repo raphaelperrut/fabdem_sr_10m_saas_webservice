@@ -108,8 +108,7 @@ test("ui_uses_configured_api_base_url", async ({ page }) => {
   await mockSuccessfulFakePipeline(page, requestedUrls, []);
 
   await page.goto("/");
-  await expect(page.getByLabel("API_BASE_URL")).toHaveValue(API_BASE_URL);
-  await expect(page.getByLabel("Token local")).toHaveValue(API_TOKEN);
+  await expect(page.locator('[data-component="api-configuration"]')).toHaveCount(0);
 
   await page.getByLabel("Arquivo de entrada").setInputFiles({
     name: "fabdem_fixture.tif",
@@ -120,6 +119,27 @@ test("ui_uses_configured_api_base_url", async ({ page }) => {
 
   await expect(page.getByText("Concluído")).toBeVisible();
   expect(requestedUrls.every((url) => url.startsWith(API_BASE_URL))).toBe(true);
+});
+
+test("download_options_do_not_clear_upload_form", async ({ page }) => {
+  await page.goto("/");
+  await page.getByLabel("Arquivo de entrada").setInputFiles({
+    name: "fabdem_fixture.tif",
+    mimeType: "image/tiff",
+    buffer: Buffer.from("fake-geotiff-fixture"),
+  });
+  await page.getByLabel("InÃ­cio Sentinel-2").fill("2024-01-01");
+  await page.getByLabel("Fim Sentinel-2").fill("2024-12-31");
+  await page.getByLabel("Nuvens mÃ¡ximas (%)").fill("15");
+
+  await page.locator('[data-auto-save-toggle="true"]').check();
+
+  await expect(page.getByLabel("InÃ­cio Sentinel-2")).toHaveValue("2024-01-01");
+  await expect(page.getByLabel("Fim Sentinel-2")).toHaveValue("2024-12-31");
+  await expect(page.getByLabel("Nuvens mÃ¡ximas (%)")).toHaveValue("15");
+  expect(
+    await page.getByLabel("Arquivo de entrada").evaluate((input) => input.files.length),
+  ).toBe(1);
 });
 
 test("ui_sends_authorization_header", async ({ page }) => {

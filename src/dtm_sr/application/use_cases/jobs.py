@@ -237,6 +237,47 @@ class CancelJob:
 
 
 @dataclass(frozen=True, slots=True)
+class RetryJobCommand:
+    """Command for requeueing one recoverable failed job."""
+
+    job_id: str
+    owner_id: str | None = None
+    correlation_id: str | None = None
+
+
+class RetryJob:
+    """Requeue a retryable failure while retaining its input and chunk cache."""
+
+    def __init__(self, repository: JobRepository, job_queue: JobQueue | None = None) -> None:
+        self._repository = repository
+        self._job_queue = job_queue
+
+    def execute(self, command: RetryJobCommand) -> JobDTO:
+        job_id = JobId(command.job_id)
+        job = self._repository.get(job_id)
+        _ensure_authorized_job_owner(self._repository, job_id, command.owner_id)
+        if (
+            job.status is not JobStatus.FAILED
+            or job.failure_reason is None
+            or not job.failure_reason.retryable
+        ):
+            raise ApplicationError(
+                ApplicationErrorCode.INVALID_REQUEST,
+                "Only failed jobs with a retryable failure can be retried.",
+                {"job_id": command.job_id, "status": job.status.value},
+                retryable=False,
+            )
+        job.retry()
+        self._repository.save(job)
+        if self._job_queue is not None:
+            self._job_queue.enqueue(
+                job_id,
+                correlation_id=command.correlation_id or command.job_id,
+            )
+        return JobDTO.from_domain(job)
+
+
+@dataclass(frozen=True, slots=True)
 class ListArtifactsQuery:
     """Query for listing artifact metadata by job id."""
 

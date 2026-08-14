@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
+import re
+import shutil
 import tempfile
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -54,9 +58,11 @@ class RasterioChunkedRealPipelineExecutor:
         delegate: RealPipelineExecutor,
         *,
         planner_config: SpatialChunkPlannerConfig | None = None,
+        cache_root: Path | None = None,
     ) -> None:
         self._delegate = delegate
         self._planner = SpatialChunkPlanner(planner_config)
+        self._cache_root = cache_root
 
     def execute(
         self,
@@ -87,12 +93,38 @@ class RasterioChunkedRealPipelineExecutor:
             )
 
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
-        with tempfile.TemporaryDirectory(prefix="dtm_sr_chunks_") as temp_dir:
-            temp_root = Path(temp_dir)
+        with _chunk_workspace(
+            cache_root=self._cache_root,
+            request=request,
+            chunks=chunks,
+            planner_config=self._planner.config,
+        ) as temp_root:
             chunk_paths: list[Path] = []
             first_result: RealPipelineExecutionResult | None = None
+            cached_paths = [temp_root / f"chunk_{chunk.index:05d}.tif" for chunk in chunks]
+            all_chunks_cached = all(_valid_cached_chunk(path) for path in cached_paths)
             for chunk in chunks:
                 _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
+                chunk_path = temp_root / f"chunk_{chunk.index:05d}.tif"
+                use_cached = _valid_cached_chunk(chunk_path) and not (
+                    all_chunks_cached and first_result is None
+                )
+                if use_cached:
+                    chunk_paths.append(chunk_path)
+                    if on_progress is not None:
+                        on_progress(
+                            ProcessingStep.INFERENCING,
+                            chunk.index + 1,
+                            len(chunks),
+                            {
+                                "progress_kind": "spatial_chunk",
+                                "chunk_index": chunk.index,
+                                "chunk_number": chunk.index + 1,
+                                "chunk_count": len(chunks),
+                                "resumed_from_cache": True,
+                            },
+                        )
+                    continue
                 result = self._delegate.execute(
                     RealPipelineExecutionRequest(
                         fabdem_path=request.fabdem_path,
@@ -108,8 +140,7 @@ class RasterioChunkedRealPipelineExecutor:
                     should_cancel=should_cancel,
                 )
                 first_result = first_result or result
-                chunk_path = temp_root / f"chunk_{chunk.index:05d}.tif"
-                chunk_path.write_bytes(result.output_export.content)
+                _write_chunk_atomically(chunk_path, result.output_export.content)
                 chunk_paths.append(chunk_path)
                 if on_progress is not None:
                     on_progress(
@@ -121,6 +152,7 @@ class RasterioChunkedRealPipelineExecutor:
                             "chunk_index": chunk.index,
                             "chunk_number": chunk.index + 1,
                             "chunk_count": len(chunks),
+                            "resumed_from_cache": False,
                         },
                     )
 
@@ -147,6 +179,101 @@ class RasterioChunkedRealPipelineExecutor:
                 processing_aoi=None,
                 cost_estimate=_cost_estimate_for_output(model_output),
             )
+
+
+@contextmanager
+def _chunk_workspace(
+    *,
+    cache_root: Path | None,
+    request: RealPipelineExecutionRequest,
+    chunks: tuple[SpatialChunk, ...],
+    planner_config: SpatialChunkPlannerConfig,
+) -> Iterator[Path]:
+    """Yield a temporary or durable, fingerprinted workspace for spatial chunks."""
+    if cache_root is None:
+        with tempfile.TemporaryDirectory(prefix="dtm_sr_chunks_") as temp_dir:
+            yield Path(temp_dir)
+        return
+
+    safe_job_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", request.job_id).strip("._") or "job"
+    job_root = cache_root.expanduser().resolve() / safe_job_id
+    manifest_path = job_root / "manifest.json"
+    manifest = _chunk_manifest(request, chunks, planner_config)
+    existing = _read_json_object(manifest_path)
+    if existing != manifest and job_root.exists():
+        shutil.rmtree(job_root)
+    job_root.mkdir(parents=True, exist_ok=True)
+    if existing != manifest:
+        _write_json_atomically(manifest_path, manifest)
+    yield job_root
+
+
+def _chunk_manifest(
+    request: RealPipelineExecutionRequest,
+    chunks: tuple[SpatialChunk, ...],
+    planner_config: SpatialChunkPlannerConfig,
+) -> dict[str, Any]:
+    config = request.execution_config_override
+    return {
+        "schema_version": "real-pipeline-chunk-cache.v1",
+        "job_id": request.job_id,
+        "fabdem_sha256": _sha256_file(request.fabdem_path),
+        "chunk_size_arc_minutes": planner_config.chunk_size_arc_minutes,
+        "chunk_overlap_arc_seconds": planner_config.overlap_arc_seconds,
+        "chunks": [
+            {
+                "index": chunk.index,
+                "core": list(chunk.core_aoi.bounds),
+                "expanded": list(chunk.expanded_aoi.bounds),
+            }
+            for chunk in chunks
+        ],
+        "execution": {
+            "temporal_start": str(config.temporal_start) if config is not None else None,
+            "temporal_end": str(config.temporal_end) if config is not None else None,
+            "max_cloud_cover_percent": (
+                config.max_cloud_cover_percent if config is not None else None
+            ),
+        },
+    }
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _read_json_object(path: Path) -> dict[str, Any] | None:
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _write_json_atomically(path: Path, value: Mapping[str, Any]) -> None:
+    temporary = path.with_suffix(".json.tmp")
+    temporary.write_text(json.dumps(value, indent=2, sort_keys=True), encoding="utf-8")
+    temporary.replace(path)
+
+
+def _write_chunk_atomically(path: Path, content: bytes) -> None:
+    temporary = path.with_suffix(".tif.tmp")
+    temporary.write_bytes(content)
+    temporary.replace(path)
+
+
+def _valid_cached_chunk(path: Path) -> bool:
+    if not path.is_file() or path.stat().st_size <= 0:
+        return False
+    try:
+        with _rasterio().open(path) as dataset:
+            return dataset.width > 0 and dataset.height > 0 and dataset.count == 1
+    except Exception:
+        return False
 
 
 def _chunk_step_callback(

@@ -55,8 +55,10 @@ services:
       SENTINEL_PROVIDER: fake
       ENABLE_REAL_SENTINEL_PROVIDER: "false"
       WORKER_POLL_INTERVAL_SECONDS: "5"
+      REAL_PIPELINE_CHUNK_CACHE_ROOT: /var/lib/dtm_sr/chunk-cache
     volumes:
       - api-artifacts:/var/lib/dtm_sr/artifacts
+      - worker-chunk-cache:/var/lib/dtm_sr/chunk-cache
     depends_on:
       postgres:
         condition: service_healthy
@@ -125,3 +127,4 @@ volumes:
   postgres-data:
   redis-data:
   minio-data:
+  worker-chunk-cache:

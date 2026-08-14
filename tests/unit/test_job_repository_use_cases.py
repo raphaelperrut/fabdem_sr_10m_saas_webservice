@@ -16,9 +16,12 @@ from dtm_sr.application import (
     JobDTO,
     ListArtifacts,
     ListArtifactsQuery,
+    RetryJob,
+    RetryJobCommand,
 )
 from dtm_sr.application.ports import ArtifactMetadata
-from dtm_sr.domain import Job, JobId, JobStatus, ProcessingStep
+from dtm_sr.domain import FailureReason, Job, JobId, JobStatus, ProcessingStep
+from dtm_sr.infrastructure.queue import InMemoryJobQueue
 from dtm_sr.infrastructure.repositories import InMemoryJobRepository
 
 
@@ -129,3 +132,28 @@ def test_cancel_job_use_case_cancels_queued_job() -> None:
 
     assert result.status is JobStatus.CANCELED
     assert repository.get(JobId("job_cancel_use_case")).status is JobStatus.CANCELED
+
+
+def test_retry_job_use_case_requeues_retryable_failure() -> None:
+    repository = InMemoryJobRepository()
+    queue = InMemoryJobQueue()
+    job = Job.create(JobId("job_retry_use_case"))
+    job.mark_validating()
+    job.enqueue()
+    job.start(ProcessingStep.ACQUIRING_SENTINEL)
+    job.fail(
+        FailureReason(
+            code="PROVIDER_UNAVAILABLE",
+            message="temporary TLS failure",
+            retryable=True,
+        )
+    )
+    repository.save(job, owner_id="owner-a")
+
+    result = RetryJob(repository, queue).execute(
+        RetryJobCommand(job_id="job_retry_use_case", owner_id="owner-a")
+    )
+
+    assert result.status is JobStatus.QUEUED
+    assert repository.get(JobId("job_retry_use_case")).failure_reason is None
+    assert queue.messages()[0].job_id == "job_retry_use_case"

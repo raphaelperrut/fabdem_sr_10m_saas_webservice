@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from types import MappingProxyType
@@ -65,6 +66,9 @@ class StacSentinelProviderConfig:
     provider_name: str = "stac"
     max_items: int = 10
     timeout_seconds: float = 30.0
+    retry_max_attempts: int = 4
+    retry_initial_delay_seconds: float = 2.0
+    retry_max_delay_seconds: float = 20.0
     asset_keys: Mapping[str, str] = field(default_factory=lambda: DEFAULT_STAC_ASSET_KEYS)
 
     def __post_init__(self) -> None:
@@ -104,6 +108,21 @@ class StacSentinelProviderConfig:
                 retryable=False,
             )
 
+        if self.retry_max_attempts <= 0:
+            raise ProviderError(
+                ProviderErrorCode.INVALID_SCENE_QUERY,
+                "STAC retry_max_attempts must be greater than zero.",
+                {"field": "retry_max_attempts", "value": self.retry_max_attempts},
+                retryable=False,
+            )
+        if self.retry_initial_delay_seconds < 0 or self.retry_max_delay_seconds < 0:
+            raise ProviderError(
+                ProviderErrorCode.INVALID_SCENE_QUERY,
+                "STAC retry delays must not be negative.",
+                {},
+                retryable=False,
+            )
+
         normalized_asset_keys = {
             _ensure_band_id(band_id): _ensure_non_empty_string(asset_key, "asset_key")
             for band_id, asset_key in self.asset_keys.items()
@@ -124,6 +143,11 @@ class StacSentinelProviderConfig:
             provider_name=values.get("STAC_PROVIDER_NAME", "stac"),
             max_items=int(values.get("STAC_MAX_ITEMS", "10")),
             timeout_seconds=float(values.get("STAC_TIMEOUT_SECONDS", "30")),
+            retry_max_attempts=int(values.get("STAC_RETRY_MAX_ATTEMPTS", "4")),
+            retry_initial_delay_seconds=float(
+                values.get("STAC_RETRY_INITIAL_DELAY_SECONDS", "2")
+            ),
+            retry_max_delay_seconds=float(values.get("STAC_RETRY_MAX_DELAY_SECONDS", "20")),
         )
 
 
@@ -225,20 +249,17 @@ class StacSentinelProvider(SatelliteImageryProvider):
         self,
         config: StacSentinelProviderConfig,
         client: StacSearchClient | None = None,
+        sleeper: Callable[[float], None] = time.sleep,
     ) -> None:
         self._config = config
         self._client = client or UrllibStacSearchClient()
+        self._sleeper = sleeper
 
     def fetch_sentinel2(self, query: SceneQuery) -> SceneMetadata:
         """Return provider-independent metadata for a STAC Sentinel-2 scene."""
         _ensure_wgs84_query(query)
         payload = self._build_search_payload(query)
-        response = self._client.search(
-            api_url=self._config.api_url,
-            payload=payload,
-            headers=self._headers(),
-            timeout_seconds=self._config.timeout_seconds,
-        )
+        response = self._search_with_retry(payload)
         features = _as_sequence(response.get("features"), "features")
         if not features:
             raise ProviderError(
@@ -276,6 +297,38 @@ class StacSentinelProvider(SatelliteImageryProvider):
             },
             retryable=True,
         )
+
+    def _search_with_retry(self, payload: Mapping[str, Any]) -> Mapping[str, Any]:
+        """Retry transient STAC transport/provider failures with bounded backoff."""
+        for attempt in range(1, self._config.retry_max_attempts + 1):
+            try:
+                return self._client.search(
+                    api_url=self._config.api_url,
+                    payload=payload,
+                    headers=self._headers(),
+                    timeout_seconds=self._config.timeout_seconds,
+                )
+            except ProviderError as exc:
+                if not exc.retryable or attempt >= self._config.retry_max_attempts:
+                    if exc.retryable:
+                        raise ProviderError(
+                            exc.code,
+                            exc.message,
+                            {
+                                **dict(exc.details),
+                                "retry_attempts": attempt,
+                                "retry_exhausted": True,
+                            },
+                            retryable=True,
+                        ) from exc
+                    raise
+                delay = min(
+                    self._config.retry_initial_delay_seconds * (2 ** (attempt - 1)),
+                    self._config.retry_max_delay_seconds,
+                )
+                if delay > 0:
+                    self._sleeper(delay)
+        raise AssertionError("STAC retry loop exited unexpectedly.")
 
     def _build_search_payload(self, query: SceneQuery) -> dict[str, Any]:
         return {

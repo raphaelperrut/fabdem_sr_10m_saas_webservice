@@ -280,6 +280,27 @@ class Job:
     def cancel(self, now: datetime | None = None) -> None:
         self._transition_to(JobStatus.CANCELED, now=now)
 
+    def retry(self, now: datetime | None = None) -> None:
+        """Return a retryable failed job to the worker queue."""
+        if (
+            self.status is not JobStatus.FAILED
+            or self.failure_reason is None
+            or not self.failure_reason.retryable
+        ):
+            raise self._invalid_transition_error(self.status, JobStatus.QUEUED)
+        timestamp = now or _utcnow()
+        self.status = JobStatus.QUEUED
+        self.updated_at = timestamp
+        self.current_step = ProcessingStep.WAITING_FOR_WORKER
+        self.failure_reason = None
+        self.started_at = None
+        self.completed_at = None
+        self.progress_percent = 10
+        self.progress_completed_units = None
+        self.progress_total_units = None
+        self.eta_seconds = None
+        self.progress_message = "Retry queued; cached chunks will be reused."
+
     def _transition_to(
         self,
         next_status: JobStatus,

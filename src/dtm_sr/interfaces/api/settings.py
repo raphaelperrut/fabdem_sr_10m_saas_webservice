@@ -86,6 +86,15 @@ class AppSettings(BaseSettings):
     stac_provider_name: str = Field(default="stac", validation_alias="STAC_PROVIDER_NAME")
     stac_max_items: int = Field(default=10, validation_alias="STAC_MAX_ITEMS")
     stac_timeout_seconds: float = Field(default=30.0, validation_alias="STAC_TIMEOUT_SECONDS")
+    stac_retry_max_attempts: int = Field(default=4, validation_alias="STAC_RETRY_MAX_ATTEMPTS")
+    stac_retry_initial_delay_seconds: float = Field(
+        default=2.0,
+        validation_alias="STAC_RETRY_INITIAL_DELAY_SECONDS",
+    )
+    stac_retry_max_delay_seconds: float = Field(
+        default=20.0,
+        validation_alias="STAC_RETRY_MAX_DELAY_SECONDS",
+    )
 
     job_repository_backend: str = Field(default="memory", validation_alias="JOB_REPOSITORY_BACKEND")
     database_url: str = Field(

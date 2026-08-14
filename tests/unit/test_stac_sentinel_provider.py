@@ -104,6 +104,70 @@ def test_stac_provider_uses_mock_client_and_returns_scene_metadata() -> None:
     assert client.payload["query"] == {"eo:cloud_cover": {"lte": 20.0}}
 
 
+def test_stac_provider_retries_retryable_search_failure_with_bounded_backoff() -> None:
+    class FlakyClient(RecordingStacClient):
+        def __init__(self) -> None:
+            super().__init__()
+            self.attempts = 0
+
+        def search(self, **kwargs: Any) -> dict[str, Any]:
+            self.attempts += 1
+            if self.attempts < 3:
+                raise ProviderError(
+                    ProviderErrorCode.PROVIDER_UNAVAILABLE,
+                    "temporary TLS failure",
+                    {},
+                    retryable=True,
+                )
+            return super().search(**kwargs)
+
+    client = FlakyClient()
+    delays: list[float] = []
+    provider = StacSentinelProvider(
+        StacSentinelProviderConfig(
+            api_url="https://stac.example.test",
+            retry_max_attempts=4,
+            retry_initial_delay_seconds=1.5,
+            retry_max_delay_seconds=2.0,
+        ),
+        client=client,
+        sleeper=delays.append,
+    )
+
+    scene = provider.fetch_sentinel2(scene_query())
+
+    assert scene.scene_id == "S2A_FAKE_SCENE"
+    assert client.attempts == 3
+    assert delays == [1.5, 2.0]
+
+
+def test_stac_provider_does_not_retry_non_retryable_failure() -> None:
+    class AuthFailureClient:
+        attempts = 0
+
+        def search(self, **kwargs: Any) -> dict[str, Any]:
+            del kwargs
+            self.attempts += 1
+            raise ProviderError(
+                ProviderErrorCode.PROVIDER_AUTH_FAILED,
+                "invalid token",
+                {},
+                retryable=False,
+            )
+
+    client = AuthFailureClient()
+    provider = StacSentinelProvider(
+        StacSentinelProviderConfig(api_url="https://stac.example.test"),
+        client=client,
+        sleeper=lambda _: None,
+    )
+
+    with pytest.raises(ProviderError):
+        provider.fetch_sentinel2(scene_query())
+
+    assert client.attempts == 1
+
+
 def test_stac_provider_skips_candidate_without_required_bands() -> None:
     class MixedCandidateClient:
         def search(

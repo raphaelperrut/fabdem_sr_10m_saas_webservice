@@ -153,3 +153,24 @@ def test_domain_package_does_not_import_heavy_runtime_dependencies_for_jobs() ->
     for module_path in domain_dir.glob("*.py"):
         module_text = module_path.read_text(encoding="utf-8")
         assert not any(forbidden in module_text for forbidden in forbidden_imports)
+
+
+def test_retryable_failed_job_can_return_to_queue() -> None:
+    job = Job.create(JobId("job_retry"))
+    job.mark_validating()
+    job.enqueue()
+    job.start(ProcessingStep.ACQUIRING_SENTINEL)
+    job.fail(
+        FailureReason(
+            code="PROVIDER_UNAVAILABLE",
+            message="temporary failure",
+            retryable=True,
+        )
+    )
+
+    job.retry()
+
+    assert job.status is JobStatus.QUEUED
+    assert job.failure_reason is None
+    assert job.current_step is ProcessingStep.WAITING_FOR_WORKER
+    assert job.completed_at is None

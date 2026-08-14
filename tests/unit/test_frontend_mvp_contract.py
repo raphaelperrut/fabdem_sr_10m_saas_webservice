@@ -191,7 +191,7 @@ def test_playwright_e2e_is_configured_for_fake_pipeline() -> None:
     assert "ui_shows_actionable_401_error" in spec
     assert "e2e_invalid_upload_shows_actionable_error" in spec
     assert "page.route" in spec
-    assert "Sentinel" not in spec
+    assert "copernicus" not in spec.lower()
     assert "checkpoint" not in spec
 
 
@@ -215,7 +215,7 @@ def test_ui_uses_configured_api_base_url() -> None:
     app = read_text(APP)
     readme = read_text(README)
 
-    assert 'id="config-root"' in index
+    assert 'id="config-root"' not in index
     assert "DTM_SR_API_BASE_URL" in config
     assert "DTM_SR_CONFIG?.API_BASE_URL" in config
     assert "dtm_sr.api_base_url" in config

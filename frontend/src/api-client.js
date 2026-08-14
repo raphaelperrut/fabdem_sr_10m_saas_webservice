@@ -63,6 +63,10 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
       return request(`/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST" });
     },
 
+    retryJob(jobId) {
+      return request(`/jobs/${encodeURIComponent(jobId)}/retry`, { method: "POST" });
+    },
+
     async downloadJson(downloadPath) {
       const response = await fetch(resolveDownloadUrl(downloadPath, baseUrl), withAuth({}, bearerToken));
       const contentType = response.headers.get("content-type") || "";

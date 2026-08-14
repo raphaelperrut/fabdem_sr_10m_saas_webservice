@@ -22,6 +22,8 @@ from dtm_sr.application import (
     GetJobQuery,
     ListArtifacts,
     ListArtifactsQuery,
+    RetryJob,
+    RetryJobCommand,
 )
 from dtm_sr.infrastructure.storage import TemporaryFileCleaner
 from dtm_sr.interfaces.api.auth import AuthenticatedUser, get_current_user
@@ -172,6 +174,32 @@ def cancel_job(
     """Cancel a queued/running job cooperatively."""
     result = CancelJob(container.job_repository).execute(
         CancelJobCommand(job_id=job_id, owner_id=current_user.owner_id)
+    )
+    return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
+
+
+@jobs_router.post(
+    "/jobs/{job_id}/retry",
+    response_model=JobStatusResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        404: {"model": ApiErrorResponse, "description": "Job was not found."},
+        422: {"model": ApiErrorResponse, "description": "Job cannot be retried."},
+    },
+)
+def retry_job(
+    job_id: str,
+    container: Annotated[AppContainer, Depends(get_container)],
+    current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+    x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
+) -> JobStatusResponse:
+    """Requeue a failed job whose failure was classified as retryable."""
+    result = RetryJob(container.job_repository, container.job_queue).execute(
+        RetryJobCommand(
+            job_id=job_id,
+            owner_id=current_user.owner_id,
+            correlation_id=x_correlation_id,
+        )
     )
     return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
 
