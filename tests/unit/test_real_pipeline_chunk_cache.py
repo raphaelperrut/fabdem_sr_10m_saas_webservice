@@ -27,9 +27,7 @@ def _request(fabdem_path: Path, *, cloud_cover: float = 20.0) -> RealPipelineExe
 
 def _chunks() -> tuple[SpatialChunk, ...]:
     aoi = AreaOfInterest(bounds=(-50.0, -28.0, -49.9, -27.9), crs="EPSG:4326")
-    return (
-        SpatialChunk(index=0, row=0, col=0, core_aoi=aoi, expanded_aoi=aoi),
-    )
+    return (SpatialChunk(index=0, row=0, col=0, core_aoi=aoi, expanded_aoi=aoi),)
 
 
 def test_chunk_workspace_preserves_files_for_matching_retry(tmp_path: Path) -> None:

@@ -128,15 +128,15 @@ test("download_options_do_not_clear_upload_form", async ({ page }) => {
     mimeType: "image/tiff",
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
-  await page.getByLabel("InÃ­cio Sentinel-2").fill("2024-01-01");
-  await page.getByLabel("Fim Sentinel-2").fill("2024-12-31");
-  await page.getByLabel("Nuvens mÃ¡ximas (%)").fill("15");
+  await page.locator("#sentinel-temporal-start").fill("2024-01-01");
+  await page.locator("#sentinel-temporal-end").fill("2024-12-31");
+  await page.locator("#sentinel-cloud-cover").fill("15");
 
   await page.locator('[data-auto-save-toggle="true"]').check();
 
-  await expect(page.getByLabel("InÃ­cio Sentinel-2")).toHaveValue("2024-01-01");
-  await expect(page.getByLabel("Fim Sentinel-2")).toHaveValue("2024-12-31");
-  await expect(page.getByLabel("Nuvens mÃ¡ximas (%)")).toHaveValue("15");
+  await expect(page.locator("#sentinel-temporal-start")).toHaveValue("2024-01-01");
+  await expect(page.locator("#sentinel-temporal-end")).toHaveValue("2024-12-31");
+  await expect(page.locator("#sentinel-cloud-cover")).toHaveValue("15");
   expect(
     await page.getByLabel("Arquivo de entrada").evaluate((input) => input.files.length),
   ).toBe(1);

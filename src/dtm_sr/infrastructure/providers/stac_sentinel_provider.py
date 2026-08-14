@@ -144,9 +144,7 @@ class StacSentinelProviderConfig:
             max_items=int(values.get("STAC_MAX_ITEMS", "10")),
             timeout_seconds=float(values.get("STAC_TIMEOUT_SECONDS", "30")),
             retry_max_attempts=int(values.get("STAC_RETRY_MAX_ATTEMPTS", "4")),
-            retry_initial_delay_seconds=float(
-                values.get("STAC_RETRY_INITIAL_DELAY_SECONDS", "2")
-            ),
+            retry_initial_delay_seconds=float(values.get("STAC_RETRY_INITIAL_DELAY_SECONDS", "2")),
             retry_max_delay_seconds=float(values.get("STAC_RETRY_MAX_DELAY_SECONDS", "20")),
         )
 
