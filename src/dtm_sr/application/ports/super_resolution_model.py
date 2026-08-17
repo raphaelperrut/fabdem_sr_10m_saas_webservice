@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.domain import GridSpec
@@ -96,17 +96,26 @@ class ModelOutput:
     target_grid: GridSpec
     values: ModelGridInput
     metadata: Mapping[str, Any] = field(default_factory=dict)
+    values_already_validated: InitVar[bool] = False
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, values_already_validated: bool) -> None:
         if not self.model_id.strip():
             raise _invalid_model_input("Model output model_id must not be empty.", {})
         if not self.model_version.strip():
             raise _invalid_model_input("Model output model_version must not be empty.", {})
-        normalized_values = _normalize_grid(
-            self.values,
-            expected_shape=(self.target_grid.height, self.target_grid.width),
-            grid_name="model_output",
-        )
+        if values_already_validated:
+            _ensure_grid_shape(
+                self.values,
+                expected_shape=(self.target_grid.height, self.target_grid.width),
+                grid_name="model_output",
+            )
+            normalized_values = cast(ModelGrid, self.values)
+        else:
+            normalized_values = _normalize_grid(
+                self.values,
+                expected_shape=(self.target_grid.height, self.target_grid.width),
+                grid_name="model_output",
+            )
         object.__setattr__(self, "values", normalized_values)
         object.__setattr__(self, "metadata", MappingProxyType(dict(self.metadata)))
 
@@ -172,6 +181,26 @@ def _normalize_grid(
             normalized_row.append(normalized)
         rows.append(tuple(normalized_row))
     return tuple(rows)
+
+
+def _ensure_grid_shape(
+    values: ModelGridInput,
+    *,
+    expected_shape: tuple[int, int],
+    grid_name: str,
+) -> None:
+    expected_height, expected_width = expected_shape
+    actual_height = len(values)
+    actual_width = len(values[0]) if actual_height > 0 else 0
+    if (actual_height, actual_width) != expected_shape:
+        raise _invalid_model_input(
+            "Model grid shape does not match target grid.",
+            {
+                "grid": grid_name,
+                "expected_shape": expected_shape,
+                "actual_shape": (actual_height, actual_width),
+            },
+        )
 
 
 def _invalid_model_input(message: str, details: Mapping[str, Any]) -> ApplicationError:

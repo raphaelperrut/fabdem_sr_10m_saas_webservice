@@ -200,12 +200,42 @@ def _chunk_workspace(
     manifest_path = job_root / "manifest.json"
     manifest = _chunk_manifest(request, chunks, planner_config)
     existing = _read_json_object(manifest_path)
-    if existing != manifest and job_root.exists():
+    if (
+        existing != manifest
+        and job_root.exists()
+        and not _compatible_cloud_cover_relaxation(existing, manifest)
+    ):
         shutil.rmtree(job_root)
     job_root.mkdir(parents=True, exist_ok=True)
     if existing != manifest:
         _write_json_atomically(manifest_path, manifest)
     yield job_root
+
+
+def _compatible_cloud_cover_relaxation(
+    existing: Mapping[str, Any] | None,
+    requested: Mapping[str, Any],
+) -> bool:
+    """Keep completed chunks when only the cloud limit is relaxed.
+
+    Existing chunks remain scientifically valid under a less restrictive limit;
+    only missing chunks are processed with the new value. Tightening the limit or
+    changing any other input still invalidates the workspace.
+    """
+    if existing is None:
+        return False
+    previous = dict(existing)
+    current = dict(requested)
+    previous_execution = previous.get("execution")
+    current_execution = current.get("execution")
+    if not isinstance(previous_execution, dict) or not isinstance(current_execution, dict):
+        return False
+    previous_cloud = previous_execution.get("max_cloud_cover_percent")
+    current_cloud = current_execution.get("max_cloud_cover_percent")
+    if not isinstance(previous_cloud, int | float) or not isinstance(current_cloud, int | float):
+        return False
+    previous["execution"] = {**previous_execution, "max_cloud_cover_percent": current_cloud}
+    return float(current_cloud) >= float(previous_cloud) and previous == current
 
 
 def _chunk_manifest(
@@ -448,7 +478,7 @@ def _mosaic_outputs(
             nodata=nodata,
             repair_stats=repair_stats,
         )
-        values = tuple(tuple(float(value) for value in row) for row in mosaic.tolist())
+        mosaic.setflags(write=False)
     finally:
         for dataset in datasets:
             dataset.close()
@@ -457,7 +487,8 @@ def _mosaic_outputs(
         model_id=model_id,
         model_version=model_version,
         target_grid=target_grid,
-        values=values,
+        values=mosaic,
+        values_already_validated=True,
         metadata={
             "runner": "spatial_chunked",
             "output_semantics": "absolute_dem_meters",

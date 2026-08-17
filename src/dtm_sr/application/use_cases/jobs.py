@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -18,7 +18,7 @@ from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactStorage, JobQueue, JobRepository
 from dtm_sr.application.quotas import QuotaCheckRequest, QuotaService
 from dtm_sr.application.validation import InputRasterValidator, InputValidationReport
-from dtm_sr.domain import Job, JobId, JobStatus
+from dtm_sr.domain import FailureReason, Job, JobId, JobStatus
 
 
 @dataclass(frozen=True, slots=True)
@@ -243,6 +243,8 @@ class RetryJobCommand:
     job_id: str
     owner_id: str | None = None
     correlation_id: str | None = None
+    sentinel_max_cloud_cover_percent: float | None = None
+    recover_running: bool = False
 
 
 class RetryJob:
@@ -256,6 +258,15 @@ class RetryJob:
         job_id = JobId(command.job_id)
         job = self._repository.get(job_id)
         _ensure_authorized_job_owner(self._repository, job_id, command.owner_id)
+        if job.status is JobStatus.RUNNING and command.recover_running:
+            job.fail(
+                FailureReason(
+                    code="WORKER_INTERRUPTED",
+                    message="Worker stopped before recording a recoverable processing failure.",
+                    retryable=True,
+                    details={"step": job.current_step.value if job.current_step else "unknown"},
+                )
+            )
         if (
             job.status is not JobStatus.FAILED
             or job.failure_reason is None
@@ -267,6 +278,12 @@ class RetryJob:
                 {"job_id": command.job_id, "status": job.status.value},
                 retryable=False,
             )
+        if command.sentinel_max_cloud_cover_percent is not None:
+            _relax_retry_cloud_cover(
+                self._repository,
+                job_id,
+                command.sentinel_max_cloud_cover_percent,
+            )
         job.retry()
         self._repository.save(job)
         if self._job_queue is not None:
@@ -275,6 +292,49 @@ class RetryJob:
                 correlation_id=command.correlation_id or command.job_id,
             )
         return JobDTO.from_domain(job)
+
+
+def _relax_retry_cloud_cover(
+    repository: JobRepository,
+    job_id: JobId,
+    requested_cloud_cover: float,
+) -> None:
+    requested = float(requested_cloud_cover)
+    if not 0.0 <= requested <= 100.0:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "Sentinel-2 maximum cloud cover must be between 0 and 100.",
+            {"sentinel_max_cloud_cover_percent": requested},
+            retryable=False,
+        )
+    input_artifact = next(
+        (
+            item
+            for item in repository.list_artifacts(job_id)
+            if item.artifact_type == "input_raster"
+        ),
+        None,
+    )
+    if input_artifact is None:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "The job input artifact is unavailable for a parameterized retry.",
+            {"job_id": str(job_id)},
+            retryable=False,
+        )
+    metadata = dict(input_artifact.metadata)
+    sentinel = dict(metadata.get("sentinel") or {})
+    previous = float(sentinel.get("max_cloud_cover_percent", requested))
+    if requested < previous:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "A resumed job can only relax the Sentinel-2 cloud-cover limit.",
+            {"previous": previous, "requested": requested},
+            retryable=False,
+        )
+    sentinel["max_cloud_cover_percent"] = requested
+    metadata["sentinel"] = sentinel
+    repository.add_artifact(job_id, replace(input_artifact, metadata=metadata))
 
 
 @dataclass(frozen=True, slots=True)

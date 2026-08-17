@@ -11,6 +11,7 @@ import {
 } from "./components.js";
 
 const POLL_INTERVAL_MS = 3000;
+const ACTIVE_JOB_STORAGE_KEY = "dtm_sr.active_job_id";
 
 const state = {
   config: loadRuntimeConfig(),
@@ -44,6 +45,7 @@ const errorRoot = document.querySelector("#error-root");
 let uploadFormRendered = false;
 
 render();
+restoreTrackedJob();
 
 function buildApiClient() {
   return createApiClient(state.config.apiBaseUrl, state.config.apiToken);
@@ -254,9 +256,19 @@ function attachCleanupHandler() {
 }
 
 function startPolling(jobId) {
+  window.localStorage.setItem(ACTIVE_JOB_STORAGE_KEY, jobId);
   stopPolling();
   state.pollHandle = window.setInterval(() => refreshJob(jobId), POLL_INTERVAL_MS);
   refreshJob(jobId);
+}
+
+function restoreTrackedJob() {
+  const jobId = String(
+    new URLSearchParams(window.location.search).get("job_id") ||
+      window.localStorage.getItem(ACTIVE_JOB_STORAGE_KEY) ||
+      "",
+  ).trim();
+  if (jobId) startPolling(jobId);
 }
 
 function stopPolling() {

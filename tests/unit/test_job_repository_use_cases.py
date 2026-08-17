@@ -157,3 +157,54 @@ def test_retry_job_use_case_requeues_retryable_failure() -> None:
     assert result.status is JobStatus.QUEUED
     assert repository.get(JobId("job_retry_use_case")).failure_reason is None
     assert queue.messages()[0].job_id == "job_retry_use_case"
+
+
+def test_retry_job_can_relax_cloud_cover_for_missing_chunks() -> None:
+    repository = InMemoryJobRepository()
+    job = Job.create(JobId("job_retry_cloud"))
+    job.mark_validating()
+    job.enqueue()
+    job.start(ProcessingStep.ACQUIRING_SENTINEL)
+    job.fail(FailureReason(code="NO_VALID_SENTINEL_SCENE", message="no scene", retryable=True))
+    repository.save(job, owner_id="owner-a")
+    repository.add_artifact(
+        job.job_id,
+        ArtifactMetadata(
+            artifact_id="art_input",
+            job_id=str(job.job_id),
+            artifact_type="input_raster",
+            filename="input.tif",
+            content_type="image/tiff",
+            size_bytes=1,
+            checksum_sha256="a" * 64,
+            uri="local://input",
+            metadata={"sentinel": {"max_cloud_cover_percent": 2.0}},
+        ),
+    )
+
+    RetryJob(repository).execute(
+        RetryJobCommand(
+            job_id=str(job.job_id),
+            owner_id="owner-a",
+            sentinel_max_cloud_cover_percent=5.0,
+        )
+    )
+
+    artifact = repository.list_artifacts(job.job_id)[0]
+    assert artifact.metadata["sentinel"]["max_cloud_cover_percent"] == 5.0
+
+
+def test_retry_job_can_recover_an_orphaned_running_job() -> None:
+    repository = InMemoryJobRepository()
+    job = Job.create(JobId("job_orphaned"))
+    job.mark_validating()
+    job.enqueue()
+    job.start(ProcessingStep.EXPORTING_ARTIFACTS)
+    repository.save(job, owner_id="owner-a")
+
+    result = RetryJob(repository).execute(
+        RetryJobCommand(job_id=str(job.job_id), owner_id="owner-a", recover_running=True)
+    )
+
+    assert result.status is JobStatus.QUEUED
+    assert repository.get(job.job_id).failure_reason is None

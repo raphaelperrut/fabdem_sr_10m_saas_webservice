@@ -649,9 +649,9 @@ def failure_reason_from_exception(
 
     return FailureReason(
         code="REAL_PIPELINE_FAILED",
-        message=str(exc),
+        message=str(exc).strip() or type(exc).__name__,
         retryable=True,
-        details={"step": step_value},
+        details={"step": step_value, "exception_type": type(exc).__name__},
     )
 
 

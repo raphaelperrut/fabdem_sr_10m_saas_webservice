@@ -54,7 +54,7 @@ def test_chunk_workspace_preserves_files_for_matching_retry(tmp_path: Path) -> N
         assert (workspace / "chunk_00000.tif").read_bytes() == b"cached-result"
 
 
-def test_chunk_workspace_invalidates_cache_when_processing_options_change(tmp_path: Path) -> None:
+def test_chunk_workspace_preserves_cache_when_cloud_limit_is_relaxed(tmp_path: Path) -> None:
     fabdem = tmp_path / "input.tif"
     fabdem.write_bytes(b"stable-input")
     cache_root = tmp_path / "cache"
@@ -62,7 +62,30 @@ def test_chunk_workspace_invalidates_cache_when_processing_options_change(tmp_pa
 
     with _chunk_workspace(
         cache_root=cache_root,
-        request=_request(fabdem),
+        request=_request(fabdem, cloud_cover=2.0),
+        chunks=_chunks(),
+        planner_config=config,
+    ) as workspace:
+        (workspace / "chunk_00000.tif").write_bytes(b"stale-result")
+
+    with _chunk_workspace(
+        cache_root=cache_root,
+        request=_request(fabdem, cloud_cover=5.0),
+        chunks=_chunks(),
+        planner_config=config,
+    ) as workspace:
+        assert (workspace / "chunk_00000.tif").read_bytes() == b"stale-result"
+
+
+def test_chunk_workspace_invalidates_cache_when_cloud_limit_is_tightened(tmp_path: Path) -> None:
+    fabdem = tmp_path / "input.tif"
+    fabdem.write_bytes(b"stable-input")
+    cache_root = tmp_path / "cache"
+    config = SpatialChunkPlannerConfig()
+
+    with _chunk_workspace(
+        cache_root=cache_root,
+        request=_request(fabdem, cloud_cover=20.0),
         chunks=_chunks(),
         planner_config=config,
     ) as workspace:

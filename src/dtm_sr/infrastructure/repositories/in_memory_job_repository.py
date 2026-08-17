@@ -62,7 +62,12 @@ class InMemoryJobRepository:
         key = str(job_id)
         if key not in self._jobs:
             raise _job_not_found(key)
-        self._artifacts[key] = (*self._artifacts.get(key, ()), artifact)
+        existing = tuple(
+            item
+            for item in self._artifacts.get(key, ())
+            if item.artifact_id != artifact.artifact_id
+        )
+        self._artifacts[key] = (*existing, artifact)
 
     def list_artifacts(self, job_id: JobId) -> tuple[ArtifactMetadata, ...]:
         """List artifact metadata for an existing job."""

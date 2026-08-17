@@ -192,6 +192,8 @@ def retry_job(
     container: Annotated[AppContainer, Depends(get_container)],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
+    sentinel_max_cloud_cover_percent: float | None = None,
+    recover_running: bool = False,
 ) -> JobStatusResponse:
     """Requeue a failed job whose failure was classified as retryable."""
     result = RetryJob(container.job_repository, container.job_queue).execute(
@@ -199,6 +201,8 @@ def retry_job(
             job_id=job_id,
             owner_id=current_user.owner_id,
             correlation_id=x_correlation_id,
+            sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
+            recover_running=recover_running,
         )
     )
     return JobStatusResponse.from_dto(result, api_prefix=container.settings.api_prefix)
