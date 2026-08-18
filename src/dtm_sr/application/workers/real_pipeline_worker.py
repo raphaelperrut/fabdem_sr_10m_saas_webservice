@@ -638,8 +638,9 @@ def _execution_config_for_job(
 ) -> RealPipelineExecutionConfig:
     metadata = dict(input_artifact.metadata or {})
     sentinel = metadata.get("sentinel")
-    if not isinstance(sentinel, Mapping):
-        return default_config
+    sentinel = sentinel if isinstance(sentinel, Mapping) else {}
+    dem = metadata.get("dem")
+    dem = dem if isinstance(dem, Mapping) else {}
 
     temporal_start = _date_option(sentinel.get("temporal_start"), default_config.temporal_start)
     temporal_end = _date_option(sentinel.get("temporal_end"), default_config.temporal_end)
@@ -653,6 +654,16 @@ def _execution_config_for_job(
         max_cloud_cover_percent=max_cloud_cover,
         export_input_stack=default_config.export_input_stack,
         max_output_pixels=default_config.max_output_pixels,
+        dem_vertical_scale=_float_option(
+            dem.get("vertical_scale"), default_config.dem_vertical_scale
+        ),
+        dem_zero_is_nodata=bool(dem.get("zero_is_nodata", default_config.dem_zero_is_nodata)),
+        output_precision_decimals=int(
+            dem.get("output_precision_decimals", default_config.output_precision_decimals)
+        ),
+        max_abs_residual_m=_float_option(
+            dem.get("max_abs_residual_m"), default_config.max_abs_residual_m
+        ),
     )
 
 

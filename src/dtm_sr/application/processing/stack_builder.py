@@ -119,14 +119,20 @@ class StackBuilder:
         ndvi = _normalize_numeric_grid(request.ndvi.values, "ndvi", shape)
         ndvi_mask = _ensure_mask_shape(request.ndvi.mask, shape, "ndvi.mask")
 
-        invalid_mask = _combine_masks(
-            shape,
-            _normalize_optional_mask(request.dem_invalid_mask, shape, "dem_invalid_mask"),
-            _normalize_optional_mask(request.red.invalid_mask, shape, "red.invalid_mask"),
-            _normalize_optional_mask(request.green.invalid_mask, shape, "green.invalid_mask"),
-            _normalize_optional_mask(request.blue.invalid_mask, shape, "blue.invalid_mask"),
-            _normalize_optional_mask(request.nir.invalid_mask, shape, "nir.invalid_mask"),
-            ndvi_mask,
+        dem_invalid_mask = _normalize_optional_mask(
+            request.dem_invalid_mask, shape, "dem_invalid_mask"
+        )
+        red_invalid_mask = _normalize_optional_mask(
+            request.red.invalid_mask, shape, "red.invalid_mask"
+        )
+        green_invalid_mask = _normalize_optional_mask(
+            request.green.invalid_mask, shape, "green.invalid_mask"
+        )
+        blue_invalid_mask = _normalize_optional_mask(
+            request.blue.invalid_mask, shape, "blue.invalid_mask"
+        )
+        nir_invalid_mask = _normalize_optional_mask(
+            request.nir.invalid_mask, shape, "nir.invalid_mask"
         )
 
         grids_by_channel = {
@@ -136,7 +142,16 @@ class StackBuilder:
             "blue": blue,
             "nir": nir,
             "ndvi": ndvi,
-            "nodata_mask": _build_validity_mask_channel(invalid_mask),
+            "nodata_mask": _build_validity_mask_channel(dem_invalid_mask),
+        }
+        masks_by_channel = {
+            "dem_base": dem_invalid_mask,
+            "red": _combine_masks(shape, dem_invalid_mask, red_invalid_mask),
+            "green": _combine_masks(shape, dem_invalid_mask, green_invalid_mask),
+            "blue": _combine_masks(shape, dem_invalid_mask, blue_invalid_mask),
+            "nir": _combine_masks(shape, dem_invalid_mask, nir_invalid_mask),
+            "ndvi": _combine_masks(shape, dem_invalid_mask, ndvi_mask),
+            "nodata_mask": dem_invalid_mask,
         }
 
         channels: list[StackChannel] = []
@@ -145,7 +160,7 @@ class StackBuilder:
             values = _prepare_channel_values(
                 channel_name=channel_spec.name,
                 grid=raw_grid,
-                invalid_mask=invalid_mask,
+                invalid_mask=masks_by_channel[channel_spec.name],
                 channel_scale=channel_spec.scale,
             )
             channels.append(
@@ -163,7 +178,7 @@ class StackBuilder:
             model_version=self._schema.model_version,
             target_grid=request.target_grid,
             channels=tuple(channels),
-            invalid_mask=invalid_mask,
+            invalid_mask=dem_invalid_mask,
             metadata={
                 "source_raster_crs": request.raster_spec.crs,
                 "schema_channel_order": self._schema.channel_order,

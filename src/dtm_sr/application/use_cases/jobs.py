@@ -60,6 +60,8 @@ class CreateRasterJobCommand:
     sentinel_temporal_start: date | None = None
     sentinel_temporal_end: date | None = None
     sentinel_max_cloud_cover_percent: float | None = None
+    dem_vertical_scale: float = 1.0
+    dem_zero_is_nodata: bool = False
     reference_path: Path | None = None
     reference_original_filename: str | None = None
     reference_content_type: str | None = None
@@ -473,7 +475,25 @@ def _processing_options_from_command(command: CreateRasterJobCommand) -> dict[st
             )
         sentinel["max_cloud_cover_percent"] = cloud_cover
 
-    return {"sentinel": sentinel} if sentinel else {}
+    vertical_scale = float(command.dem_vertical_scale)
+    if not 0.0 < vertical_scale <= 1.0:
+        raise ApplicationError(
+            ApplicationErrorCode.INVALID_REQUEST,
+            "DEM vertical scale must be greater than zero and at most one.",
+            {"dem_vertical_scale": vertical_scale},
+            retryable=False,
+        )
+    options: dict[str, Any] = {
+        "dem": {
+            "vertical_scale": vertical_scale,
+            "zero_is_nodata": bool(command.dem_zero_is_nodata),
+            "output_precision_decimals": 2,
+            "max_abs_residual_m": 50.0,
+        }
+    }
+    if sentinel:
+        options["sentinel"] = sentinel
+    return options
 
 
 def _artifact_not_found(job_id: str, artifact_id: str) -> ApplicationError:

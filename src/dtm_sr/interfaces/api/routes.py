@@ -90,6 +90,14 @@ def create_job(
         float | None,
         Form(ge=0.0, le=100.0, description="Optional Sentinel-2 maximum cloud cover percent."),
     ] = None,
+    dem_vertical_scale: Annotated[
+        float,
+        Form(gt=0.0, le=1.0, description="Scale converting stored DEM units to meters."),
+    ] = 1.0,
+    dem_zero_is_nodata: Annotated[
+        bool,
+        Form(description="Treat stored DEM value zero as nodata before resampling."),
+    ] = False,
     x_correlation_id: Annotated[str | None, Header(alias="X-Correlation-ID")] = None,
 ) -> JobCreateResponse:
     """Validate an uploaded raster and create a queued processing job."""
@@ -116,6 +124,8 @@ def create_job(
                     sentinel_temporal_start=sentinel_temporal_start,
                     sentinel_temporal_end=sentinel_temporal_end,
                     sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
+                    dem_vertical_scale=dem_vertical_scale,
+                    dem_zero_is_nodata=dem_zero_is_nodata,
                 )
             )
         else:
@@ -130,6 +140,8 @@ def create_job(
                         sentinel_temporal_start=sentinel_temporal_start,
                         sentinel_temporal_end=sentinel_temporal_end,
                         sentinel_max_cloud_cover_percent=sentinel_max_cloud_cover_percent,
+                        dem_vertical_scale=dem_vertical_scale,
+                        dem_zero_is_nodata=dem_zero_is_nodata,
                         reference_path=reference_upload.path,
                         reference_original_filename=reference_upload.original_filename,
                         reference_content_type=reference_upload.content_type,

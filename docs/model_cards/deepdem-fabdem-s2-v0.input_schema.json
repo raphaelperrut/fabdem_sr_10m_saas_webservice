@@ -133,7 +133,7 @@
       "index": 7,
       "name": "nodata_mask",
       "display_name": "Nodata mask",
-      "source": "Máscara combinada de nodata, nuvem e pixels inválidos",
+      "source": "Máscara de validade do MDT/FABDEM base; 1 para terreno válido e 0 para nodata",
       "target_resolution_m": 10,
       "dtype": "uint8",
       "unit": "binary_mask",

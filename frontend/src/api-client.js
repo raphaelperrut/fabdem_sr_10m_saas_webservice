@@ -45,6 +45,8 @@ export function createApiClient(apiBaseUrl = DEFAULT_API_BASE_URL, apiToken = DE
         "sentinel_max_cloud_cover_percent",
         options.sentinelMaxCloudCoverPercent,
       );
+      appendOptional(formData, "dem_vertical_scale", options.demVerticalScale);
+      formData.append("dem_zero_is_nodata", String(Boolean(options.demZeroIsNodata)));
       return request("/jobs", {
         method: "POST",
         body: formData,

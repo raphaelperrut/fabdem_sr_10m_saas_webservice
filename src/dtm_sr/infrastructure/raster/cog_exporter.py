@@ -26,6 +26,7 @@ class CogExportOptions:
     dtype: str = "float32"
     nodata_value: float = DEFAULT_COG_NODATA_VALUE
     compress: str = "DEFLATE"
+    predictor: int = 3
     tiled: bool = True
     block_size: int = 512
     overview_levels: tuple[int, ...] = (2, 4, 8, 16)
@@ -99,6 +100,7 @@ class CogExporter:
                 "dtype": self._options.dtype,
                 "nodata_value": self._options.nodata_value,
                 "compress": self._options.compress,
+                "predictor": self._options.predictor,
                 "tiled": self._options.tiled,
                 "block_size": self._options.block_size,
                 "overview_levels": _usable_overview_levels(
@@ -131,6 +133,7 @@ class CogExporter:
             "transform": transform_module.Affine(*grid.transform),
             "nodata": self._options.nodata_value,
             "compress": self._options.compress,
+            "predictor": self._options.predictor,
             "tiled": self._options.tiled,
             "blockxsize": self._options.block_size,
             "blockysize": self._options.block_size,

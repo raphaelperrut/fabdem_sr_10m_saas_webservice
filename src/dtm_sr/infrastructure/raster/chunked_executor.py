@@ -169,6 +169,21 @@ class RasterioChunkedRealPipelineExecutor:
                 self._planner.config,
                 request.fabdem_path,
                 request.reference_dem_path,
+                dem_vertical_scale=(
+                    request.execution_config_override.dem_vertical_scale
+                    if request.execution_config_override is not None
+                    else 1.0
+                ),
+                dem_zero_is_nodata=(
+                    request.execution_config_override.dem_zero_is_nodata
+                    if request.execution_config_override is not None
+                    else False
+                ),
+                output_precision_decimals=(
+                    request.execution_config_override.output_precision_decimals
+                    if request.execution_config_override is not None
+                    else 2
+                ),
             )
             output_export = CogExporter().export(model_output)
             return replace(
@@ -264,6 +279,12 @@ def _chunk_manifest(
             "max_cloud_cover_percent": (
                 config.max_cloud_cover_percent if config is not None else None
             ),
+            "dem_vertical_scale": config.dem_vertical_scale if config is not None else None,
+            "dem_zero_is_nodata": config.dem_zero_is_nodata if config is not None else None,
+            "output_precision_decimals": (
+                config.output_precision_decimals if config is not None else None
+            ),
+            "max_abs_residual_m": config.max_abs_residual_m if config is not None else None,
         },
     }
 
@@ -426,6 +447,9 @@ def _mosaic_outputs(
     planner_config: SpatialChunkPlannerConfig,
     reference_dem_path: Path | None = None,
     benchmark_reference_dem_path: Path | None = None,
+    dem_vertical_scale: float = 1.0,
+    dem_zero_is_nodata: bool = False,
+    output_precision_decimals: int = 2,
 ) -> ModelOutput:
     if len(paths) != len(chunks):
         raise _chunk_error(
@@ -460,6 +484,8 @@ def _mosaic_outputs(
                 reference_dem_path=reference_dem_path,
                 target_grid=target_grid,
                 nodata=nodata,
+                vertical_scale=dem_vertical_scale,
+                zero_is_nodata=dem_zero_is_nodata,
             )
             if reference_dem_path is not None
             else _empty_reference_repair_stats()
@@ -477,7 +503,11 @@ def _mosaic_outputs(
             benchmark_reference_dem_path=benchmark_reference_dem_path,
             nodata=nodata,
             repair_stats=repair_stats,
+            input_dem_vertical_scale=dem_vertical_scale,
+            input_dem_zero_is_nodata=dem_zero_is_nodata,
         )
+        valid_mosaic = np.isfinite(mosaic) & (mosaic != nodata)
+        mosaic[valid_mosaic] = np.round(mosaic[valid_mosaic], output_precision_decimals)
         mosaic.setflags(write=False)
     finally:
         for dataset in datasets:
@@ -625,6 +655,8 @@ def _repair_mosaic_with_reference_dem(
     reference_dem_path: Path,
     target_grid: GridSpec,
     nodata: float,
+    vertical_scale: float = 1.0,
+    zero_is_nodata: bool = False,
 ) -> dict[str, int]:
     np = _numpy()
     rasterio = _rasterio()
@@ -637,7 +669,11 @@ def _repair_mosaic_with_reference_dem(
     repaired_near_zero_pixels = 0
 
     with rasterio.open(reference_dem_path) as source:
-        source_nodata = float(source.nodata) if source.nodata is not None else nodata
+        source_nodata = (
+            0.0
+            if zero_is_nodata
+            else (float(source.nodata) if source.nodata is not None else nodata)
+        )
         with vrt_module.WarpedVRT(
             source,
             crs=normalize_crs_for_rasterio(target_grid.crs),
@@ -659,13 +695,12 @@ def _repair_mosaic_with_reference_dem(
                         row_end - row_start,
                     )
                     reference = vrt.read(1, window=window, out_dtype="float32")
+                    reference_valid = np.isfinite(reference) & (reference != nodata)
+                    if vertical_scale != 1.0:
+                        reference *= vertical_scale
                     target = mosaic[row_start:row_end, col_start:col_end]
                     target_filled = filled[row_start:row_end, col_start:col_end]
-                    reference_valid = (
-                        np.isfinite(reference)
-                        & (reference != nodata)
-                        & (np.abs(reference) > DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX)
-                    )
+                    reference_valid &= np.abs(reference) > DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX
                     target_near_zero = (
                         target_filled
                         & np.isfinite(target)
@@ -706,6 +741,8 @@ def _build_scientific_validation(
     benchmark_reference_dem_path: Path | None,
     nodata: float,
     repair_stats: Mapping[str, int],
+    input_dem_vertical_scale: float = 1.0,
+    input_dem_zero_is_nodata: bool = False,
 ) -> dict[str, Any]:
     if input_dem_path is None:
         return {
@@ -729,7 +766,11 @@ def _build_scientific_validation(
     sample_count = 0
 
     with rasterio.open(input_dem_path) as source:
-        source_nodata = float(source.nodata) if source.nodata is not None else nodata
+        source_nodata = (
+            0.0
+            if input_dem_zero_is_nodata
+            else (float(source.nodata) if source.nodata is not None else nodata)
+        )
         with (
             vrt_module.WarpedVRT(
                 source,
@@ -778,6 +819,7 @@ def _build_scientific_validation(
                         row_offsets=row_offsets,
                         col_offsets=col_offsets,
                         nodata=nodata,
+                        input_dem_vertical_scale=input_dem_vertical_scale,
                         np=np,
                         sr_vs_bilinear=sr_vs_bilinear,
                         sr_vs_bicubic=sr_vs_bicubic,
@@ -803,6 +845,7 @@ def _build_scientific_validation(
                             row_offsets=row_offsets,
                             col_offsets=col_offsets,
                             nodata=nodata,
+                            input_dem_vertical_scale=input_dem_vertical_scale,
                             np=np,
                             sr_vs_bilinear=sr_vs_bilinear,
                             sr_vs_bicubic=sr_vs_bicubic,
@@ -937,6 +980,7 @@ def _collect_interpolation_deltas(
     row_offsets: Any,
     col_offsets: Any,
     nodata: float,
+    input_dem_vertical_scale: float,
     np: Any,
     sr_vs_bilinear: list[float],
     sr_vs_bicubic: list[float],
@@ -952,14 +996,13 @@ def _collect_interpolation_deltas(
     sr = mosaic[row_start:row_end, col_start:col_end][sample_index]
     bilinear = bilinear_vrt.read(1, window=window, out_dtype="float32")[sample_index]
     bicubic = bicubic_vrt.read(1, window=window, out_dtype="float32")[sample_index]
-    valid = (
-        np.isfinite(sr)
-        & np.isfinite(bilinear)
-        & np.isfinite(bicubic)
-        & (sr != nodata)
-        & (bilinear != nodata)
-        & (bicubic != nodata)
+    interpolation_valid = (
+        np.isfinite(bilinear) & np.isfinite(bicubic) & (bilinear != nodata) & (bicubic != nodata)
     )
+    if input_dem_vertical_scale != 1.0:
+        bilinear = bilinear * input_dem_vertical_scale
+        bicubic = bicubic * input_dem_vertical_scale
+    valid = np.isfinite(sr) & (sr != nodata) & interpolation_valid
     if not bool(valid.any()):
         return 0
 

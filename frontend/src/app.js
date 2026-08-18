@@ -158,6 +158,8 @@ function attachUploadHandler() {
         sentinelTemporalStart: formData.get("sentinelTemporalStart"),
         sentinelTemporalEnd: formData.get("sentinelTemporalEnd"),
         sentinelMaxCloudCoverPercent: formData.get("sentinelMaxCloudCoverPercent"),
+        demVerticalScale: formData.get("demVerticalScale"),
+        demZeroIsNodata: formData.get("demZeroIsNodata") === "on",
       });
       state.job = {
         job_id: created.job_id,

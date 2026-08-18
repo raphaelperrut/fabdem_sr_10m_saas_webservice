@@ -71,6 +71,18 @@ export function renderUploadForm(root, state) {
         <input id="raster-file" name="file" type="file" accept=".tif,.tiff" required />
         <label for="reference-dem-file">MDT de referencia para QA (opcional)</label>
         <input id="reference-dem-file" name="referenceFile" type="file" accept=".tif,.tiff" />
+        <fieldset class="dem-options">
+          <legend>Unidades e nodata do MDT</legend>
+          <label for="dem-vertical-scale">Escala vertical para metros</label>
+          <select id="dem-vertical-scale" name="demVerticalScale">
+            <option value="1">Valores já estão em metros</option>
+            <option value="0.01">Valores estão em centímetros (× 0,01)</option>
+          </select>
+          <label class="checkbox-row" for="dem-zero-is-nodata">
+            <input id="dem-zero-is-nodata" name="demZeroIsNodata" type="checkbox" />
+            Tratar valor zero como nodata
+          </label>
+        </fieldset>
         <div class="sentinel-options">
           <label for="sentinel-temporal-start">Início Sentinel-2</label>
           <input id="sentinel-temporal-start" name="sentinelTemporalStart" type="date" />

@@ -110,6 +110,25 @@ def _band_asset(band_id: str, path: Path) -> BandAsset:
     )
 
 
+def test_read_fabdem_applies_centimeter_scale_and_zero_nodata(tmp_path: Path) -> None:
+    path = tmp_path / "dem_cm.tif"
+    _write_geotiff(path, [[0.0, 10_000.0], [20_000.0, 30_000.0]], nodata=-32768.0)
+
+    result = read_fabdem(path, vertical_scale=0.01, zero_is_nodata=True)
+
+    valid_values = [
+        value
+        for row, mask_row in zip(result.dem_base.values, result.dem_base.invalid_mask, strict=True)
+        for value, invalid in zip(row, mask_row, strict=True)
+        if not invalid
+    ]
+    assert min(valid_values) >= 100.0
+    assert max(valid_values) <= 300.0
+    assert any(any(row) for row in result.dem_base.invalid_mask)
+    assert result.dem_base.metadata["vertical_scale"] == 0.01
+    assert result.dem_base.metadata["zero_is_nodata"] is True
+
+
 def _scene(tmp_path: Path) -> SceneMetadata:
     values_by_band = {
         "B02": [[1200.0, 2200.0], [3200.0, 4200.0]],

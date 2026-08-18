@@ -200,12 +200,16 @@ class RasterioRealInputStackBuilder:
         path: Path,
         *,
         processing_aoi: AreaOfInterest | None = None,
+        vertical_scale: float = 1.0,
+        zero_is_nodata: bool = False,
     ) -> FabdemReadResult:
         """Read a FABDEM GeoTIFF and resample it to a deterministic 10 m grid."""
         return read_fabdem(
             path,
             grid_alignment=self._grid_alignment,
             processing_aoi=processing_aoi,
+            vertical_scale=vertical_scale,
+            zero_is_nodata=zero_is_nodata,
         )
 
     def align_sentinel2(
@@ -275,6 +279,8 @@ def read_fabdem(
     *,
     grid_alignment: GridAlignmentService | None = None,
     processing_aoi: AreaOfInterest | None = None,
+    vertical_scale: float = 1.0,
+    zero_is_nodata: bool = False,
 ) -> FabdemReadResult:
     """Read FABDEM and produce the `dem_base` channel on a 10 m target grid."""
     rasterio = _rasterio()
@@ -290,11 +296,15 @@ def read_fabdem(
             values, invalid_mask = _reproject_dataset_band(
                 dataset=dataset,
                 target_grid=target.grid,
-                src_nodata=_dataset_nodata(dataset),
+                src_nodata=(0.0 if zero_is_nodata else _dataset_nodata(dataset)),
                 resampling="bilinear",
                 step=RasterAlignmentStep.READ_FABDEM,
                 code=RasterAlignmentErrorCode.FABDEM_OPEN_FAILED,
             )
+            if vertical_scale != 1.0:
+                values = tuple(
+                    tuple(float(value) * vertical_scale for value in row) for row in values
+                )
     except RasterAlignmentError:
         raise
     except Exception as exc:
@@ -318,6 +328,8 @@ def read_fabdem(
             "source_resolution": raster_spec.resolution,
             "target_resolution": target.grid.resolution,
             "resampling": "bilinear",
+            "vertical_scale": vertical_scale,
+            "zero_is_nodata": zero_is_nodata,
         },
     )
     return FabdemReadResult(

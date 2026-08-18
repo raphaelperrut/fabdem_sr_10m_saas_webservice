@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -43,6 +44,8 @@ class RealInputStackBuilder(Protocol):
         path: Path,
         *,
         processing_aoi: AreaOfInterest | None = None,
+        vertical_scale: float = 1.0,
+        zero_is_nodata: bool = False,
     ) -> Any:
         """Read FABDEM and return a result exposing raster_spec and target_grid."""
 
@@ -116,6 +119,10 @@ class RealPipelineExecutionConfig:
     max_cloud_cover_percent: float = 30.0
     export_input_stack: bool = False
     max_output_pixels: int | None = None
+    dem_vertical_scale: float = 1.0
+    dem_zero_is_nodata: bool = False
+    output_precision_decimals: int = 2
+    max_abs_residual_m: float = 50.0
 
     def __post_init__(self) -> None:
         if self.temporal_start > self.temporal_end:
@@ -124,6 +131,12 @@ class RealPipelineExecutionConfig:
             raise ValueError("max_cloud_cover_percent must be between 0 and 100.")
         if self.max_output_pixels is not None and self.max_output_pixels <= 0:
             raise ValueError("max_output_pixels must be greater than zero when configured.")
+        if not 0.0 < float(self.dem_vertical_scale) <= 1.0:
+            raise ValueError("dem_vertical_scale must be greater than zero and at most one.")
+        if not 0 <= self.output_precision_decimals <= 6:
+            raise ValueError("output_precision_decimals must be between zero and six.")
+        if self.max_abs_residual_m <= 0:
+            raise ValueError("max_abs_residual_m must be greater than zero.")
 
 
 @dataclass(frozen=True, slots=True)
@@ -206,6 +219,8 @@ class RealPipelineExecutor:
         fabdem = self._input_stack_builder.read_fabdem(
             request.fabdem_path,
             processing_aoi=request.processing_aoi_override,
+            vertical_scale=execution_config.dem_vertical_scale,
+            zero_is_nodata=execution_config.dem_zero_is_nodata,
         )
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         cost_estimate = _estimate_cost(
@@ -283,7 +298,12 @@ class RealPipelineExecutor:
         )
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         raw_model_output = tiled_result.output
-        model_output = finalize_residual_model_output(stack=stack, raw_output=raw_model_output)
+        model_output = finalize_residual_model_output(
+            stack=stack,
+            raw_output=raw_model_output,
+            output_precision_decimals=execution_config.output_precision_decimals,
+            max_abs_residual_m=execution_config.max_abs_residual_m,
+        )
         self._notify(
             on_step_completed,
             ProcessingStep.INFERENCING,
@@ -294,7 +314,12 @@ class RealPipelineExecutor:
         )
 
         validation_report = self._output_validator.validate(
-            OutputValidationRequest.from_model_output(model_output, expected_grid=stack.target_grid)
+            OutputValidationRequest.from_model_output(
+                model_output,
+                expected_grid=stack.target_grid,
+                invalid_mask=stack.invalid_mask,
+                nodata_value=-9999.0,
+            )
         )
         validation_report.raise_for_errors()
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
@@ -407,7 +432,13 @@ class RealPipelineExecutor:
             callback(step, completed_units, total_units, details)
 
 
-def finalize_residual_model_output(*, stack: InputStack, raw_output: ModelOutput) -> ModelOutput:
+def finalize_residual_model_output(
+    *,
+    stack: InputStack,
+    raw_output: ModelOutput,
+    output_precision_decimals: int = 2,
+    max_abs_residual_m: float = 50.0,
+) -> ModelOutput:
     """Convert model residual output into a final DEM in meters.
 
     The DeepDEM/FABDEM/Sentinel-2 v0 contract declares a single residual output
@@ -421,13 +452,25 @@ def finalize_residual_model_output(*, stack: InputStack, raw_output: ModelOutput
 
     dem_base = _stack_channel_values(stack, "dem_base")
     residual = raw_output.values
-    values = tuple(
-        tuple(
-            float(base_value) + float(residual_value)
-            for base_value, residual_value in zip(base_row, residual_row, strict=True)
-        )
-        for base_row, residual_row in zip(dem_base, residual, strict=True)
-    )
+    rejected_residual_count = 0
+    nodata_count = 0
+    rows: list[tuple[float, ...]] = []
+    for row_index, (base_row, residual_row) in enumerate(zip(dem_base, residual, strict=True)):
+        output_row: list[float] = []
+        for col_index, (base_value, residual_value) in enumerate(
+            zip(base_row, residual_row, strict=True)
+        ):
+            if stack.invalid_mask[row_index][col_index]:
+                output_row.append(-9999.0)
+                nodata_count += 1
+                continue
+            correction = float(residual_value)
+            if not math.isfinite(correction) or abs(correction) > max_abs_residual_m:
+                correction = 0.0
+                rejected_residual_count += 1
+            output_row.append(round(float(base_value) + correction, output_precision_decimals))
+        rows.append(tuple(output_row))
+    values = tuple(rows)
     raw_stats = _grid_statistics(residual)
     final_stats = _grid_statistics(values)
     metadata = {
@@ -442,6 +485,10 @@ def finalize_residual_model_output(*, stack: InputStack, raw_output: ModelOutput
             "base_channel": "dem_base",
             "residual_unit": "meter",
             "output_unit": "meter",
+            "output_precision_decimals": output_precision_decimals,
+            "max_abs_residual_m": max_abs_residual_m,
+            "rejected_residual_pixel_count": rejected_residual_count,
+            "nodata_pixel_count": nodata_count,
         },
         "raw_model_output_statistics": raw_stats,
         "final_model_output_statistics": final_stats,

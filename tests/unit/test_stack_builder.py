@@ -36,7 +36,11 @@ RASTER_SPEC = RasterSpec(
 )
 
 
-def make_band(band_id: str, values: list[list[float]]) -> AlignedBandData:
+def make_band(
+    band_id: str,
+    values: list[list[float]],
+    invalid_mask: tuple[tuple[bool, ...], ...] | None = None,
+) -> AlignedBandData:
     return AlignedBandData(
         asset=BandAsset(
             band_id=band_id,
@@ -45,6 +49,7 @@ def make_band(band_id: str, values: list[list[float]]) -> AlignedBandData:
             scale_factor=0.0001,
         ),
         values=values,
+        invalid_mask=invalid_mask,
     )
 
 
@@ -105,6 +110,31 @@ def test_stack_has_7_channels() -> None:
     )
     assert stack.values[1] == ((0.1, 0.2), (0.3, 0.4))
     assert stack.values[6] == ((1.0, 1.0), (1.0, 1.0))
+
+
+def test_sentinel_invalid_pixel_does_not_mark_dem_nodata_channel() -> None:
+    request = make_request()
+    request = StackBuilderRequest(
+        raster_spec=request.raster_spec,
+        target_grid=request.target_grid,
+        dem_base=request.dem_base,
+        dem_invalid_mask=request.dem_invalid_mask,
+        red=make_band(
+            "B04",
+            [[1000.0, 2000.0], [3000.0, 4000.0]],
+            ((True, False), (False, False)),
+        ),
+        green=request.green,
+        blue=request.blue,
+        nir=request.nir,
+        ndvi=request.ndvi,
+    )
+
+    stack = StackBuilder().build(request)
+
+    assert stack.values[1][0][0] == 0.0
+    assert stack.values[6][0][0] == 1.0
+    assert stack.invalid_mask[0][0] is False
 
 
 def test_stack_rejects_nan_outside_mask() -> None:
