@@ -96,15 +96,29 @@ def test_tile_planner_covers_full_extent() -> None:
     assert plan.estimated_max_tile_memory_bytes > 0
 
 
+def test_default_tiling_uses_feather_and_32_pixel_overlap() -> None:
+    config = TilePlannerConfig()
+
+    assert config.overlap == 32
+    assert config.merge_strategy is TileMergeStrategy.FEATHER
+
+
 def test_tile_merge_preserves_shape() -> None:
     model_input = make_model_input()
     runner = TiledSuperResolutionRunner(
         FakeSuperResolutionModel(),
-        TilePlanner(TilePlannerConfig(tile_size=2, overlap=1)),
+        TilePlanner(
+            TilePlannerConfig(
+                tile_size=2,
+                overlap=1,
+                merge_strategy=TileMergeStrategy.FEATHER,
+            )
+        ),
     )
 
     result = runner.predict(model_input, job_id="job_tiles", correlation_id="corr_tiles")
 
+    assert result.output.metadata["merge_strategy"] == "feather"
     assert result.output.shape == (4, 4)
     assert result.output.target_grid == TARGET_GRID
     assert result.plan.tile_count == 4
@@ -112,23 +126,93 @@ def test_tile_merge_preserves_shape() -> None:
     assert {event.correlation_id for event in result.logs} == {"corr_tiles"}
 
 
-def test_overlap_reduces_border_artifacts_in_fake_case() -> None:
+def test_feather_overlap_reduces_border_artifacts_in_fake_case() -> None:
     model_input = make_model_input()
+
     no_overlap_runner = TiledSuperResolutionRunner(
         BorderArtifactModel(),
-        TilePlanner(TilePlannerConfig(tile_size=2, overlap=0)),
+        TilePlanner(
+            TilePlannerConfig(
+                tile_size=2,
+                overlap=0,
+                merge_strategy=TileMergeStrategy.CROP_OVERLAP,
+            )
+        ),
     )
-    overlap_runner = TiledSuperResolutionRunner(
+
+    feather_runner = TiledSuperResolutionRunner(
         BorderArtifactModel(),
-        TilePlanner(TilePlannerConfig(tile_size=2, overlap=1)),
+        TilePlanner(
+            TilePlannerConfig(
+                tile_size=2,
+                overlap=1,
+                merge_strategy=TileMergeStrategy.FEATHER,
+            )
+        ),
     )
 
-    no_overlap_output = no_overlap_runner.predict(model_input).output
-    overlap_output = overlap_runner.predict(model_input).output
+    no_overlap_result = no_overlap_runner.predict(model_input)
+    feather_result = feather_runner.predict(model_input)
 
-    assert no_overlap_output.values[1][1] == 10.0
-    assert overlap_output.values[1][1] == 1.0
-    assert overlap_output.shape == no_overlap_output.shape
+    assert no_overlap_result.output.values[1][1] == 10.0
+    assert feather_result.output.values[1][1] == 1.0
+
+    assert feather_result.output.shape == no_overlap_result.output.shape
+
+    assert feather_result.output.metadata["merge_strategy"] == "feather"
+
+
+def test_feather_merge_covers_every_output_pixel() -> None:
+    model_input = make_model_input(
+        height=7,
+        width=7,
+    )
+
+    runner = TiledSuperResolutionRunner(
+        BorderArtifactModel(),
+        TilePlanner(
+            TilePlannerConfig(
+                tile_size=4,
+                overlap=2,
+                merge_strategy=TileMergeStrategy.FEATHER,
+            )
+        ),
+    )
+
+    result = runner.predict(model_input)
+
+    assert result.output.shape == (7, 7)
+
+    values = [value for row in result.output.values for value in row]
+
+    assert len(values) == 49
+
+    # BorderArtifactModel produz apenas 1 ou 10.
+    # Portanto nenhum pixel deveria terminar vazio/zero.
+    assert all(value > 0.0 for value in values)
+
+    assert result.output.metadata["merge_strategy"] == "feather"
+
+
+def test_crop_overlap_merge_remains_supported() -> None:
+    model_input = make_model_input()
+
+    runner = TiledSuperResolutionRunner(
+        FakeSuperResolutionModel(),
+        TilePlanner(
+            TilePlannerConfig(
+                tile_size=2,
+                overlap=1,
+                merge_strategy=TileMergeStrategy.CROP_OVERLAP,
+            )
+        ),
+    )
+
+    result = runner.predict(model_input)
+
+    assert result.output.shape == (4, 4)
+
+    assert result.output.metadata["merge_strategy"] == "crop_overlap"
 
 
 def test_contiguous_average_merge_preserves_shape() -> None:

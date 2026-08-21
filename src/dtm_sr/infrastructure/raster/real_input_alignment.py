@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from importlib import import_module
+from math import ceil, floor
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any
@@ -17,6 +18,7 @@ from dtm_sr.application.processing import (
     NDVICalculator,
     NDVIResult,
     NumericGrid,
+    TargetGrid,
 )
 from dtm_sr.application.processing.stack_builder import (
     AlignedBandData,
@@ -33,6 +35,7 @@ from dtm_sr.infrastructure.raster.crs_utils import (
 )
 
 SENTINEL2_MODEL_BANDS: tuple[str, ...] = ("B02", "B03", "B04", "B08")
+FABDEM_INPUT_PRECISION_DECIMALS = 2
 SENTINEL2_MODEL_CHANNEL_BY_BAND: Mapping[str, str] = MappingProxyType(
     {
         "B02": "blue",
@@ -292,19 +295,29 @@ def read_fabdem(
                 source_spec=source_spec,
                 processing_aoi=processing_aoi,
             )
-            target = (grid_alignment or GridAlignmentService()).build_target_grid(raster_spec)
-            values, invalid_mask = _reproject_dataset_band(
+
+            alignment = grid_alignment or GridAlignmentService()
+
+            # A grade 10 m é calculada UMA única vez a partir do FABDEM completo.
+            full_target = alignment.build_target_grid(source_spec)
+
+            # Quando houver chunk/AOI, usamos apenas uma janela da grade global.
+            target = (
+                full_target
+                if processing_aoi is None
+                else _target_grid_window_from_global_grid(
+                    full_target=full_target,
+                    processing_bounds=raster_spec.bounds,
+                )
+            )
+
+            values, invalid_mask = _read_preprocessed_fabdem_band(
                 dataset=dataset,
                 target_grid=target.grid,
-                src_nodata=(0.0 if zero_is_nodata else _dataset_nodata(dataset)),
-                resampling="bilinear",
-                step=RasterAlignmentStep.READ_FABDEM,
-                code=RasterAlignmentErrorCode.FABDEM_OPEN_FAILED,
+                vertical_scale=vertical_scale,
+                zero_is_nodata=zero_is_nodata,
+                precision_decimals=FABDEM_INPUT_PRECISION_DECIMALS,
             )
-            if vertical_scale != 1.0:
-                values = tuple(
-                    tuple(float(value) * vertical_scale for value in row) for row in values
-                )
     except RasterAlignmentError:
         raise
     except Exception as exc:
@@ -330,6 +343,14 @@ def read_fabdem(
             "resampling": "bilinear",
             "vertical_scale": vertical_scale,
             "zero_is_nodata": zero_is_nodata,
+            "input_precision_decimals": FABDEM_INPUT_PRECISION_DECIMALS,
+            "source_mask_policy": "rasterio_read_masks",
+            "preprocessing_order": (
+                "mask",
+                "vertical_scale",
+                "round",
+                "resample",
+            ),
         },
     )
     return FabdemReadResult(
@@ -460,6 +481,90 @@ def _raster_spec_for_processing_aoi(
     )
 
 
+def _target_grid_window_from_global_grid(
+    *,
+    full_target: TargetGrid,
+    processing_bounds: Bounds,
+) -> TargetGrid:
+    """Return a processing window snapped to the full FABDEM target-grid lattice."""
+    windows = import_module("rasterio.windows")
+
+    full_grid = full_target.grid
+    full_transform = _affine_from_grid(full_grid)
+
+    raw_window = windows.from_bounds(
+        *processing_bounds,
+        transform=full_transform,
+    )
+
+    col_start = max(
+        0,
+        floor(float(raw_window.col_off)),
+    )
+    row_start = max(
+        0,
+        floor(float(raw_window.row_off)),
+    )
+
+    col_end = min(
+        full_grid.width,
+        ceil(float(raw_window.col_off + raw_window.width)),
+    )
+    row_end = min(
+        full_grid.height,
+        ceil(float(raw_window.row_off + raw_window.height)),
+    )
+
+    if col_end <= col_start or row_end <= row_start:
+        raise RasterAlignmentError(
+            RasterAlignmentErrorCode.INVALID_RASTER_GEOMETRY,
+            RasterAlignmentStep.READ_FABDEM,
+            "Processing AOI produced an empty target-grid window.",
+            {
+                "processing_bounds": processing_bounds,
+            },
+            retryable=False,
+        )
+
+    window = windows.Window(
+        col_start,
+        row_start,
+        col_end - col_start,
+        row_end - row_start,
+    )
+
+    transform = windows.transform(
+        window,
+        full_transform,
+    )
+
+    grid = GridSpec(
+        crs=full_grid.crs,
+        transform=(
+            float(transform.a),
+            float(transform.b),
+            float(transform.c),
+            float(transform.d),
+            float(transform.e),
+            float(transform.f),
+        ),
+        width=int(window.width),
+        height=int(window.height),
+        resolution=full_grid.resolution,
+    )
+
+    covered_bounds = _grid_bounds(grid)
+
+    return TargetGrid(
+        grid=grid,
+        aoi=AreaOfInterest(
+            bounds=processing_bounds,
+            crs=full_grid.crs,
+        ),
+        covered_bounds=covered_bounds,
+    )
+
+
 def _processing_aoi_bounds_in_source_crs(
     *,
     processing_aoi: AreaOfInterest,
@@ -580,6 +685,146 @@ def _resolve_scene_asset(scene: SceneMetadata, band_id: str) -> BandAsset:
             "available_asset_keys": tuple(sorted(scene.bands)),
         },
         retryable=True,
+    )
+
+
+def _read_preprocessed_fabdem_band(
+    *,
+    dataset: Any,
+    target_grid: GridSpec,
+    vertical_scale: float,
+    zero_is_nodata: bool,
+    precision_decimals: int = FABDEM_INPUT_PRECISION_DECIMALS,
+) -> tuple[NumericGrid, MaskGrid]:
+    """Read, mask, scale and round FABDEM before target-grid resampling."""
+    np = _numpy()
+    windows = import_module("rasterio.windows")
+    warp = _rasterio_warp()
+
+    target_bounds = _grid_bounds(target_grid)
+    raw_window = windows.from_bounds(
+        *target_bounds,
+        transform=dataset.transform,
+    )
+
+    # Acrescenta 1 pixel nativo em volta da área necessária.
+    # Isso fornece contexto para o resampling bilinear nas bordas.
+    col_start = int(np.floor(raw_window.col_off)) - 1
+    row_start = int(np.floor(raw_window.row_off)) - 1
+    col_stop = int(np.ceil(raw_window.col_off + raw_window.width)) + 1
+    row_stop = int(np.ceil(raw_window.row_off + raw_window.height)) + 1
+
+    source_window = windows.Window(
+        col_off=col_start,
+        row_off=row_start,
+        width=col_stop - col_start,
+        height=row_stop - row_start,
+    )
+
+    source = dataset.read(
+        1,
+        window=source_window,
+        boundless=True,
+        fill_value=np.nan,
+        out_dtype="float32",
+    )
+
+    # Máscara GDAL/Rasterio:
+    # 0 = inválido
+    # > 0 = válido
+    #
+    # Isto preserva máscaras internas do GeoTIFF, inclusive a máscara
+    # de massas d'água, mesmo quando dataset.nodata é None.
+    valid = (
+        dataset.read_masks(
+            1,
+            window=source_window,
+            boundless=True,
+        )
+        > 0
+    )
+
+    valid &= np.isfinite(source)
+
+    source_nodata = _dataset_nodata(dataset)
+    if source_nodata is not None and np.isfinite(source_nodata):
+        valid &= source != source_nodata
+
+    if zero_is_nodata:
+        valid &= source != 0.0
+
+    # Ordem obrigatória:
+    #
+    # 1. converte unidade;
+    # 2. arredonda para precisão centimétrica;
+    # 3. somente depois faz resampling.
+    source = source * float(vertical_scale)
+    source = np.round(
+        source,
+        decimals=precision_decimals,
+    )
+
+    warp_nodata = np.float32(-3.4028235e38)
+
+    prepared = np.where(
+        valid,
+        source,
+        warp_nodata,
+    ).astype("float32")
+
+    source_transform = dataset.window_transform(source_window)
+
+    destination = np.full(
+        (target_grid.height, target_grid.width),
+        warp_nodata,
+        dtype="float32",
+    )
+
+    warp.reproject(
+        source=prepared,
+        destination=destination,
+        src_transform=source_transform,
+        src_crs=_dataset_crs_for_warp(dataset),
+        src_nodata=float(warp_nodata),
+        dst_transform=_affine_from_grid(target_grid),
+        dst_crs=normalize_crs_for_rasterio(target_grid.crs),
+        dst_nodata=float(warp_nodata),
+        resampling=_resampling("bilinear"),
+    )
+
+    # A máscara é reprojetada separadamente com nearest.
+    # Não use bilinear para máscara.
+    source_valid = valid.astype("uint8")
+
+    target_valid = np.zeros(
+        (target_grid.height, target_grid.width),
+        dtype="uint8",
+    )
+
+    warp.reproject(
+        source=source_valid,
+        destination=target_valid,
+        src_transform=source_transform,
+        src_crs=_dataset_crs_for_warp(dataset),
+        src_nodata=0,
+        dst_transform=_affine_from_grid(target_grid),
+        dst_crs=normalize_crs_for_rasterio(target_grid.crs),
+        dst_nodata=0,
+        resampling=_resampling("nearest"),
+    )
+
+    invalid = (target_valid == 0) | (destination == warp_nodata)
+    invalid |= np.logical_not(np.isfinite(destination))
+
+    destination = np.where(
+        invalid,
+        np.nan,
+        destination,
+    ).astype("float32")
+
+    return (
+        _array_to_numeric_grid(destination),
+        _array_to_mask_grid(invalid),
     )
 
 

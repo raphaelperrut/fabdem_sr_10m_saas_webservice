@@ -153,12 +153,29 @@ function attachUploadHandler() {
 
     try {
       const formData = new FormData(form);
+      const demScaleOperation = String(
+        formData.get("demScaleOperation") || "multiply",
+      );
+
+      const demScaleFactor = Number.parseInt(
+        String(formData.get("demScaleFactor") || "1"),
+        10,
+      );
+
+      if (!Number.isInteger(demScaleFactor) || demScaleFactor <= 0) {
+        throw new Error("O fator de escala deve ser um número inteiro maior que zero.");
+      }
+
+      const demVerticalScale =
+        demScaleOperation === "divide"
+          ? 1 / demScaleFactor
+          : demScaleFactor;
       const created = await apiClient.createJob(file, {
         referenceFile,
         sentinelTemporalStart: formData.get("sentinelTemporalStart"),
         sentinelTemporalEnd: formData.get("sentinelTemporalEnd"),
         sentinelMaxCloudCoverPercent: formData.get("sentinelMaxCloudCoverPercent"),
-        demVerticalScale: formData.get("demVerticalScale"),
+        demVerticalScale,
         demZeroIsNodata: formData.get("demZeroIsNodata") === "on",
       });
       state.job = {
@@ -283,17 +300,26 @@ function stopPolling() {
 async function refreshJob(jobId) {
   try {
     state.job = await apiClient.getJob(jobId);
+
     if (["succeeded", "failed", "canceled"].includes(state.job.status)) {
       stopPolling();
+
+      window.localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+
       state.artifacts = await apiClient.listArtifacts(jobId);
       await loadResultReports(state.artifacts);
+
       if (state.job.status === "succeeded") {
         await autoSaveArtifactsIfEnabled(jobId, state.artifacts);
       }
     }
+
     render();
   } catch (error) {
     stopPolling();
+
+    window.localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+
     state.error = error;
     render();
   }

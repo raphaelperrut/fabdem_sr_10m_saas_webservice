@@ -14,7 +14,7 @@ from dtm_sr.domain import GridSpec
 from dtm_sr.domain.geospatial import AffineTransform
 
 DEFAULT_TILE_SIZE = 128
-DEFAULT_TILE_OVERLAP = 16
+DEFAULT_TILE_OVERLAP = 32
 DEFAULT_MAX_TILE_MEMORY_MB = 256.0
 DEFAULT_TILE_BYTES_PER_VALUE = 4
 
@@ -24,6 +24,7 @@ class TileMergeStrategy(StrEnum):
 
     CROP_OVERLAP = "crop_overlap"
     AVERAGE = "average"
+    FEATHER = "feather"
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,7 +33,7 @@ class TilePlannerConfig:
 
     tile_size: int = DEFAULT_TILE_SIZE
     overlap: int = DEFAULT_TILE_OVERLAP
-    merge_strategy: TileMergeStrategy = TileMergeStrategy.CROP_OVERLAP
+    merge_strategy: TileMergeStrategy = TileMergeStrategy.FEATHER
     max_tile_memory_mb: float | None = DEFAULT_MAX_TILE_MEMORY_MB
     bytes_per_value: int = DEFAULT_TILE_BYTES_PER_VALUE
 
@@ -253,6 +254,7 @@ class TiledSuperResolutionRunner:
         if plan.config.merge_strategy not in {
             TileMergeStrategy.CROP_OVERLAP,
             TileMergeStrategy.AVERAGE,
+            TileMergeStrategy.FEATHER,
         }:  # pragma: no cover - protected by enum normalization.
             raise _invalid_tiling(
                 "Unsupported tile merge strategy.",
@@ -367,7 +369,7 @@ def _to_float_grid(values: Sequence[Sequence[int | float]]) -> ModelGrid:
 
 def _merge_tile_output(
     merged: list[list[float]],
-    counts: list[list[int]],
+    counts: list[list[float]],
     tile_values: ModelGrid,
     window: TileWindow,
     strategy: TileMergeStrategy,
@@ -378,6 +380,15 @@ def _merge_tile_output(
     if strategy is TileMergeStrategy.AVERAGE:
         _merge_average_tile_output(merged, counts, tile_values, window)
         return
+
+    if strategy is TileMergeStrategy.FEATHER:
+        _merge_feather_tile_output(
+            merged,
+            counts,
+            tile_values,
+            window,
+        )
+        return
     raise _invalid_tiling(
         "Unsupported tile merge strategy.",
         {"merge_strategy": strategy.value},
@@ -386,7 +397,7 @@ def _merge_tile_output(
 
 def _merge_core_tile_output(
     merged: list[list[float]],
-    counts: list[list[int]],
+    counts: list[list[float]],
     tile_values: ModelGrid,
     window: TileWindow,
 ) -> None:
@@ -400,7 +411,7 @@ def _merge_core_tile_output(
 
 def _merge_average_tile_output(
     merged: list[list[float]],
-    counts: list[list[int]],
+    counts: list[list[float]],
     tile_values: ModelGrid,
     window: TileWindow,
 ) -> None:
@@ -410,7 +421,75 @@ def _merge_average_tile_output(
             counts[output_row][output_col] += 1
 
 
-def _finalize_merge(merged: list[list[float]], counts: list[list[int]]) -> ModelGrid:
+def _merge_feather_tile_output(
+    merged: list[list[float]],
+    weights: list[list[float]],
+    tile_values: ModelGrid,
+    window: TileWindow,
+) -> None:
+    for tile_row, output_row in enumerate(
+        range(
+            window.input_row_start,
+            window.input_row_end,
+        )
+    ):
+        row_weight = _axis_feather_weight(
+            position=output_row,
+            input_start=window.input_row_start,
+            input_end=window.input_row_end,
+            core_start=window.core_row_start,
+            core_end=window.core_row_end,
+        )
+
+        for tile_col, output_col in enumerate(
+            range(
+                window.input_col_start,
+                window.input_col_end,
+            )
+        ):
+            col_weight = _axis_feather_weight(
+                position=output_col,
+                input_start=window.input_col_start,
+                input_end=window.input_col_end,
+                core_start=window.core_col_start,
+                core_end=window.core_col_end,
+            )
+
+            weight = row_weight * col_weight
+
+            merged[output_row][output_col] += tile_values[tile_row][tile_col] * weight
+
+            weights[output_row][output_col] += weight
+
+
+def _axis_feather_weight(
+    *,
+    position: int,
+    input_start: int,
+    input_end: int,
+    core_start: int,
+    core_end: int,
+) -> float:
+    if core_start <= position < core_end:
+        return 1.0
+
+    if position < core_start:
+        overlap = core_start - input_start
+
+        if overlap <= 1:
+            return 0.0
+
+        return float(position - input_start) / float(overlap - 1)
+
+    overlap = input_end - core_end
+
+    if overlap <= 1:
+        return 0.0
+
+    return float(input_end - 1 - position) / float(overlap - 1)
+
+
+def _finalize_merge(merged: list[list[float]], counts: list[list[float]]) -> ModelGrid:
     rows: list[tuple[float, ...]] = []
     for row_index, row in enumerate(merged):
         output_row: list[float] = []
@@ -430,8 +509,8 @@ def _empty_grid(height: int, width: int) -> list[list[float]]:
     return [[0.0 for _ in range(width)] for _ in range(height)]
 
 
-def _empty_int_grid(height: int, width: int) -> list[list[int]]:
-    return [[0 for _ in range(width)] for _ in range(height)]
+def _empty_int_grid(height: int, width: int) -> list[list[float]]:
+    return [[0.0 for _ in range(width)] for _ in range(height)]
 
 
 def _estimate_tile_memory_bytes(

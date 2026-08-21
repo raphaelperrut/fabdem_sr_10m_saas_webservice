@@ -131,8 +131,11 @@ class RealPipelineExecutionConfig:
             raise ValueError("max_cloud_cover_percent must be between 0 and 100.")
         if self.max_output_pixels is not None and self.max_output_pixels <= 0:
             raise ValueError("max_output_pixels must be greater than zero when configured.")
-        if not 0.0 < float(self.dem_vertical_scale) <= 1.0:
-            raise ValueError("dem_vertical_scale must be greater than zero and at most one.")
+        if (
+            not math.isfinite(float(self.dem_vertical_scale))
+            or float(self.dem_vertical_scale) <= 0.0
+        ):
+            raise ValueError("dem_vertical_scale must be a finite value greater than zero.")
         if not 0 <= self.output_precision_decimals <= 6:
             raise ValueError("output_precision_decimals must be between zero and six.")
         if self.max_abs_residual_m <= 0:

@@ -68,6 +68,76 @@ def _write_geotiff(
         dataset.write(data, 1)
 
 
+def _write_geotiff_with_mask(
+    path: Path,
+    values: list[list[float]],
+    mask: list[list[int]],
+    *,
+    pixel_size: float = 10.0,
+) -> None:
+    ensure_rasterio_proj_data(rasterio)
+
+    data = np.array(values, dtype="float32")
+    mask_data = np.array(mask, dtype="uint8")
+
+    transform = rasterio.transform.from_origin(
+        500_000.0,
+        7_500_000.0,
+        pixel_size,
+        pixel_size,
+    )
+
+    with rasterio.open(
+        path,
+        "w",
+        driver="GTiff",
+        height=data.shape[0],
+        width=data.shape[1],
+        count=1,
+        dtype="float32",
+        crs=VALID_CRS,
+        transform=transform,
+        nodata=None,
+    ) as dataset:
+        dataset.write(data, 1)
+        dataset.write_mask(mask_data)
+
+
+def test_read_fabdem_preserves_internal_mask_during_resampling(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fabdem_mask_20m.tif"
+
+    _write_geotiff_with_mask(
+        path,
+        values=[
+            [100.0, 101.0],
+            [102.0, 103.0],
+        ],
+        mask=[
+            [255, 0],
+            [255, 255],
+        ],
+        pixel_size=20.0,
+    )
+
+    result = read_fabdem(path)
+
+    assert result.target_grid.width == 4
+    assert result.target_grid.height == 4
+
+    invalid_count = sum(1 for row in result.dem_base.invalid_mask for invalid in row if invalid)
+
+    # Um pixel 20 m mascarado deve ocupar aproximadamente
+    # uma região 2x2 na grade de 10 m.
+    assert invalid_count == 4
+
+    assert result.dem_base.invalid_mask[0][2] is True
+    assert result.dem_base.invalid_mask[0][3] is True
+    assert result.dem_base.invalid_mask[1][2] is True
+    assert result.dem_base.invalid_mask[1][3] is True
+
+
 def _write_geographic_geotiff(
     path: Path,
     values: list[list[float]],
@@ -110,23 +180,206 @@ def _band_asset(band_id: str, path: Path) -> BandAsset:
     )
 
 
-def test_read_fabdem_applies_centimeter_scale_and_zero_nodata(tmp_path: Path) -> None:
+def test_read_fabdem_preserves_internal_dataset_mask(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fabdem_with_water_mask.tif"
+
+    _write_geotiff_with_mask(
+        path,
+        values=[
+            [100.0, 101.0],
+            [102.0, 103.0],
+        ],
+        mask=[
+            [255, 0],
+            [255, 255],
+        ],
+    )
+
+    result = read_fabdem(path)
+
+    assert result.dem_base.invalid_mask == (
+        (False, True),
+        (False, False),
+    )
+
+    assert result.dem_base.metadata["source_mask_policy"] == "rasterio_read_masks"
+
+
+def test_read_fabdem_applies_centimeter_scale_and_zero_nodata(
+    tmp_path: Path,
+) -> None:
     path = tmp_path / "dem_cm.tif"
-    _write_geotiff(path, [[0.0, 10_000.0], [20_000.0, 30_000.0]], nodata=-32768.0)
 
-    result = read_fabdem(path, vertical_scale=0.01, zero_is_nodata=True)
+    _write_geotiff(
+        path,
+        [
+            [0.0, 10_000.0],
+            [20_000.0, 30_000.0],
+        ],
+        nodata=-32768.0,
+    )
 
-    valid_values = [
-        value
-        for row, mask_row in zip(result.dem_base.values, result.dem_base.invalid_mask, strict=True)
-        for value, invalid in zip(row, mask_row, strict=True)
-        if not invalid
-    ]
-    assert min(valid_values) >= 100.0
-    assert max(valid_values) <= 300.0
-    assert any(any(row) for row in result.dem_base.invalid_mask)
+    result = read_fabdem(
+        path,
+        vertical_scale=0.01,
+        zero_is_nodata=True,
+    )
+
+    assert result.dem_base.invalid_mask == (
+        (True, False),
+        (False, False),
+    )
+
+    assert result.dem_base.values[0][1] == pytest.approx(100.0)
+    assert result.dem_base.values[1][0] == pytest.approx(200.0)
+    assert result.dem_base.values[1][1] == pytest.approx(300.0)
+
     assert result.dem_base.metadata["vertical_scale"] == 0.01
     assert result.dem_base.metadata["zero_is_nodata"] is True
+
+    assert result.dem_base.metadata["preprocessing_order"] == (
+        "mask",
+        "vertical_scale",
+        "round",
+        "resample",
+    )
+
+
+def test_read_fabdem_rounds_after_vertical_scale(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "dem_precision.tif"
+
+    _write_geotiff(
+        path,
+        [
+            [10_000.49, 10_001.51],
+            [10_002.49, 10_003.51],
+        ],
+        pixel_size=10.0,
+        nodata=-9999.0,
+    )
+
+    result = read_fabdem(
+        path,
+        vertical_scale=0.01,
+    )
+
+    assert result.dem_base.values[0][0] == pytest.approx(
+        100.00,
+        abs=1.0e-4,
+    )
+
+    assert result.dem_base.values[0][1] == pytest.approx(
+        100.02,
+        abs=1.0e-4,
+    )
+
+    assert result.dem_base.values[1][0] == pytest.approx(
+        100.02,
+        abs=1.0e-4,
+    )
+
+    assert result.dem_base.values[1][1] == pytest.approx(
+        100.04,
+        abs=1.0e-4,
+    )
+
+    assert result.dem_base.metadata["input_precision_decimals"] == 2
+
+
+def test_read_fabdem_accepts_vertical_scale_greater_than_one(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "dem_scaled_up.tif"
+
+    _write_geotiff(
+        path,
+        [
+            [10.0, 20.0],
+            [30.0, 40.0],
+        ],
+        nodata=-9999.0,
+    )
+
+    result = read_fabdem(
+        path,
+        vertical_scale=100.0,
+    )
+
+    assert result.dem_base.values == (
+        (1000.0, 2000.0),
+        (3000.0, 4000.0),
+    )
+
+    assert result.dem_base.metadata["vertical_scale"] == 100.0
+
+
+def test_processing_aoi_uses_full_fabdem_target_grid_lattice(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "fabdem_chunk_grid.tif"
+
+    values = [[100.0 for _ in range(40)] for _ in range(40)]
+
+    _write_geographic_geotiff(
+        path,
+        values,
+        nodata=-9999.0,
+    )
+
+    full = read_fabdem(path)
+
+    min_x, min_y, max_x, max_y = full.metadata["source_bounds"]
+    middle_x = (min_x + max_x) / 2.0
+
+    left = read_fabdem(
+        path,
+        processing_aoi=AreaOfInterest(
+            bounds=(
+                min_x,
+                min_y,
+                middle_x,
+                max_y,
+            ),
+            crs="EPSG:4326",
+        ),
+    )
+
+    right = read_fabdem(
+        path,
+        processing_aoi=AreaOfInterest(
+            bounds=(
+                middle_x,
+                min_y,
+                max_x,
+                max_y,
+            ),
+            crs="EPSG:4326",
+        ),
+    )
+
+    assert left.target_grid.resolution == full.target_grid.resolution
+    assert right.target_grid.resolution == full.target_grid.resolution
+
+    pixel_width, pixel_height = full.target_grid.resolution
+
+    for chunk in (left, right):
+        col_offset = (chunk.target_grid.transform[2] - full.target_grid.transform[2]) / pixel_width
+
+        row_offset = (full.target_grid.transform[5] - chunk.target_grid.transform[5]) / pixel_height
+
+        assert col_offset == pytest.approx(
+            round(col_offset),
+            abs=1.0e-6,
+        )
+
+        assert row_offset == pytest.approx(
+            round(row_offset),
+            abs=1.0e-6,
+        )
 
 
 def _scene(tmp_path: Path) -> SceneMetadata:
@@ -229,29 +482,52 @@ def test_wgs84_wkt_fabdem_reader_normalizes_target_grid_crs(tmp_path: Path) -> N
     assert result.target_grid.crs == "EPSG:4326"
 
 
-def test_wgs84_wkt_fabdem_reader_resamples_without_warp(
+def test_wgs84_wkt_fabdem_reader_resamples_after_preprocessing(
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    real_input_alignment = import_module("dtm_sr.infrastructure.raster.real_input_alignment")
-    fabdem_path = tmp_path / "fabdem_wgs84_wkt_no_warp.tif"
+    fabdem_path = tmp_path / "fabdem_wgs84_wkt_preprocessed.tif"
+
     _write_geographic_geotiff(
         fabdem_path,
-        [[100.0, 101.0], [102.0, 103.0]],
+        [
+            [10_000.0, 20_000.0],
+            [30_000.0, 40_000.0],
+        ],
         nodata=-9999.0,
         crs=WGS84_WKT,
     )
 
-    def fail_if_warp_is_requested() -> Any:
-        raise RuntimeError("warp should not be needed for equivalent CRS resampling")
+    result = read_fabdem(
+        fabdem_path,
+        vertical_scale=0.01,
+    )
 
-    monkeypatch.setattr(real_input_alignment, "_rasterio_warp", fail_if_warp_is_requested)
+    valid_values = [
+        value
+        for row, mask_row in zip(
+            result.dem_base.values,
+            result.dem_base.invalid_mask,
+            strict=True,
+        )
+        for value, invalid in zip(
+            row,
+            mask_row,
+            strict=True,
+        )
+        if not invalid
+    ]
 
-    result = read_fabdem(fabdem_path)
-
-    assert result.target_grid.crs == "EPSG:4326"
-    assert result.target_grid.width > 1
-    assert result.target_grid.height > 1
+    assert valid_values
+    assert min(valid_values) >= 100.0
+    assert max(valid_values) <= 400.0
+    assert result.dem_base.metadata["vertical_scale"] == 0.01
+    assert result.dem_base.metadata["input_precision_decimals"] == 2
+    assert result.dem_base.metadata["preprocessing_order"] == (
+        "mask",
+        "vertical_scale",
+        "round",
+        "resample",
+    )
 
 
 def test_aligned_sentinel_bands_match_target_grid(tmp_path: Path) -> None:

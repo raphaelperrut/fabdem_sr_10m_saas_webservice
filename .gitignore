@@ -12,9 +12,9 @@ __pycache__/
 !.env.example
 
 # Model weights and artifacts
-models/*.ckpt
-models/*.pt
-models/*.ipynb
+#models/*.ckpt
+#models/*.pt
+#models/*.ipynb
 models/*.pth
 models/*.onnx
 /artifacts/

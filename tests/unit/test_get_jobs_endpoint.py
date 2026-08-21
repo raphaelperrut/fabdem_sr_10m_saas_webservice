@@ -122,11 +122,17 @@ def test_create_job_persists_sentinel_search_options(tmp_path: Path) -> None:
         artifact for artifact in artifacts if artifact.artifact_type == "input_raster"
     )
     assert input_artifact.metadata == {
+        "dem": {
+            "vertical_scale": 1.0,
+            "zero_is_nodata": False,
+            "output_precision_decimals": 2,
+            "max_abs_residual_m": 50.0,
+        },
         "sentinel": {
             "temporal_start": "2024-01-01",
             "temporal_end": "2024-03-31",
             "max_cloud_cover_percent": 45.0,
-        }
+        },
     }
 
 

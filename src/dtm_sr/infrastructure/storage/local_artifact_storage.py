@@ -24,6 +24,11 @@ class LocalArtifactStorage:
         self._root = root.resolve()
         self._root.mkdir(parents=True, exist_ok=True)
 
+    @property
+    def root(self) -> Path:
+        """Return the resolved local artifact storage root."""
+        return self._root
+
     def save_bytes(
         self,
         *,
@@ -84,13 +89,22 @@ class LocalArtifactStorage:
     def load_bytes(self, *, job_id: str, artifact_id: str) -> bytes:
         """Load stored bytes using public identifiers, not a filesystem path."""
         payload_path = self._artifact_path(job_id, artifact_id, _PAYLOAD_FILENAME)
+
         try:
             return payload_path.read_bytes()
         except OSError as exc:
             raise ApplicationError(
                 ApplicationErrorCode.ARTIFACT_STORAGE_ERROR,
                 "Could not read artifact payload.",
-                {"job_id": job_id, "artifact_id": artifact_id},
+                {
+                    "job_id": job_id,
+                    "artifact_id": artifact_id,
+                    "storage_root": str(self._root),
+                    "payload_path": str(payload_path),
+                    "payload_exists": payload_path.exists(),
+                    "error_type": exc.__class__.__name__,
+                    "os_error": str(exc),
+                },
                 retryable=False,
             ) from exc
 

@@ -92,7 +92,10 @@ def create_job(
     ] = None,
     dem_vertical_scale: Annotated[
         float,
-        Form(gt=0.0, le=1.0, description="Scale converting stored DEM units to meters."),
+        Form(
+            gt=0.0,
+            description="Positive scale applied to stored DEM elevations before processing.",
+        ),
     ] = 1.0,
     dem_zero_is_nodata: Annotated[
         bool,

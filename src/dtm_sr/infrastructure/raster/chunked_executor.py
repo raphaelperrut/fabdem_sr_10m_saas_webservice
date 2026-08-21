@@ -462,18 +462,21 @@ def _mosaic_outputs(
     nodata = DEFAULT_MOSAIC_NODATA
     mosaic = np.full((target_grid.height, target_grid.width), nodata, dtype="float32")
     filled = np.zeros((target_grid.height, target_grid.width), dtype=bool)
-    scores = np.full((target_grid.height, target_grid.width), -1.0, dtype="float32")
+    weight_sums = np.zeros(
+        (target_grid.height, target_grid.width),
+        dtype="float32",
+    )
 
     datasets = [rasterio.open(path) for path in paths]
     try:
         for dataset, chunk in zip(datasets, chunks, strict=True):
-            _burn_chunk_by_quality(
+            _blend_chunk_with_feather(
                 dataset=dataset,
                 chunk_aoi=chunk.expanded_aoi,
                 target_grid=target_grid,
                 mosaic=mosaic,
                 filled=filled,
-                scores=scores,
+                weight_sums=weight_sums,
                 nodata=nodata,
             )
 
@@ -490,6 +493,20 @@ def _mosaic_outputs(
             if reference_dem_path is not None
             else _empty_reference_repair_stats()
         )
+
+        protected_source_mask_pixel_count = (
+            _apply_original_dem_mask_to_mosaic(
+                mosaic=mosaic,
+                filled=filled,
+                reference_dem_path=reference_dem_path,
+                target_grid=target_grid,
+                nodata=nodata,
+                zero_is_nodata=dem_zero_is_nodata,
+            )
+            if reference_dem_path is not None
+            else 0
+        )
+
         target_pixel_count = int(np.size(filled))
         filled_pixel_count = int(np.count_nonzero(filled))
         unfilled_pixel_count = target_pixel_count - filled_pixel_count
@@ -526,9 +543,10 @@ def _mosaic_outputs(
                 "chunk_count": len(chunks),
                 "chunk_size_arc_minutes": planner_config.chunk_size_arc_minutes,
                 "overlap_arc_seconds": planner_config.overlap_arc_seconds,
-                "mosaic_strategy": "expanded_overlap_best_distance_to_chunk_edge",
+                "mosaic_strategy": "expanded_overlap_distance_weighted_feather",
                 "near_zero_value_policy": "treated_as_missing_in_chunk_mosaic",
                 "edge_nodata_width_pixels": DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS,
+                "protected_source_mask_pixel_count": (protected_source_mask_pixel_count),
                 "reference_dem_repair_policy": (
                     "replace_unfilled_or_near_zero_pixels_when_reference_dem_is_significant"
                 ),
@@ -544,16 +562,17 @@ def _mosaic_outputs(
     )
 
 
-def _burn_chunk_by_quality(
+def _blend_chunk_with_feather(
     *,
     dataset: Any,
     chunk_aoi: AreaOfInterest,
     target_grid: GridSpec,
     mosaic: Any,
     filled: Any,
-    scores: Any,
+    weight_sums: Any,
     nodata: float,
 ) -> None:
+    """Blend one expanded chunk using distance-to-edge feather weights."""
     np = _numpy()
     warp = _rasterio_warp()
     features = import_module("rasterio.features")
@@ -561,33 +580,91 @@ def _burn_chunk_by_quality(
     enums = import_module("rasterio.enums")
 
     source_nodata = float(dataset.nodata) if dataset.nodata is not None else nodata
-    source_data = dataset.read(1, out_dtype="float32")
-    near_zero_threshold = _near_zero_missing_threshold(source_data, source_nodata, np)
-    source_edge_distance = _edge_distance_grid(int(dataset.height), int(dataset.width), np)
+
+    source_data = dataset.read(
+        1,
+        out_dtype="float32",
+    )
+
+    near_zero_threshold = _near_zero_missing_threshold(
+        source_data,
+        source_nodata,
+        np,
+    )
+
+    source_edge_distance = _edge_distance_grid(
+        int(dataset.height),
+        int(dataset.width),
+        np,
+    )
+
     edge_region = source_edge_distance <= DEFAULT_MOSAIC_EDGE_NODATA_WIDTH_PIXELS
+
     near_zero_artifact = edge_region & (np.abs(source_data) <= near_zero_threshold)
+
     source_valid = np.isfinite(source_data) & (source_data != source_nodata) & ~near_zero_artifact
-    source_bounds = _aoi_bounds_for_crs(chunk_aoi, str(dataset.crs))
+
+    source_bounds = _aoi_bounds_for_crs(
+        chunk_aoi,
+        str(dataset.crs),
+    )
+
     source_mask = features.geometry_mask(
         [_bounds_polygon(source_bounds)],
-        out_shape=(int(dataset.height), int(dataset.width)),
+        out_shape=(
+            int(dataset.height),
+            int(dataset.width),
+        ),
         transform=dataset.transform,
         invert=True,
         all_touched=True,
     )
-    source = np.where(source_valid & source_mask, source_data, nodata).astype("float32")
-    source_score = np.where(source_valid & source_mask, source_edge_distance, -1.0).astype(
-        "float32"
+
+    source_valid &= source_mask
+
+    source = np.where(
+        source_valid,
+        source_data,
+        nodata,
+    ).astype("float32")
+
+    # Quanto mais distante da borda do chunk,
+    # maior a confiança/peso da predição.
+    source_weight = np.where(
+        source_valid,
+        source_edge_distance + 1.0,
+        0.0,
+    ).astype("float32")
+
+    target_bounds = _aoi_bounds_for_crs(
+        chunk_aoi,
+        target_grid.crs,
     )
 
-    target_bounds = _aoi_bounds_for_crs(chunk_aoi, target_grid.crs)
-    window = _window_for_bounds(target_bounds, target_grid)
+    window = _window_for_bounds(
+        target_bounds,
+        target_grid,
+    )
+
     if int(window.width) <= 0 or int(window.height) <= 0:
         return
 
-    target_transform = windows.transform(window, _affine_from_grid(target_grid))
-    destination = np.full((int(window.height), int(window.width)), nodata, dtype="float32")
-    destination_score = np.full((int(window.height), int(window.width)), -1.0, dtype="float32")
+    target_transform = windows.transform(
+        window,
+        _affine_from_grid(target_grid),
+    )
+
+    destination = np.full(
+        (int(window.height), int(window.width)),
+        nodata,
+        dtype="float32",
+    )
+
+    destination_weight = np.zeros(
+        (int(window.height), int(window.width)),
+        dtype="float32",
+    )
+
     warp.reproject(
         source=source,
         destination=destination,
@@ -599,32 +676,64 @@ def _burn_chunk_by_quality(
         dst_nodata=nodata,
         resampling=enums.Resampling.nearest,
     )
+
     warp.reproject(
-        source=source_score,
-        destination=destination_score,
+        source=source_weight,
+        destination=destination_weight,
         src_transform=dataset.transform,
         src_crs=normalize_crs_for_rasterio(str(dataset.crs)),
-        src_nodata=-1.0,
+        src_nodata=0.0,
         dst_transform=target_transform,
         dst_crs=normalize_crs_for_rasterio(target_grid.crs),
-        dst_nodata=-1.0,
-        resampling=enums.Resampling.nearest,
+        dst_nodata=0.0,
+        resampling=enums.Resampling.bilinear,
     )
 
     row_start = int(window.row_off)
     row_end = row_start + int(window.height)
     col_start = int(window.col_off)
     col_end = col_start + int(window.width)
-    valid = np.isfinite(destination) & (destination != nodata)
-    target_scores = scores[row_start:row_end, col_start:col_end]
-    target_filled = filled[row_start:row_end, col_start:col_end]
-    copy_mask = valid & (destination_score > target_scores)
-    if not bool(copy_mask.any()):
+
+    valid = (
+        np.isfinite(destination)
+        & (destination != nodata)
+        & np.isfinite(destination_weight)
+        & (destination_weight > 0.0)
+    )
+
+    if not bool(valid.any()):
         return
-    target = mosaic[row_start:row_end, col_start:col_end]
-    target[copy_mask] = destination[copy_mask]
-    target_scores[copy_mask] = destination_score[copy_mask]
-    target_filled[copy_mask] = True
+
+    target = mosaic[
+        row_start:row_end,
+        col_start:col_end,
+    ]
+
+    target_filled = filled[
+        row_start:row_end,
+        col_start:col_end,
+    ]
+
+    target_weight_sums = weight_sums[
+        row_start:row_end,
+        col_start:col_end,
+    ]
+
+    old_weight = target_weight_sums[valid]
+    new_weight = destination_weight[valid]
+
+    old_value = np.where(
+        target_filled[valid],
+        target[valid],
+        0.0,
+    )
+
+    combined_weight = old_weight + new_weight
+
+    target[valid] = ((old_value * old_weight) + (destination[valid] * new_weight)) / combined_weight
+
+    target_weight_sums[valid] = combined_weight
+    target_filled[valid] = True
 
 
 def _near_zero_missing_threshold(source_data: Any, source_nodata: float, np: Any) -> float:
@@ -661,6 +770,7 @@ def _repair_mosaic_with_reference_dem(
     np = _numpy()
     rasterio = _rasterio()
     enums = import_module("rasterio.enums")
+    io_module = import_module("rasterio.io")
     vrt_module = import_module("rasterio.vrt")
     windows = import_module("rasterio.windows")
     repair_block_size = 1024
@@ -669,60 +779,256 @@ def _repair_mosaic_with_reference_dem(
     repaired_near_zero_pixels = 0
 
     with rasterio.open(reference_dem_path) as source:
-        source_nodata = (
-            0.0
-            if zero_is_nodata
-            else (float(source.nodata) if source.nodata is not None else nodata)
-        )
-        with vrt_module.WarpedVRT(
-            source,
-            crs=normalize_crs_for_rasterio(target_grid.crs),
-            transform=_affine_from_grid(target_grid),
-            width=target_grid.width,
-            height=target_grid.height,
-            resampling=enums.Resampling.bilinear,
-            src_nodata=source_nodata,
-            nodata=nodata,
-        ) as vrt:
-            for row_start in range(0, target_grid.height, repair_block_size):
-                row_end = min(target_grid.height, row_start + repair_block_size)
-                for col_start in range(0, target_grid.width, repair_block_size):
-                    col_end = min(target_grid.width, col_start + repair_block_size)
-                    window = windows.Window(
-                        col_start,
-                        row_start,
-                        col_end - col_start,
-                        row_end - row_start,
+        source_data = source.read(1, out_dtype="float32")
+        source_valid = source.read_masks(1) > 0
+        source_valid &= np.isfinite(source_data)
+
+        if source.nodata is not None:
+            source_valid &= source_data != float(source.nodata)
+
+        if zero_is_nodata:
+            source_valid &= source_data != 0.0
+
+        # Mesma ordem usada no read_fabdem:
+        # escala primeiro, arredondamento depois.
+        source_data = source_data * float(vertical_scale)
+        source_data = np.round(source_data, 2)
+
+        # A máscara original é materializada como nodata antes do warp.
+        prepared = np.where(
+            source_valid,
+            source_data,
+            nodata,
+        ).astype("float32")
+
+        with io_module.MemoryFile() as memory_file:
+            with memory_file.open(
+                driver="GTiff",
+                height=int(source.height),
+                width=int(source.width),
+                count=1,
+                dtype="float32",
+                crs=source.crs,
+                transform=source.transform,
+                nodata=nodata,
+            ) as prepared_source:
+                prepared_source.write(prepared, 1)
+
+            with (
+                memory_file.open() as prepared_source,
+                vrt_module.WarpedVRT(
+                    prepared_source,
+                    crs=normalize_crs_for_rasterio(target_grid.crs),
+                    transform=_affine_from_grid(target_grid),
+                    width=target_grid.width,
+                    height=target_grid.height,
+                    resampling=enums.Resampling.bilinear,
+                    src_nodata=nodata,
+                    nodata=nodata,
+                ) as vrt,
+            ):
+                for row_start in range(
+                    0,
+                    target_grid.height,
+                    repair_block_size,
+                ):
+                    row_end = min(
+                        target_grid.height,
+                        row_start + repair_block_size,
                     )
-                    reference = vrt.read(1, window=window, out_dtype="float32")
-                    reference_valid = np.isfinite(reference) & (reference != nodata)
-                    if vertical_scale != 1.0:
-                        reference *= vertical_scale
-                    target = mosaic[row_start:row_end, col_start:col_end]
-                    target_filled = filled[row_start:row_end, col_start:col_end]
-                    reference_valid &= np.abs(reference) > DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX
-                    target_near_zero = (
-                        target_filled
-                        & np.isfinite(target)
-                        & (np.abs(target) <= DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX)
-                    )
-                    target_unfilled = ~target_filled
-                    repair_mask = reference_valid & (target_unfilled | target_near_zero)
-                    if not bool(repair_mask.any()):
-                        continue
-                    repaired_unfilled_pixels += int(np.count_nonzero(repair_mask & target_unfilled))
-                    repaired_near_zero_pixels += int(
-                        np.count_nonzero(repair_mask & target_near_zero)
-                    )
-                    repaired_pixels += int(np.count_nonzero(repair_mask))
-                    target[repair_mask] = reference[repair_mask]
-                    target_filled[repair_mask] = True
+
+                    for col_start in range(
+                        0,
+                        target_grid.width,
+                        repair_block_size,
+                    ):
+                        col_end = min(
+                            target_grid.width,
+                            col_start + repair_block_size,
+                        )
+
+                        window = windows.Window(
+                            col_start,
+                            row_start,
+                            col_end - col_start,
+                            row_end - row_start,
+                        )
+
+                        reference = vrt.read(
+                            1,
+                            window=window,
+                            out_dtype="float32",
+                        )
+
+                        reference_valid = np.isfinite(reference) & (reference != nodata)
+
+                        target = mosaic[
+                            row_start:row_end,
+                            col_start:col_end,
+                        ]
+
+                        target_filled = filled[
+                            row_start:row_end,
+                            col_start:col_end,
+                        ]
+
+                        reference_valid &= np.abs(reference) > DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX
+
+                        target_near_zero = (
+                            target_filled
+                            & np.isfinite(target)
+                            & (np.abs(target) <= DEFAULT_MOSAIC_NEAR_ZERO_NODATA_MAX)
+                        )
+
+                        target_unfilled = ~target_filled
+
+                        repair_mask = reference_valid & (target_unfilled | target_near_zero)
+
+                        if not bool(repair_mask.any()):
+                            continue
+
+                        repaired_unfilled_pixels += int(
+                            np.count_nonzero(repair_mask & target_unfilled)
+                        )
+
+                        repaired_near_zero_pixels += int(
+                            np.count_nonzero(repair_mask & target_near_zero)
+                        )
+
+                        repaired_pixels += int(np.count_nonzero(repair_mask))
+
+                        target[repair_mask] = reference[repair_mask]
+
+                        target_filled[repair_mask] = True
 
     return {
         "reference_dem_repaired_pixel_count": repaired_pixels,
-        "reference_dem_repaired_unfilled_pixel_count": repaired_unfilled_pixels,
-        "reference_dem_repaired_near_zero_pixel_count": repaired_near_zero_pixels,
+        "reference_dem_repaired_unfilled_pixel_count": (repaired_unfilled_pixels),
+        "reference_dem_repaired_near_zero_pixel_count": (repaired_near_zero_pixels),
     }
+
+
+def _apply_original_dem_mask_to_mosaic(
+    *,
+    mosaic: Any,
+    filled: Any,
+    reference_dem_path: Path,
+    target_grid: GridSpec,
+    nodata: float,
+    zero_is_nodata: bool = False,
+) -> int:
+    """Reapply the original DEM validity mask to the final SR mosaic."""
+    np = _numpy()
+    rasterio = _rasterio()
+    enums = import_module("rasterio.enums")
+    io_module = import_module("rasterio.io")
+    vrt_module = import_module("rasterio.vrt")
+    windows = import_module("rasterio.windows")
+
+    block_size = 1024
+    masked_pixels = 0
+
+    with rasterio.open(reference_dem_path) as source:
+        source_data = source.read(
+            1,
+            out_dtype="float32",
+        )
+
+        source_valid = source.read_masks(1) > 0
+        source_valid &= np.isfinite(source_data)
+
+        if source.nodata is not None:
+            source_valid &= source_data != float(source.nodata)
+
+        if zero_is_nodata:
+            source_valid &= source_data != 0.0
+
+        source_mask = np.where(
+            source_valid,
+            255,
+            0,
+        ).astype("uint8")
+
+        with io_module.MemoryFile() as memory_file:
+            with memory_file.open(
+                driver="GTiff",
+                height=int(source.height),
+                width=int(source.width),
+                count=1,
+                dtype="uint8",
+                crs=source.crs,
+                transform=source.transform,
+                nodata=0,
+            ) as mask_source:
+                mask_source.write(source_mask, 1)
+
+            with (
+                memory_file.open() as mask_source,
+                vrt_module.WarpedVRT(
+                    mask_source,
+                    crs=normalize_crs_for_rasterio(target_grid.crs),
+                    transform=_affine_from_grid(target_grid),
+                    width=target_grid.width,
+                    height=target_grid.height,
+                    resampling=enums.Resampling.nearest,
+                    src_nodata=0,
+                    nodata=0,
+                ) as vrt,
+            ):
+                for row_start in range(
+                    0,
+                    target_grid.height,
+                    block_size,
+                ):
+                    row_end = min(
+                        target_grid.height,
+                        row_start + block_size,
+                    )
+
+                    for col_start in range(
+                        0,
+                        target_grid.width,
+                        block_size,
+                    ):
+                        col_end = min(
+                            target_grid.width,
+                            col_start + block_size,
+                        )
+
+                        window = windows.Window(
+                            col_start,
+                            row_start,
+                            col_end - col_start,
+                            row_end - row_start,
+                        )
+
+                        invalid = (
+                            vrt.read(
+                                1,
+                                window=window,
+                            )
+                            == 0
+                        )
+
+                        if not bool(invalid.any()):
+                            continue
+
+                        target = mosaic[
+                            row_start:row_end,
+                            col_start:col_end,
+                        ]
+
+                        target_filled = filled[
+                            row_start:row_end,
+                            col_start:col_end,
+                        ]
+
+                        target[invalid] = nodata
+                        target_filled[invalid] = False
+
+                        masked_pixels += int(np.count_nonzero(invalid))
+
+    return masked_pixels
 
 
 def _empty_reference_repair_stats() -> dict[str, int]:

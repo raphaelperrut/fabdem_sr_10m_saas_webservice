@@ -476,10 +476,10 @@ def _processing_options_from_command(command: CreateRasterJobCommand) -> dict[st
         sentinel["max_cloud_cover_percent"] = cloud_cover
 
     vertical_scale = float(command.dem_vertical_scale)
-    if not 0.0 < vertical_scale <= 1.0:
+    if vertical_scale <= 0.0:
         raise ApplicationError(
             ApplicationErrorCode.INVALID_REQUEST,
-            "DEM vertical scale must be greater than zero and at most one.",
+            "DEM vertical scale must be greater than zero.",
             {"dem_vertical_scale": vertical_scale},
             retryable=False,
         )

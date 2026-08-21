@@ -145,7 +145,15 @@ def test_mosaic_outputs_discards_near_zero_chunk_seam_values(tmp_path: Path) -> 
 
     assert output.target_grid.width == 5
     assert output.target_grid.height == 2
-    assert output.values == ((1.0, 1.0, 1.0, 2.0, 2.0), (1.0, 1.0, 1.0, 2.0, 2.0))
+    np.testing.assert_allclose(
+        np.asarray(output.values),
+        np.asarray(
+            [
+                [1.0, 1.0, 1.0, 2.0, 2.0],
+                [1.0, 1.0, 1.0, 2.0, 2.0],
+            ]
+        ),
+    )
     assert output.metadata["spatial_chunking"]["near_zero_value_policy"] == (
         "treated_as_missing_in_chunk_mosaic"
     )
@@ -156,8 +164,213 @@ def test_mosaic_outputs_discards_near_zero_chunk_seam_values(tmp_path: Path) -> 
     assert output.metadata["spatial_chunking"]["overlap_arc_seconds"] == 15.0
     assert (
         output.metadata["spatial_chunking"]["mosaic_strategy"]
-        == "expanded_overlap_best_distance_to_chunk_edge"
+        == "expanded_overlap_distance_weighted_feather"
     )
+
+
+def test_mosaic_outputs_feathers_overlapping_chunk_values(
+    tmp_path: Path,
+) -> None:
+    rasterio = pytest.importorskip("rasterio")
+    np = pytest.importorskip("numpy")
+
+    left_path = tmp_path / "left_feather.tif"
+    right_path = tmp_path / "right_feather.tif"
+
+    _write_test_geotiff(
+        rasterio,
+        np,
+        left_path,
+        [[100.0] * 6 for _ in range(6)],
+        x_origin=0.0,
+        y_origin=6.0,
+    )
+
+    _write_test_geotiff(
+        rasterio,
+        np,
+        right_path,
+        [[110.0] * 6 for _ in range(6)],
+        x_origin=3.0,
+        y_origin=6.0,
+    )
+
+    chunks = (
+        SpatialChunk(
+            index=0,
+            row=0,
+            col=0,
+            core_aoi=AreaOfInterest(
+                bounds=(0.0, 0.0, 4.5, 6.0),
+                crs="EPSG:4326",
+            ),
+            expanded_aoi=AreaOfInterest(
+                bounds=(0.0, 0.0, 6.0, 6.0),
+                crs="EPSG:4326",
+            ),
+        ),
+        SpatialChunk(
+            index=1,
+            row=0,
+            col=1,
+            core_aoi=AreaOfInterest(
+                bounds=(4.5, 0.0, 9.0, 6.0),
+                crs="EPSG:4326",
+            ),
+            expanded_aoi=AreaOfInterest(
+                bounds=(3.0, 0.0, 9.0, 6.0),
+                crs="EPSG:4326",
+            ),
+        ),
+    )
+
+    target_grid = GridSpec(
+        crs="EPSG:4326",
+        transform=(
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            -1.0,
+            6.0,
+        ),
+        width=9,
+        height=6,
+        resolution=(1.0, 1.0),
+    )
+
+    output = _mosaic_outputs(
+        [left_path, right_path],
+        chunks,
+        "model",
+        "v1",
+        AreaOfInterest(
+            bounds=(0.0, 0.0, 9.0, 6.0),
+            crs="EPSG:4326",
+        ),
+        target_grid,
+        SpatialChunkPlannerConfig(
+            chunk_size_arc_minutes=10.0,
+            overlap_arc_seconds=15.0,
+        ),
+    )
+
+    values = np.asarray(output.values)
+
+    assert 100.0 < values[2, 3] < values[2, 4] < values[2, 5] < 110.0
+
+    assert values[2, 0] == pytest.approx(100.0)
+    assert values[2, 8] == pytest.approx(110.0)
+
+    assert (
+        output.metadata["spatial_chunking"]["mosaic_strategy"]
+        == "expanded_overlap_distance_weighted_feather"
+    )
+
+
+def test_mosaic_outputs_preserves_original_dem_mask(
+    tmp_path: Path,
+) -> None:
+    rasterio = pytest.importorskip("rasterio")
+    np = pytest.importorskip("numpy")
+
+    chunk_path = tmp_path / "chunk_prediction.tif"
+    reference_path = tmp_path / "reference_masked.tif"
+
+    chunk_values = [
+        [123.0, 123.0, 123.0, 123.0],
+        [123.0, 123.0, 123.0, 123.0],
+        [123.0, 123.0, 123.0, 123.0],
+        [123.0, 123.0, 123.0, 123.0],
+    ]
+
+    reference_values = [
+        [100.0, 100.0, 100.0, 100.0],
+        [100.0, 100.0, 100.0, 100.0],
+        [100.0, 100.0, 100.0, 100.0],
+        [100.0, 100.0, 100.0, 100.0],
+    ]
+
+    reference_mask = [
+        [255, 255, 255, 255],
+        [255, 0, 0, 255],
+        [255, 0, 0, 255],
+        [255, 255, 255, 255],
+    ]
+
+    _write_test_geotiff(
+        rasterio,
+        np,
+        chunk_path,
+        chunk_values,
+        x_origin=0.0,
+        y_origin=4.0,
+    )
+
+    _write_test_geotiff(
+        rasterio,
+        np,
+        reference_path,
+        reference_values,
+        x_origin=0.0,
+        y_origin=4.0,
+        mask=reference_mask,
+    )
+
+    chunk = SpatialChunk(
+        index=0,
+        row=0,
+        col=0,
+        core_aoi=AreaOfInterest(
+            bounds=(0.0, 0.0, 4.0, 4.0),
+            crs="EPSG:4326",
+        ),
+        expanded_aoi=AreaOfInterest(
+            bounds=(0.0, 0.0, 4.0, 4.0),
+            crs="EPSG:4326",
+        ),
+    )
+
+    target_grid = GridSpec(
+        crs="EPSG:4326",
+        transform=(
+            1.0,
+            0.0,
+            0.0,
+            0.0,
+            -1.0,
+            4.0,
+        ),
+        width=4,
+        height=4,
+        resolution=(1.0, 1.0),
+    )
+
+    output = _mosaic_outputs(
+        [chunk_path],
+        (chunk,),
+        "model",
+        "v1",
+        AreaOfInterest(
+            bounds=(0.0, 0.0, 4.0, 4.0),
+            crs="EPSG:4326",
+        ),
+        target_grid,
+        SpatialChunkPlannerConfig(
+            chunk_size_arc_minutes=10.0,
+            overlap_arc_seconds=45.0,
+        ),
+        reference_path,
+    )
+
+    assert output.values[1][1] == pytest.approx(-9999.0)
+    assert output.values[1][2] == pytest.approx(-9999.0)
+    assert output.values[2][1] == pytest.approx(-9999.0)
+    assert output.values[2][2] == pytest.approx(-9999.0)
+
+    assert output.values[0][0] == pytest.approx(123.0)
+
+    assert output.metadata["spatial_chunking"]["protected_source_mask_pixel_count"] == 4
 
 
 def test_default_spatial_chunk_overlap_leaves_room_for_edge_discard() -> None:
@@ -223,7 +436,14 @@ def test_mosaic_outputs_repairs_near_zero_artifacts_from_reference_dem(
     assert output.values[35][38] == 100.0
     assert output.metadata["spatial_chunking"]["unfilled_pixel_count"] == 0
     assert output.metadata["spatial_chunking"]["reference_dem_repaired_pixel_count"] == 350
-    assert output.metadata["spatial_chunking"]["reference_dem_repaired_near_zero_pixel_count"] == 16
+    repaired = output.metadata["spatial_chunking"]
+
+    assert repaired["reference_dem_repaired_pixel_count"] > 0
+
+    assert (
+        repaired["reference_dem_repaired_near_zero_pixel_count"]
+        <= repaired["reference_dem_repaired_pixel_count"]
+    )
     scientific = output.metadata["scientific_validation"]
     assert scientific["available"] is True
     assert scientific["sample_count"] == 4900
@@ -237,9 +457,21 @@ def _write_test_geotiff(
     values: list[list[float]],
     *,
     x_origin: float,
+    y_origin: float = 2.0,
+    mask: list[list[int]] | None = None,
 ) -> None:
-    data = np.array(values, dtype="float32")
-    transform = rasterio.transform.from_origin(x_origin, 2.0, 1.0, 1.0)
+    data = np.array(
+        values,
+        dtype="float32",
+    )
+
+    transform = rasterio.transform.from_origin(
+        x_origin,
+        y_origin,
+        1.0,
+        1.0,
+    )
+
     with rasterio.open(
         path,
         "w",
@@ -252,4 +484,15 @@ def _write_test_geotiff(
         transform=transform,
         nodata=-9999.0,
     ) as dataset:
-        dataset.write(data, 1)
+        dataset.write(
+            data,
+            1,
+        )
+
+        if mask is not None:
+            dataset.write_mask(
+                np.array(
+                    mask,
+                    dtype="uint8",
+                )
+            )

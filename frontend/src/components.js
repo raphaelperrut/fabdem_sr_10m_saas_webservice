@@ -73,11 +73,32 @@ export function renderUploadForm(root, state) {
         <input id="reference-dem-file" name="referenceFile" type="file" accept=".tif,.tiff" />
         <fieldset class="dem-options">
           <legend>Unidades e nodata do MDT</legend>
-          <label for="dem-vertical-scale">Escala vertical para metros</label>
-          <select id="dem-vertical-scale" name="demVerticalScale">
-            <option value="1">Valores já estão em metros</option>
-            <option value="0.01">Valores estão em centímetros (× 0,01)</option>
-          </select>
+          <label for="dem-scale-factor">Fator de escala</label>
+
+          <div class="scale-factor-row">
+            <select
+              id="dem-scale-operation"
+              name="demScaleOperation"
+              aria-label="Operação do fator de escala"
+            >
+              <option value="multiply" selected>×</option>
+              <option value="divide">÷</option>
+            </select>
+
+            <input
+              id="dem-scale-factor"
+              name="demScaleFactor"
+              type="number"
+              min="1"
+              step="1"
+              value="1"
+              required
+            />
+          </div>
+
+          <p class="microcopy">
+            Aplicado à altimetria antes de qualquer reamostragem ou inferência.
+          </p>
           <label class="checkbox-row" for="dem-zero-is-nodata">
             <input id="dem-zero-is-nodata" name="demZeroIsNodata" type="checkbox" />
             Tratar valor zero como nodata
