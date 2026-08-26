@@ -153,6 +153,7 @@ class RealPipelineExecutionRequest:
     processing_aoi_override: AreaOfInterest | None = None
     execution_config_override: RealPipelineExecutionConfig | None = None
     reference_dem_path: Path | None = None
+    output_filename: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -335,7 +336,10 @@ class RealPipelineExecutor:
             },
         )
 
-        output_export = self._output_exporter.export(model_output)
+        output_export = self._output_exporter.export(
+            model_output,
+            filename=request.output_filename,
+        )
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,

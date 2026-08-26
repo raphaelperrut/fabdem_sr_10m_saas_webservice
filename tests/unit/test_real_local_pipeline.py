@@ -10,6 +10,7 @@ from typing import Any, cast
 
 import pytest
 
+from dtm_sr.application.artifacts import build_sr_output_filename
 from dtm_sr.application.ports import (
     BandAsset,
     ModelInput,
@@ -142,9 +143,12 @@ def test_real_local_pipeline_full_run_writes_expected_artifacts_with_fixtures(
 
     result = run_real_local_pipeline(config, executor=_executor(provider, export_input_stack=True))
 
+    output_filename = build_sr_output_filename(fabdem_path.name)
+    output_path = tmp_path / "run" / output_filename
+
     assert result.status == "succeeded"
     assert (tmp_path / "run" / "run_config.json").exists()
-    assert (tmp_path / "run" / "fabdem_sr_10m.tif").exists()
+    assert output_path.exists()
     assert (tmp_path / "run" / "metadata.json").exists()
     assert (tmp_path / "run" / "qa_report.json").exists()
     assert (tmp_path / "run" / "input_stack_10m.tif").exists()
@@ -152,9 +156,10 @@ def test_real_local_pipeline_full_run_writes_expected_artifacts_with_fixtures(
 
     metadata = json.loads((tmp_path / "run" / "metadata.json").read_text(encoding="utf-8"))
     qa_report = json.loads((tmp_path / "run" / "qa_report.json").read_text(encoding="utf-8"))
-    assert metadata["artifact"]["filename"] == "fabdem_sr_10m.tif"
+
+    assert metadata["artifact"]["filename"] == output_filename
     assert metadata["input"]["specs"]["target_grid"]["crs"] == VALID_CRS
-    assert qa_report["summary"]["final_artifact"] == "fabdem_sr_10m.tif"
+    assert qa_report["summary"]["final_artifact"] == output_filename
 
 
 def test_real_local_pipeline_final_output_adds_deepdem_residual_to_dem_base(
@@ -182,7 +187,9 @@ def test_real_local_pipeline_final_output_adds_deepdem_residual_to_dem_base(
     )
 
     assert result.status == "succeeded"
-    with rasterio.open(tmp_path / "run" / "fabdem_sr_10m.tif") as dataset:
+    output_path = tmp_path / "run" / build_sr_output_filename(fabdem_path.name)
+
+    with rasterio.open(output_path) as dataset:
         output = dataset.read(1)
     with rasterio.open(tmp_path / "run" / "input_stack_10m.tif") as dataset:
         dem_base = dataset.read(1)
@@ -218,7 +225,7 @@ def test_real_local_pipeline_geographic_fabdem_exports_non_degenerate_bounds(
     assert result.metadata["output_shape"][0] > 1
     assert result.metadata["output_shape"][1] > 1
 
-    output_path = tmp_path / "run" / "fabdem_sr_10m.tif"
+    output_path = tmp_path / "run" / build_sr_output_filename(fabdem_path.name)
     input_stack_path = tmp_path / "run" / "input_stack_10m.tif"
     with rasterio.open(output_path) as dataset:
         assert str(dataset.crs) == "EPSG:4326"
@@ -397,9 +404,14 @@ class _RecordingSceneProvider:
 
 
 def _write_fabdem(tmp_path: Path) -> Path:
-    path = tmp_path / "fabdem_input.tif"
+    path = tmp_path / "mdt_input.tif"
     _write_geotiff(path, [[100.0, 101.0], [102.0, 103.0]], nodata=-9999.0)
     return path
+
+
+def test_build_sr_output_filename_uses_input_stem() -> None:
+    assert build_sr_output_filename("meu_mdt.tif") == "meu_mdt_sr_10m.tif"
+    assert build_sr_output_filename("area.v2.tiff") == "area.v2_sr_10m.tif"
 
 
 def _write_geographic_fabdem(tmp_path: Path) -> Path:

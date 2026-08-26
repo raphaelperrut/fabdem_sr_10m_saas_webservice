@@ -83,12 +83,12 @@ def test_worker_real_registers_cog_metadata_and_qa_artifacts(tmp_path: Path) -> 
     artifacts = repository.list_artifacts(job_id)
     artifacts_by_type = {artifact.artifact_type: artifact for artifact in artifacts}
 
-    assert "fabdem_sr_10m" in artifacts_by_type
+    assert "mdt_sr_10m" in artifacts_by_type
     assert "metadata" in artifacts_by_type
     assert "qa_report" in artifacts_by_type
     assert "input_stack_10m" in artifacts_by_type
-    assert artifacts_by_type["fabdem_sr_10m"].filename == "fabdem_sr_10m.tif"
-    assert artifacts_by_type["fabdem_sr_10m"].content_type.startswith("image/tiff")
+    assert artifacts_by_type["mdt_sr_10m"].filename == "mdt_input_sr_10m.tif"
+    assert artifacts_by_type["mdt_sr_10m"].content_type.startswith("image/tiff")
 
     metadata = json.loads(
         storage.load_bytes(
@@ -104,13 +104,13 @@ def test_worker_real_registers_cog_metadata_and_qa_artifacts(tmp_path: Path) -> 
     )
     cog_bytes = storage.load_bytes(
         job_id=str(job_id),
-        artifact_id=artifacts_by_type["fabdem_sr_10m"].artifact_id,
+        artifact_id=artifacts_by_type["mdt_sr_10m"].artifact_id,
     )
 
     assert cog_bytes.startswith((b"II*\x00", b"MM\x00*"))
-    assert metadata["artifact"]["filename"] == "fabdem_sr_10m.tif"
+    assert metadata["artifact"]["filename"] == "mdt_input_sr_10m.tif"
     assert metadata["model"]["device"] == "not_recorded"
-    assert qa_report["summary"]["final_artifact"] == "fabdem_sr_10m.tif"
+    assert qa_report["summary"]["final_artifact"] == "mdt_input_sr_10m.tif"
     assert qa_report["summary"]["sentinel_scene_count"] == 1
 
 
@@ -257,12 +257,12 @@ def _queued_job_with_input(
     job.mark_validating()
     job.enqueue()
     repository.save(job)
-    fabdem_path = tmp_path / "fabdem_input.tif"
+    fabdem_path = tmp_path / "mdt_input.tif"
     _write_geotiff(fabdem_path, [[100.0, 101.0], [102.0, 103.0]], nodata=-9999.0)
     artifact = storage.save_bytes(
         job_id=str(job_id),
         artifact_type="input_raster",
-        filename="fabdem_input.tif",
+        filename="mdt_input.tif",
         content=fabdem_path.read_bytes(),
         content_type="image/tiff; application=geotiff",
         metadata=metadata,

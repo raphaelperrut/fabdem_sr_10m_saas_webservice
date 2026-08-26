@@ -7,12 +7,16 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import Any
 
+from dtm_sr.application.artifacts import (
+    DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
+    DEFAULT_SR_OUTPUT_FILENAME,
+)
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ModelOutput, ModelOutputExportResult
 from dtm_sr.domain import GridSpec
 from dtm_sr.infrastructure.raster.crs_utils import ensure_rasterio_proj_data
 
-DEFAULT_COG_OUTPUT_FILENAME = "fabdem_sr_10m.tif"
+DEFAULT_COG_OUTPUT_FILENAME = DEFAULT_SR_OUTPUT_FILENAME
 DEFAULT_COG_OUTPUT_CONTENT_TYPE = "image/tiff; application=geotiff; profile=cloud-optimized"
 DEFAULT_COG_NODATA_VALUE = -9999.0
 
@@ -31,7 +35,7 @@ class CogExportOptions:
     block_size: int = 512
     overview_levels: tuple[int, ...] = (2, 4, 8, 16)
     overview_resampling: str = "nearest"
-    band_description: str = "fabdem_sr_10m"
+    band_description: str = DEFAULT_SR_OUTPUT_ARTIFACT_TYPE
     validate_after_write: bool = True
 
     def __post_init__(self) -> None:
@@ -63,11 +67,24 @@ class CogExporter:
     def __init__(self, options: CogExportOptions | None = None) -> None:
         self._options = options or CogExportOptions()
 
-    def export(self, output: ModelOutput) -> ModelOutputExportResult:
+    def export(
+        self,
+        output: ModelOutput,
+        *,
+        filename: str | None = None,
+    ) -> ModelOutputExportResult:
         """Serialize the model output into a GeoTIFF/COG artifact."""
         rasterio_module, transform_module, numpy_module = _load_raster_dependencies()
         array = numpy_module.asarray(output.values, dtype=self._options.dtype)
         profile = self._base_profile(output.target_grid, transform_module)
+
+        resolved_filename = filename.strip() if filename is not None else self._options.filename
+
+        if not resolved_filename:
+            raise _cog_export_error(
+                "COG output filename must not be empty.",
+                {"field": "filename"},
+            )
 
         try:
             content, actual_driver = self._write_geotiff_bytes(
@@ -86,17 +103,17 @@ class CogExporter:
         except Exception as exc:  # pragma: no cover - adapter boundary safety net.
             raise _cog_export_error(
                 "Could not export super-resolution output as GeoTIFF.",
-                {"filename": self._options.filename, "shape": output.shape},
+                {"filename": resolved_filename, "shape": output.shape},
             ) from exc
 
         return ModelOutputExportResult(
             content=content,
-            filename=self._options.filename,
+            filename=resolved_filename,
             content_type=self._options.content_type,
             metadata={
                 "profile": "cloud_optimized_geotiff",
                 "driver": actual_driver,
-                "filename": self._options.filename,
+                "filename": resolved_filename,
                 "dtype": self._options.dtype,
                 "nodata_value": self._options.nodata_value,
                 "compress": self._options.compress,
@@ -153,7 +170,7 @@ class CogExporter:
                 dataset.set_band_description(1, self._options.band_description)
                 dataset.update_tags(
                     1,
-                    name="fabdem_sr_10m",
+                    name=DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
                     dtype=self._options.dtype,
                     nodata=str(self._options.nodata_value),
                     unit="meter",
@@ -161,7 +178,7 @@ class CogExporter:
                     source="model_output",
                 )
                 dataset.update_tags(
-                    artifact_type="fabdem_sr_10m",
+                    artifact_type=DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
                     model_id=output.model_id,
                     model_version=output.model_version,
                     crs=output.target_grid.crs,

@@ -71,7 +71,7 @@ def healthcheck(settings: Annotated[AppSettings, Depends(get_settings)]) -> Heal
     },
 )
 def create_job(
-    file: Annotated[UploadFile, File(description="FABDEM GeoTIFF/COG input raster.")],
+    file: Annotated[UploadFile, File(description="MDT GeoTIFF/COG input raster.")],
     container: Annotated[AppContainer, Depends(get_container)],
     current_user: Annotated[AuthenticatedUser, Depends(get_current_user)],
     reference_file: Annotated[

@@ -102,7 +102,7 @@ python scripts/run_real_local_pipeline.py \
   --tile-overlap 16
 ```
 
-Sem `--dry-run`, o CLI executa o mesmo núcleo real usado pelo `RealPipelineWorker`: leitura FABDEM, transformação da AOI de busca STAC para WGS84, busca Sentinel-2, alinhamento raster, NDVI, `StackBuilder`, DeepDEM, tiled inference, validação, export COG e relatórios. O diretório de saída deve conter `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando `--export-input-stack` for usado, `input_stack_10m.tif`.
+Sem `--dry-run`, o CLI executa o mesmo núcleo real usado pelo `RealPipelineWorker`: leitura FABDEM, transformação da AOI de busca STAC para WGS84, busca Sentinel-2, alinhamento raster, NDVI, `StackBuilder`, DeepDEM, tiled inference, validação, export COG e relatórios. O diretório de saída deve conter `run_config.json`, `<nome_do_arquivo_de_entrada>_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando `--export-input-stack` for usado, `input_stack_10m.tif`.
 
 O `--bbox` do CLI é uma AOI em WGS84 (`min_lon,min_lat,max_lon,max_lat`) e limita tanto a busca STAC quanto a janela FABDEM processada. Para evitar execuções acidentais de tiles FABDEM inteiros em 10 m, o CLI estima o número de pixels do target grid e aplica `--max-output-pixels` por padrão. Use `--allow-large-run` apenas quando houver disco/RAM suficiente e a execução full-tile for intencional.
 
@@ -154,7 +154,7 @@ Etapas registradas pelo worker real:
 
 Artifacts esperados em sucesso:
 
-- `fabdem_sr_10m.tif` com artifact type `fabdem_sr_10m`;
+- `<nome_do_arquivo_de_entrada>_sr_10m.tif` com artifact type `<nome_do_arquivo_de_entrada>_sr_10m`;
 - `metadata.json` com artifact type `metadata`;
 - `qa_report.json` com artifact type `qa_report`;
 - `input_stack_10m.tif` com artifact type `input_stack_10m`, quando `EXPORT_INPUT_STACK=true`.
@@ -203,7 +203,7 @@ Ao concluir um teste real local, registre a evidência em [BETA_GO_NO_GO.md](../
 
 Artifacts mínimos para anexar ou referenciar:
 
-- `fabdem_sr_10m.tif`;
+- `<nome_do_arquivo_de_entrada>_sr_10m.tif`;
 - `metadata.json`;
 - `qa_report.json`;
 - `input_stack_10m.tif`, quando `EXPORT_INPUT_STACK=true`;

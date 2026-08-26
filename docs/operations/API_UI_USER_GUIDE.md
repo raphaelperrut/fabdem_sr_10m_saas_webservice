@@ -21,7 +21,7 @@ Tokens reais de beta devem ser provisionados pelo operador e nunca registrados e
 3. Clique em `Criar job`.
 4. Acompanhe a timeline até `Concluído` ou `Falha`.
 5. Leia warnings e metadados antes de baixar artifacts.
-6. Baixe `fabdem_sr_10m.tif`, `metadata.json` e `qa_report.json` quando disponíveis.
+6. Baixe `<nome_do_arquivo_de_entrada>_sr_10m.tif`, `metadata.json` e `qa_report.json` quando disponíveis.
 
 A UI consome somente endpoints públicos da API e nunca acessa paths internos de storage.
 
@@ -63,7 +63,7 @@ Baixar artifact por endpoint público:
 ```bash
 curl -fsS -L \
   -H "Authorization: Bearer dev-token" \
-  -o fabdem_sr_10m.tif \
+  -o <nome_do_arquivo_de_entrada>_sr_10m.tif \
   http://127.0.0.1:8000/api/v1/jobs/job_example/artifacts/artifact_output/download
 ```
 
@@ -71,6 +71,6 @@ curl -fsS -L \
 
 - `metadata.json`: rastreabilidade técnica, hashes, grid, provider e metadados de execução.
 - `qa_report.json`: visão interpretável, warnings e checks de qualidade.
-- `fabdem_sr_10m.tif`: raster final derivado, não oficial.
+- `<nome_do_arquivo_de_entrada>_sr_10m.tif`: raster final derivado, não oficial.
 
 Warnings não bloqueantes devem aparecer antes do download. Erros bloqueantes impedem a entrega do output como sucesso.

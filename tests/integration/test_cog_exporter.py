@@ -46,7 +46,7 @@ def _exported_dataset() -> tuple[Any, Any, Any]:
 def test_cog_can_be_reopened() -> None:
     result, memory_file, dataset = _exported_dataset()
     try:
-        assert result.filename == "fabdem_sr_10m.tif"
+        assert result.filename == "mdt_sr_10m.tif"
         assert result.content_type.startswith("image/tiff")
         assert dataset.width == 4
         assert dataset.height == 4
@@ -79,7 +79,7 @@ def test_cog_has_expected_band_count() -> None:
         assert dataset.count == 1
         assert dataset.dtypes == ("float32",)
         assert dataset.nodata == -9999.0
-        assert dataset.descriptions == ("fabdem_sr_10m",)
+        assert dataset.descriptions == ("mdt_sr_10m",)
         assert dataset.tags(1)["role"] == "super_resolution_output"
     finally:
         dataset.close()

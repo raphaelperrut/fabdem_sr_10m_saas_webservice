@@ -26,7 +26,7 @@ const fakeArtifacts = {
     {
       artifact_id: "art_fake_result",
       type: "output_raster",
-      filename: "fabdem_sr_10m.tif",
+      filename: "mdt_fixture_sr_10m.tif",
       content_type: "image/tiff; application=geotiff; profile=cloud-optimized",
       size_bytes: 4096,
       checksum_sha256: "a".repeat(64),
@@ -111,7 +111,7 @@ test("ui_uses_configured_api_base_url", async ({ page }) => {
   await expect(page.locator('[data-component="api-configuration"]')).toHaveCount(0);
 
   await page.getByLabel("Arquivo de entrada").setInputFiles({
-    name: "fabdem_fixture.tif",
+    name: "mdt_fixture.tif",
     mimeType: "image/tiff",
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
@@ -124,7 +124,7 @@ test("ui_uses_configured_api_base_url", async ({ page }) => {
 test("download_options_do_not_clear_upload_form", async ({ page }) => {
   await page.goto("/");
   await page.getByLabel("Arquivo de entrada").setInputFiles({
-    name: "fabdem_fixture.tif",
+    name: "mdt_fixture.tif",
     mimeType: "image/tiff",
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
@@ -148,7 +148,7 @@ test("ui_sends_authorization_header", async ({ page }) => {
 
   await page.goto("/");
   await page.getByLabel("Arquivo de entrada").setInputFiles({
-    name: "fabdem_fixture.tif",
+    name: "mdt_fixture.tif",
     mimeType: "image/tiff",
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
@@ -165,27 +165,27 @@ test("ui_download_links_use_public_artifact_endpoint", async ({ page }) => {
 
   await page.goto("/");
   await page.getByLabel("Arquivo de entrada").setInputFiles({
-    name: "fabdem_fixture.tif",
+    name: "mdt_fixture.tif",
     mimeType: "image/tiff",
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
   await page.getByRole("button", { name: "Criar job" }).click();
 
-  await expect(page.getByText("fabdem_sr_10m.tif")).toBeVisible();
+  await expect(page.getByText("mdt_fixture_sr_10m.tif")).toBeVisible();
 
   const resultDownloadLink = page
     .locator("li")
-    .filter({ hasText: "fabdem_sr_10m.tif" })
+    .filter({ hasText: "mdt_fixture_sr_10m.tif" })
     .getByRole("link", { name: "Baixar" });
 
   await expect(resultDownloadLink).toHaveAttribute("href", FINAL_DOWNLOAD_URL);
-  await expect(resultDownloadLink).toHaveAttribute("download", "fabdem_sr_10m.tif");
+  await expect(resultDownloadLink).toHaveAttribute("download", "mdt_fixture_sr_10m.tif");
 
   const downloadPromise = page.waitForEvent("download");
   await resultDownloadLink.click();
   const download = await downloadPromise;
 
-  expect(download.suggestedFilename()).toBe("fabdem_sr_10m.tif");
+  expect(download.suggestedFilename()).toBe("mdt_fixture_sr_10m.tif");
   expect(requestedUrls.every((url) => !url.includes("/storage/") && !url.includes("file://"))).toBe(true);
 });
 
@@ -207,7 +207,7 @@ test("ui_shows_actionable_401_error", async ({ page }) => {
 
   await page.goto("/");
   await page.getByLabel("Arquivo de entrada").setInputFiles({
-    name: "fabdem_fixture.tif",
+    name: "mdt_fixture.tif",
     mimeType: "image/tiff",
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
@@ -332,7 +332,7 @@ async function mockSuccessfulFakePipeline(page, requestedUrls, authHeaders) {
         status: 200,
         contentType: "image/tiff",
         headers: {
-          "content-disposition": 'attachment; filename="fabdem_sr_10m.tif"',
+          "content-disposition": 'attachment; filename="mdt_fixture_sr_10m.tif"',
           "x-artifact-id": "art_fake_result",
         },
         body: Buffer.from("fake-raster-output"),

@@ -429,7 +429,7 @@ function autoSaveArtifactList(artifacts) {
 function autoSavePriority(artifact) {
   const type = String(artifact.type || "").toLowerCase();
   const filename = String(artifact.filename || "").toLowerCase();
-  if (type === "fabdem_sr_10m" || filename.includes("fabdem_sr_10m")) return 0;
+  if (type === "mdt_sr_10m" || filename.includes("_sr_10m")) return 0;
   if (type.includes("output") || filename.endsWith(".tif") || filename.endsWith(".tiff")) return 1;
   if (filename === "metadata.json") return 2;
   if (filename === "qa_report.json") return 3;

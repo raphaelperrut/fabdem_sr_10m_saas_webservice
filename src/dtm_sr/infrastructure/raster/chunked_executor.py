@@ -134,6 +134,7 @@ class RasterioChunkedRealPipelineExecutor:
                         processing_aoi_override=chunk.expanded_aoi,
                         execution_config_override=request.execution_config_override,
                         reference_dem_path=request.reference_dem_path,
+                        output_filename=request.output_filename,
                     ),
                     on_step_completed=_chunk_step_callback(on_step_completed, chunk, len(chunks)),
                     on_progress=_chunk_progress_callback(on_progress, chunk, len(chunks)),
@@ -185,7 +186,10 @@ class RasterioChunkedRealPipelineExecutor:
                     else 2
                 ),
             )
-            output_export = CogExporter().export(model_output)
+            output_export = CogExporter().export(
+                model_output,
+                filename=request.output_filename,
+            )
             return replace(
                 first_result,
                 model_output=model_output,

@@ -1,0 +1,17 @@
+"""Naming rules for final super-resolution raster artifacts."""
+
+from pathlib import Path
+
+DEFAULT_SR_OUTPUT_ARTIFACT_TYPE = "mdt_sr_10m"
+DEFAULT_SR_OUTPUT_FILENAME = "mdt_sr_10m.tif"
+
+
+def build_sr_output_filename(input_filename: str) -> str:
+    """Build the final SR filename from the original input raster filename."""
+    source_name = Path(input_filename).name.strip()
+    stem = Path(source_name).stem.strip(" .")
+
+    if not stem:
+        return DEFAULT_SR_OUTPUT_FILENAME
+
+    return f"{stem}_sr_10m.tif"

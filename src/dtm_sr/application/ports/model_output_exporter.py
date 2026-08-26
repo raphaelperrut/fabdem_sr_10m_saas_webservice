@@ -26,5 +26,10 @@ class ModelOutputExportResult:
 class ModelOutputExporter(Protocol):
     """Port for exporting a model output without knowing storage or HTTP."""
 
-    def export(self, output: ModelOutput) -> ModelOutputExportResult:
+    def export(
+        self,
+        output: ModelOutput,
+        *,
+        filename: str | None = None,
+    ) -> ModelOutputExportResult:
         """Export a super-resolution output raster into artifact bytes."""

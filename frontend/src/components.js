@@ -61,7 +61,7 @@ export function renderUploadForm(root, state) {
   root.innerHTML = `
     <section class="upload-form" data-component="upload-form">
       <p class="step-label">${STEP_LABELS.upload}</p>
-      <h2>Enviar FABDEM/MDT 30 m</h2>
+      <h2>Enviar MDT 30 m</h2>
       <p>
         Use um GeoTIFF ou COG com CRS, transform e nodata válidos. O serviço recusará
         entradas fora dos limites do MVP antes de criar custos de processamento.

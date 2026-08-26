@@ -14,6 +14,10 @@ from types import MappingProxyType
 from typing import Any
 from urllib.parse import urlparse
 
+from dtm_sr.application.artifacts import (
+    DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
+    build_sr_output_filename,
+)
 from dtm_sr.application.ports import ArtifactMetadata
 from dtm_sr.application.processing import (
     DEFAULT_SPATIAL_CHUNK_OVERLAP_ARC_SECONDS,
@@ -278,6 +282,7 @@ def run_real_local_pipeline(
                 stac_aoi_override=_bbox_override_aoi(config),
                 processing_aoi_override=_bbox_override_aoi(config),
                 reference_dem_path=config.reference_dem_path,
+                output_filename=build_sr_output_filename(config.fabdem_path.name),
             ),
             on_step_completed=on_step_completed,
         )
@@ -375,12 +380,12 @@ def _write_success_artifacts(output_dir: Path, result: Any) -> dict[str, Path]:
     artifacts: dict[str, Path] = {}
     output_artifact = _write_local_artifact(
         output_dir=output_dir,
-        artifact_type="fabdem_sr_10m",
+        artifact_type=DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
         filename=result.output_export.filename,
         content=result.output_export.content,
         content_type=result.output_export.content_type,
     )
-    artifacts["fabdem_sr_10m"] = output_dir / result.output_export.filename
+    artifacts[DEFAULT_SR_OUTPUT_ARTIFACT_TYPE] = output_dir / result.output_export.filename
 
     input_stack_artifact: ArtifactMetadata | None = None
     if result.input_stack_export is not None:

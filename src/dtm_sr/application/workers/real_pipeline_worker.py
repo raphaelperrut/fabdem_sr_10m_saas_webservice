@@ -11,6 +11,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from dtm_sr.application.artifacts import (
+    DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
+    build_sr_output_filename,
+)
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactMetadata, ArtifactStorage, JobRepository
 from dtm_sr.application.qa import QAReportBuilder
@@ -26,7 +30,7 @@ from dtm_sr.application.workers.real_pipeline_execution import (
 )
 from dtm_sr.domain import JobId, JobStatus, ProcessingStep
 
-DEFAULT_REAL_OUTPUT_ARTIFACT_TYPE = "fabdem_sr_10m"
+DEFAULT_REAL_OUTPUT_ARTIFACT_TYPE = DEFAULT_SR_OUTPUT_ARTIFACT_TYPE
 DEFAULT_REAL_METADATA_ARTIFACT_TYPE = "metadata"
 DEFAULT_REAL_QA_REPORT_ARTIFACT_TYPE = "qa_report"
 DEFAULT_REAL_INPUT_STACK_ARTIFACT_TYPE = "input_stack_10m"
@@ -173,6 +177,7 @@ class RealPipelineWorker:
                         correlation_id=resolved_correlation_id,
                         execution_config_override=execution_config,
                         reference_dem_path=reference_dem_path,
+                        output_filename=build_sr_output_filename(input_artifact.filename),
                     ),
                     on_step_completed=on_step_completed,
                     on_progress=on_progress,
@@ -280,7 +285,7 @@ class RealPipelineWorker:
                 return artifact
         raise ApplicationError(
             ApplicationErrorCode.INVALID_REQUEST,
-            message="Queued job does not have an input FABDEM raster artifact.",
+            message="Queued job does not have an input MDT raster artifact.",
             details={
                 "job_id": str(job_id),
                 "expected_artifact_type": self._config.input_artifact_type,
@@ -303,7 +308,7 @@ class RealPipelineWorker:
         temp_dir: Path,
     ) -> Path:
         suffix = Path(artifact.filename).suffix or ".tif"
-        path = temp_dir / f"input_fabdem{suffix}"
+        path = temp_dir / f"input_mdt{suffix}"
         content = self._storage.load_bytes(job_id=str(job_id), artifact_id=artifact.artifact_id)
         path.write_bytes(content)
         return path

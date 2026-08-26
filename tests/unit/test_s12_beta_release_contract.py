@@ -86,7 +86,7 @@ def test_full_e2e_fake_pipeline() -> None:
     assert "e2e_fake_pipeline_succeeds" in fake_worker_tests
     assert "full_e2e_fake_pipeline" in beta_decision
     assert "qa_report.json" in api_ui_guide
-    assert "fabdem_sr_10m.tif" in api_ui_guide
+    assert "<nome_do_arquivo_de_entrada>_sr_10m.tif" in api_ui_guide
 
 
 def test_docker_compose_smoke() -> None:

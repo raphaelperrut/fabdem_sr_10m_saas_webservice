@@ -16,7 +16,7 @@ O MVP deve entregar:
 4. Aquisição ou simulação de Sentinel-2 RGB/NIR para a AOI.
 5. Cálculo de NDVI e stack 10 m com 7 canais versionados.
 6. Inferência por worker assíncrono.
-7. Exportação de `fabdem_sr_10m.tif` como GeoTIFF/COG.
+7. Exportação de `<nome_do_arquivo_de_entrada>_sr_10m.tif` como GeoTIFF/COG.
 8. Geração de `metadata.json` e `qa_report.json`.
 9. API REST versionada para criar job, consultar status e listar artefatos.
 10. CI mínimo para documentação, links internos e checks de governança.
@@ -118,7 +118,7 @@ python scripts/run_real_local_pipeline.py \
   --chunk-overlap-arc-seconds 15
 ```
 
-Para uma validação barata e hermética em CI, adicione `--dry-run`. O modo completo grava `run_config.json`, `fabdem_sr_10m.tif`, `metadata.json` e `qa_report.json`; `input_stack_10m.tif` só é gravado quando `--export-input-stack` for solicitado. No CLI, `--bbox` é uma AOI WGS84 que limita tanto a busca STAC quanto a janela FABDEM processada. O limite defensivo `--max-output-pixels` evita full-tile acidental; use `--allow-large-run` apenas para uma execução explicitamente grande.
+Para uma validação barata e hermética em CI, adicione `--dry-run`. O modo completo grava `run_config.json`, `<nome_do_arquivo_de_entrada>_sr_10m.tif`, `metadata.json` e `qa_report.json`; `input_stack_10m.tif` só é gravado quando `--export-input-stack` for solicitado. No CLI, `--bbox` é uma AOI WGS84 que limita tanto a busca STAC quanto a janela FABDEM processada. O limite defensivo `--max-output-pixels` evita full-tile acidental; use `--allow-large-run` apenas para uma execução explicitamente grande.
 Sem `--bbox`, o executor real local usa chunking espacial WGS84 de até 10' x 10' com overlap configurável para reduzir pico de RAM durante leitura/alinhamento/stack/inferência. Ajuste `--chunk-size-arc-minutes` e `--chunk-overlap-arc-seconds` quando a máquina local exigir blocos menores ou maior borda de sobreposição.
 
 Extras opcionais planejados:
@@ -759,17 +759,17 @@ opções Sentinel. Consultas STAC transitórias também usam retry exponencial
 limitado por `STAC_RETRY_MAX_ATTEMPTS`, `STAC_RETRY_INITIAL_DELAY_SECONDS` e
 `STAC_RETRY_MAX_DELAY_SECONDS`.
 
-O artifact fake inicial é `fabdem_sr_10m_fake.asc`, um Esri ASCII Grid gerado sem dependências nativas. Esse exportador é temporário para o harness de engenharia; o produto COG definitivo entra em sprint posterior.
+O artifact fake inicial é `<nome_do_arquivo_de_entrada>_sr_10m_fake.asc`, um Esri ASCII Grid gerado sem dependências nativas. Esse exportador é temporário para o harness de engenharia; o produto COG definitivo entra em sprint posterior.
 
 
 ## Exportador COG da saída final
 
-O produto raster final é exportado como `fabdem_sr_10m.tif` por `CogExporter`, um adapter de infraestrutura que implementa a porta `ModelOutputExporter`. A aplicação continua recebendo apenas `ModelOutputExportResult`, sem conhecer Rasterio/GDAL ou paths internos.
+O produto raster final é exportado como `<nome_do_arquivo_de_entrada>_sr_10m.tif` por `CogExporter`, um adapter de infraestrutura que implementa a porta `ModelOutputExporter`. A aplicação continua recebendo apenas `ModelOutputExportResult`, sem conhecer Rasterio/GDAL ou paths internos.
 
 Configuração padrão do artefato final:
 
-- arquivo público: `fabdem_sr_10m.tif`;
-- banda única com descrição `fabdem_sr_10m`;
+- arquivo público: `<nome_do_arquivo_de_entrada>_sr_10m.tif`;
+- banda única com descrição `<nome_do_arquivo_de_entrada>_sr_10m`;
 - `dtype=float32`;
 - `nodata=-9999.0`;
 - compressão `DEFLATE`;
@@ -782,7 +782,7 @@ Após a escrita, o exportador tenta materializar o arquivo com o driver COG do G
 ## Metadata e QA report
 
 A camada `application.qa` contém `QAReportBuilder`, responsável por gerar dois relatórios JSON
-associados ao artefato final `fabdem_sr_10m.tif`.
+associados ao artefato final `<nome_do_arquivo_de_entrada>_sr_10m.tif`.
 
 - `metadata.json`: metadata técnica versionada para rastreabilidade de máquina.
 - `qa_report.json`: relatório interpretável com modelo, hash, inputs, estatísticas, warnings,
@@ -852,7 +852,7 @@ O fluxo de interface do MVP está definido em três etapas:
 
 1. **Enviar MDT:** upload de GeoTIFF/COG e validação antes do processamento.
 2. **Acompanhar processamento:** status do job, timeline, warnings e falhas com próxima ação.
-3. **Baixar resultados:** download de `fabdem_sr_10m.tif`, `qa_report.json`, `metadata.json` e
+3. **Baixar resultados:** download de `<nome_do_arquivo_de_entrada>_sr_10m.tif`, `qa_report.json`, `metadata.json` e
    `input_stack_10m.tif` quando auditoria estiver habilitada.
 
 A documentação de produto está em [UI/UX do SaaS](docs/06_UI_UX.md) e no
@@ -908,7 +908,7 @@ O Sprint 08 adiciona testes E2E de frontend com Playwright em `frontend/e2e/`. E
 
 Cenários cobertos:
 
-- usuário configura API base URL local, envia uma fixture, acompanha status fake e baixa `fabdem_sr_10m.tif` via endpoint público;
+- usuário configura API base URL local, envia uma fixture, acompanha status fake e baixa `<nome_do_arquivo_de_entrada>_sr_10m.tif` via endpoint público;
 - todas as chamadas mockadas enviam `Authorization: Bearer <token>`;
 - download público é resolvido por `API_BASE_URL` e não expõe storage interno;
 - erro `401` mostra ação para corrigir token/auth;
@@ -1222,7 +1222,7 @@ O Sprint 13 adiciona o `RealPipelineWorker` para consumir jobs `queued` e execut
 5. constrói o input stack de 7 canais;
 6. executa inferência tiled com o model runner configurado;
 7. valida o output;
-8. exporta `fabdem_sr_10m.tif`;
+8. exporta `<nome_do_arquivo_de_entrada>_sr_10m.tif`;
 9. registra `metadata.json` e `qa_report.json`.
 
 Exemplo local:
@@ -1244,6 +1244,6 @@ python -m dtm_sr.interfaces.worker
 
 ## Go/no-go do pipeline real local
 
-O Sprint 13 diferencia validação operacional local de benchmark científico. Antes de declarar beta `GO`, preencha o gate [Real Local Pipeline](docs/release/BETA_GO_NO_GO.md#real-local-pipeline) com evidências assináveis: comando executado, `job_id`, hash do checkpoint, provider STAC, janela temporal, `fabdem_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando habilitado, `input_stack_10m.tif`.
+O Sprint 13 diferencia validação operacional local de benchmark científico. Antes de declarar beta `GO`, preencha o gate [Real Local Pipeline](docs/release/BETA_GO_NO_GO.md#real-local-pipeline) com evidências assináveis: comando executado, `job_id`, hash do checkpoint, provider STAC, janela temporal, `<nome_do_arquivo_de_entrada>_sr_10m.tif`, `metadata.json`, `qa_report.json` e, quando habilitado, `input_stack_10m.tif`.
 
 A validação real local confirma integração operacional. Ela não autoriza claims de qualidade científica, equivalência a LiDAR, substituição de MDT oficial ou melhoria hidrológica sem benchmark publicado em [SCIENTIFIC_BENCHMARK.md](docs/science/SCIENTIFIC_BENCHMARK.md).

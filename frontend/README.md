@@ -4,7 +4,7 @@ O frontend MVP é uma aplicação estática em HTML, CSS e JavaScript sem depend
 
 ## Fluxo implementado
 
-1. Enviar FABDEM/MDT 30 m por `POST /api/v1/jobs`.
+1. Enviar MDT 30 m por `POST /api/v1/jobs`.
 2. Acompanhar status por polling em `GET /api/v1/jobs/{job_id}`.
 3. Listar, pré-visualizar e baixar artifacts por `GET /api/v1/jobs/{job_id}/artifacts` e `GET /api/v1/jobs/{job_id}/artifacts/{artifact_id}/download`.
 

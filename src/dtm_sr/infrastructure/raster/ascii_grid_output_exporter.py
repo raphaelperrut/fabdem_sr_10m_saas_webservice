@@ -30,12 +30,18 @@ class AsciiGridModelOutputExporter:
     def __init__(self, options: AsciiGridOutputExportOptions | None = None) -> None:
         self._options = options or AsciiGridOutputExportOptions()
 
-    def export(self, output: ModelOutput) -> ModelOutputExportResult:
+    def export(
+        self,
+        output: ModelOutput,
+        *,
+        filename: str | None = None,
+    ) -> ModelOutputExportResult:
         """Serialize a model output to an ASCII Grid raster artifact."""
         grid = output.target_grid
         xllcorner = grid.transform[2]
         yllcorner = grid.transform[5] + (grid.transform[4] * grid.height)
         cellsize = grid.resolution[0]
+        resolved_filename = filename or self._options.filename
 
         lines = [
             f"ncols {grid.width}",
@@ -49,7 +55,7 @@ class AsciiGridModelOutputExporter:
         content = ("\n".join(lines) + "\n").encode("utf-8")
         return ModelOutputExportResult(
             content=content,
-            filename=self._options.filename,
+            filename=resolved_filename,
             content_type=self._options.content_type,
             metadata={
                 "driver": "AAIGrid",

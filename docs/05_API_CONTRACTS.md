@@ -92,7 +92,7 @@ Response:
 {
   "job_id": "job_01H...",
   "artifacts": [
-    {"type": "fabdem_sr", "filename": "fabdem_sr_10m.tif", "download_url": "/api/v1/jobs/job_01H.../artifacts/fabdem_sr_10m.tif"},
+    {"type": "mdt_sr_10m", "filename": "<nome_do_arquivo_de_entrada>_sr_10m.tif.tif", "download_url": "/api/v1/jobs/job_01H.../artifacts/fabdem_sr_10m.tif"},
     {"type": "metadata", "filename": "metadata.json", "download_url": "/api/v1/jobs/job_01H.../artifacts/metadata.json"},
     {"type": "qa_report", "filename": "qa_report.json", "download_url": "/api/v1/jobs/job_01H.../artifacts/qa_report.json"}
   ]

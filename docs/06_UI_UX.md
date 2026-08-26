@@ -79,14 +79,14 @@ Objetivo: o usuário baixa artefatos e entende o que cada arquivo representa.
 
 Artefatos exibidos:
 
-- `fabdem_sr_10m.tif`: raster derivado em GeoTIFF/COG.
+- `<nome_do_arquivo_de_entrada>_sr_10m.tif`: raster derivado em GeoTIFF/COG.
 - `qa_report.json`: relatório interpretável de qualidade, warnings e checks.
 - `metadata.json`: rastreabilidade técnica, modelo, inputs, cenas e checksums.
 - `input_stack_10m.tif`: stack intermediário opcional quando habilitado para auditoria.
 
 Microcopy de resultado:
 
-> Baixe o raster derivado e revise o QA report. O arquivo `fabdem_sr_10m.tif` representa uma
+> Baixe o raster derivado e revise o QA report. O arquivo `<nome_do_arquivo_de_entrada>_sr_10m.tif` representa uma
 > estimativa super-resolvida a partir de FABDEM e Sentinel-2, sujeita a limitações do modelo,
 > da cobertura de nuvens, do domínio geomorfológico e da qualidade do input.
 
