@@ -1,6 +1,10 @@
 """Regression tests for memory-efficient final mosaic handling."""
 
-import numpy as np
+from importlib import import_module
+from importlib.util import find_spec
+from typing import Any
+
+import pytest
 
 from dtm_sr.application.ports import ModelOutput
 from dtm_sr.application.processing.stack_builder import InputStack, StackChannel
@@ -9,6 +13,11 @@ from dtm_sr.application.workers.real_pipeline_execution import (
     finalize_residual_model_output,
 )
 from dtm_sr.domain import GridSpec, ProcessingStep
+
+if find_spec("numpy") is None:
+    pytest.skip("numpy is required for this regression test", allow_module_level=True)
+
+np: Any = import_module("numpy")
 
 
 def test_validated_numpy_model_output_is_not_expanded_to_python_floats() -> None:
