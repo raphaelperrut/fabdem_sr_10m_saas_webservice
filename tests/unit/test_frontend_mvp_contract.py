@@ -43,7 +43,9 @@ def test_component_upload_form() -> None:
     assert 'data-component="upload-form"' in components
     assert 'type="file"' in components
     assert 'accept=".tif,.tiff"' in components
-    assert "multiple required" in components
+    assert 'aria-label="Arquivo de entrada"' in components
+    assert "multiple" in components
+    assert "required" in components
     assert "sentinelTemporalStart" in components
     assert "sentinelTemporalEnd" in components
     assert "sentinelMaxCloudCoverPercent" in components
@@ -98,6 +100,8 @@ def test_ui_exposes_auto_save_to_local_directory() -> None:
     assert "triggerBrowserDownload(download.blob" in app
     assert "downloadToFile(downloadPath, fileHandle)" in api_client
     assert "response.body.pipeTo(writable)" in api_client
+    assert "autoSavingJobIds" in app
+    assert "isRefreshingQueue" in app
 
 
 def test_component_error_state() -> None:

@@ -67,7 +67,15 @@ export function renderUploadForm(root, state) {
       </p>
       <form id="job-upload-form">
         <label for="raster-file">Arquivos de entrada</label>
-        <input id="raster-file" name="file" type="file" accept=".tif,.tiff" multiple required />
+        <input
+          id="raster-file"
+          name="file"
+          type="file"
+          accept=".tif,.tiff"
+          aria-label="Arquivo de entrada"
+          multiple
+          required
+        />
         <p class="microcopy">Selecione um ou vários MDTs. Eles serão enviados e processados em fila, um por vez.</p>
         <label for="reference-dem-file">MDT de referencia para QA (opcional)</label>
         <input id="reference-dem-file" name="referenceFile" type="file" accept=".tif,.tiff" />

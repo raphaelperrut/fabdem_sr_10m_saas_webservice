@@ -33,6 +33,8 @@ const state = {
   autoSaveStatus: "",
   isAutoSavingOutputs: false,
   autoSavedJobIds: new Set(),
+  autoSavingJobIds: new Set(),
+  isRefreshingQueue: false,
   artifactsJobId: null,
   error: null,
   pollHandle: null,
@@ -362,6 +364,8 @@ function stopPolling() {
 }
 
 async function refreshQueue() {
+  if (state.isRefreshingQueue) return;
+  state.isRefreshingQueue = true;
   try {
     for (let index = 0; index < state.queuedJobs.length; index += 1) {
       const item = state.queuedJobs[index];
@@ -382,7 +386,7 @@ async function refreshQueue() {
     for (const item of state.queuedJobs) {
       if (item.status === "succeeded" && !state.autoSavedJobIds.has(item.job_id)) {
         const artifacts = await apiClient.listArtifacts(item.job_id);
-        await autoSaveArtifactsIfEnabled(item.job_id, artifacts);
+        void autoSaveArtifactsIfEnabled(item.job_id, artifacts);
       }
     }
     if (state.queuedJobs.every((item) => isTerminalStatus(item.status))) {
@@ -394,6 +398,8 @@ async function refreshQueue() {
     stopPolling();
     state.error = error;
     render();
+  } finally {
+    state.isRefreshingQueue = false;
   }
 }
 
@@ -437,6 +443,7 @@ async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
   const artifacts = autoSaveArtifactList(artifactsResponse?.artifacts || []);
   if (!state.autoSaveOutputs || !artifacts.length) return;
   if (state.autoSavedJobIds.has(jobId)) return;
+  if (state.autoSavingJobIds.has(jobId)) return;
   const canChooseDirectory = Boolean(window.showDirectoryPicker);
   if (canChooseDirectory && !state.outputDirectoryHandle) {
     state.autoSaveStatus = "Escolha uma pasta para salvar automaticamente os artifacts.";
@@ -444,6 +451,7 @@ async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
     return;
   }
 
+  state.autoSavingJobIds.add(jobId);
   state.isAutoSavingOutputs = true;
   state.autoSaveStatus = canChooseDirectory
     ? `Salvando ${artifacts.length} artifact(s) na pasta selecionada...`
@@ -469,6 +477,7 @@ async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
     state.error = error;
     state.autoSaveStatus = "Falha ao salvar automaticamente. Os links de download continuam disponiveis.";
   } finally {
+    state.autoSavingJobIds.delete(jobId);
     state.isAutoSavingOutputs = false;
     render();
   }
