@@ -3,13 +3,23 @@
 from datetime import date
 from pathlib import Path
 
+import pytest
+
+from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.processing import SpatialChunk, SpatialChunkPlannerConfig
 from dtm_sr.application.workers.real_pipeline_execution import (
     RealPipelineExecutionConfig,
     RealPipelineExecutionRequest,
 )
 from dtm_sr.domain import AreaOfInterest
-from dtm_sr.infrastructure.raster.chunked_executor import _chunk_workspace
+from dtm_sr.infrastructure.raster.chunked_executor import (
+    DEFAULT_MOSAIC_NODATA,
+    _chunk_workspace,
+    _empty_nodata_chunk_for_expected_failure,
+)
+
+rasterio = pytest.importorskip("rasterio")
+np = pytest.importorskip("numpy")
 
 
 def _request(fabdem_path: Path, *, cloud_cover: float = 20.0) -> RealPipelineExecutionRequest:
@@ -98,3 +108,50 @@ def test_chunk_workspace_invalidates_cache_when_cloud_limit_is_tightened(tmp_pat
         planner_config=config,
     ) as workspace:
         assert not (workspace / "chunk_00000.tif").exists()
+
+
+def test_all_nodata_dem_chunk_is_exported_as_empty_chunk(tmp_path: Path) -> None:
+    fabdem = tmp_path / "coastal.tif"
+    transform = rasterio.transform.from_origin(-49.0, -26.0, 1.0 / 3600.0, 1.0 / 3600.0)
+    with rasterio.open(
+        fabdem,
+        "w",
+        driver="GTiff",
+        width=12,
+        height=12,
+        count=1,
+        dtype="int32",
+        crs="EPSG:4326",
+        transform=transform,
+        nodata=-32768,
+    ) as dataset:
+        dataset.write(np.zeros((12, 12), dtype="int32"), 1)
+
+    with rasterio.open(fabdem) as dataset:
+        aoi = AreaOfInterest(bounds=tuple(dataset.bounds), crs="EPSG:4326")
+    request = RealPipelineExecutionRequest(
+        fabdem_path=fabdem,
+        job_id="job_coastal",
+        correlation_id="corr_coastal",
+        processing_aoi_override=aoi,
+        stac_aoi_override=aoi,
+        execution_config_override=RealPipelineExecutionConfig(
+            temporal_start=date(2024, 1, 1),
+            temporal_end=date(2024, 12, 31),
+            dem_zero_is_nodata=True,
+        ),
+        output_filename="coastal_sr_10m.tif",
+    )
+    error = ApplicationError(
+        ApplicationErrorCode.INVALID_OUTPUT_RASTER,
+        "No valid output pixels.",
+        {"errors": [{"code": "NO_VALID_PIXELS"}]},
+    )
+
+    content = _empty_nodata_chunk_for_expected_failure(request, error)
+
+    assert content is not None
+    with rasterio.MemoryFile(content) as memory_file, memory_file.open() as dataset:
+        values = dataset.read(1)
+        assert dataset.nodata == DEFAULT_MOSAIC_NODATA
+        assert np.all(values == DEFAULT_MOSAIC_NODATA)

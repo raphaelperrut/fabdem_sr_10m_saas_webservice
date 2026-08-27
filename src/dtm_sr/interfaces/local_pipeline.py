@@ -403,6 +403,8 @@ def _write_success_artifacts(output_dir: Path, result: Any) -> dict[str, Path]:
         output_artifact=output_artifact,
         result=result,
         input_stack_artifact=input_stack_artifact,
+        metadata_filename=f"{Path(result.output_export.filename).stem}_metadata.json",
+        qa_report_filename=f"{Path(result.output_export.filename).stem}_qa_report.json",
     )
     metadata_path = output_dir / reports.metadata.filename
     metadata_path.write_bytes(reports.metadata.content)

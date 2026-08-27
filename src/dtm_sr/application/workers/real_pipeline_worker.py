@@ -14,6 +14,7 @@ from uuid import uuid4
 from dtm_sr.application.artifacts import (
     DEFAULT_SR_OUTPUT_ARTIFACT_TYPE,
     build_sr_output_filename,
+    build_sr_report_filenames,
 )
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ArtifactMetadata, ArtifactStorage, JobRepository
@@ -199,6 +200,8 @@ class RealPipelineWorker:
                     result=result,
                     input_stack_artifact=input_stack_artifact,
                     qa_report_builder=self._qa_report_builder,
+                    metadata_filename=build_sr_report_filenames(input_artifact.filename)[0],
+                    qa_report_filename=build_sr_report_filenames(input_artifact.filename)[1],
                 )
                 metadata_artifact = self._save_artifact(
                     job_id=job_id,

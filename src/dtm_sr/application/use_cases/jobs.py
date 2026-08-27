@@ -272,7 +272,10 @@ class RetryJob:
         if (
             job.status is not JobStatus.FAILED
             or job.failure_reason is None
-            or not job.failure_reason.retryable
+            or not (
+                job.failure_reason.retryable
+                or _is_recoverable_empty_dem_chunk_failure(job.failure_reason)
+            )
         ):
             raise ApplicationError(
                 ApplicationErrorCode.INVALID_REQUEST,
@@ -286,6 +289,10 @@ class RetryJob:
                 job_id,
                 command.sentinel_max_cloud_cover_percent,
             )
+        if job.failure_reason is not None and _is_recoverable_empty_dem_chunk_failure(
+            job.failure_reason
+        ):
+            job.failure_reason = replace(job.failure_reason, retryable=True)
         job.retry()
         self._repository.save(job)
         if self._job_queue is not None:
@@ -294,6 +301,16 @@ class RetryJob:
                 correlation_id=command.correlation_id or command.job_id,
             )
         return JobDTO.from_domain(job)
+
+
+def _is_recoverable_empty_dem_chunk_failure(reason: FailureReason) -> bool:
+    """Allow retries of historical failures now handled as empty coastal chunks."""
+    if reason.code != ApplicationErrorCode.INVALID_OUTPUT_RASTER.value:
+        return False
+    errors = reason.details.get("errors")
+    return isinstance(errors, list) and any(
+        isinstance(item, dict) and item.get("code") == "NO_VALID_PIXELS" for item in errors
+    )
 
 
 def _relax_retry_cloud_cover(

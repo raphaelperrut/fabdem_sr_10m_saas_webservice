@@ -12,11 +12,13 @@ import {
 
 const POLL_INTERVAL_MS = 3000;
 const ACTIVE_JOB_STORAGE_KEY = "dtm_sr.active_job_id";
+const JOB_QUEUE_STORAGE_KEY = "dtm_sr.job_queue";
 
 const state = {
   config: loadRuntimeConfig(),
   isSubmitting: false,
   job: null,
+  queuedJobs: [],
   artifacts: null,
   metadata: null,
   qaReport: null,
@@ -30,7 +32,8 @@ const state = {
   outputDirectoryName: "",
   autoSaveStatus: "",
   isAutoSavingOutputs: false,
-  autoSavedJobId: null,
+  autoSavedJobIds: new Set(),
+  artifactsJobId: null,
   error: null,
   pollHandle: null,
 };
@@ -60,6 +63,7 @@ function render() {
   renderJobTimeline(timelineRoot, state.job, {
     isCanceling: state.isCancelingJob,
     isRetrying: state.isRetryingJob,
+    queueItems: state.queuedJobs,
   });
   renderResultArtifacts(resultRoot, state.artifacts, apiClient, {
     metadata: state.metadata,
@@ -78,9 +82,23 @@ function render() {
   renderErrorState(errorRoot, state.error);
   attachCancelHandler();
   attachRetryHandler();
+  attachQueueHandlers();
   attachDownloadHandlers();
   attachAutoSaveHandlers();
   attachCleanupHandler();
+}
+
+function attachQueueHandlers() {
+  document.querySelectorAll("[data-select-job]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const jobId = button.getAttribute("data-select-job");
+      const item = state.queuedJobs.find((candidate) => candidate.job_id === jobId);
+      if (!item) return;
+      state.job = item;
+      await loadArtifactsForJob(item);
+      render();
+    });
+  });
 }
 
 function attachRetryHandler() {
@@ -93,7 +111,18 @@ function attachRetryHandler() {
     render();
     try {
       state.job = await apiClient.retryJob(state.job.job_id);
+      const queueIndex = state.queuedJobs.findIndex(
+        (item) => item.job_id === state.job.job_id,
+      );
+      if (queueIndex >= 0) {
+        state.queuedJobs[queueIndex] = {
+          ...state.job,
+          filename: state.queuedJobs[queueIndex].filename,
+        };
+      }
       state.artifacts = null;
+      state.artifactsJobId = null;
+      persistJobQueue();
       startPolling(state.job.job_id);
     } catch (error) {
       state.error = error;
@@ -132,9 +161,9 @@ function attachUploadHandler() {
   const form = document.querySelector("#job-upload-form");
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
-    const file = document.querySelector("#raster-file").files[0];
+    const files = Array.from(document.querySelector("#raster-file").files || []);
     const referenceFile = document.querySelector("#reference-dem-file")?.files?.[0] || null;
-    if (!file) return;
+    if (!files.length) return;
 
     state.isSubmitting = true;
     const submitButton = form.querySelector('button[type="submit"]');
@@ -147,7 +176,6 @@ function attachUploadHandler() {
     state.qaReport = null;
     state.cleanupResult = null;
     state.autoSaveStatus = "";
-    state.autoSavedJobId = null;
     revokePreviewObjectUrl();
     render();
 
@@ -170,28 +198,36 @@ function attachUploadHandler() {
         demScaleOperation === "divide"
           ? 1 / demScaleFactor
           : demScaleFactor;
-      const created = await apiClient.createJob(file, {
+      const commonOptions = {
         referenceFile,
         sentinelTemporalStart: formData.get("sentinelTemporalStart"),
         sentinelTemporalEnd: formData.get("sentinelTemporalEnd"),
         sentinelMaxCloudCoverPercent: formData.get("sentinelMaxCloudCoverPercent"),
         demVerticalScale,
         demZeroIsNodata: formData.get("demZeroIsNodata") === "on",
-      });
-      state.job = {
-        job_id: created.job_id,
-        status: created.status,
-        progress: { current_step: "queued", percent: 10 },
       };
-      renderWarnings(errorRoot, created.warnings);
-      startPolling(created.job_id);
+      for (const file of files) {
+        const created = await apiClient.createJob(file, commonOptions);
+        const queuedJob = {
+          job_id: created.job_id,
+          filename: file.name,
+          status: created.status,
+          progress: { current_step: "queued", percent: 10 },
+        };
+        state.queuedJobs.push(queuedJob);
+        state.job ||= queuedJob;
+        renderWarnings(errorRoot, created.warnings);
+        persistJobQueue();
+        render();
+      }
+      startQueuePolling();
     } catch (error) {
       state.error = error;
     } finally {
       state.isSubmitting = false;
       if (submitButton) {
         submitButton.disabled = false;
-        submitButton.textContent = "Criar job";
+        submitButton.textContent = "Criar jobs em fila";
       }
       render();
     }
@@ -275,19 +311,47 @@ function attachCleanupHandler() {
 }
 
 function startPolling(jobId) {
-  window.localStorage.setItem(ACTIVE_JOB_STORAGE_KEY, jobId);
+  const existing = state.queuedJobs.find((item) => item.job_id === jobId);
+  if (!existing) {
+    state.queuedJobs.push({ job_id: jobId, filename: jobId, status: "queued" });
+  }
+  persistJobQueue();
+  startQueuePolling();
+}
+
+function startQueuePolling() {
+  if (!state.queuedJobs.length) return;
+  window.localStorage.setItem(ACTIVE_JOB_STORAGE_KEY, state.queuedJobs[0].job_id);
   stopPolling();
-  state.pollHandle = window.setInterval(() => refreshJob(jobId), POLL_INTERVAL_MS);
-  refreshJob(jobId);
+  state.pollHandle = window.setInterval(refreshQueue, POLL_INTERVAL_MS);
+  refreshQueue();
 }
 
 function restoreTrackedJob() {
-  const jobId = String(
-    new URLSearchParams(window.location.search).get("job_id") ||
-      window.localStorage.getItem(ACTIVE_JOB_STORAGE_KEY) ||
-      "",
-  ).trim();
-  if (jobId) startPolling(jobId);
+  const queryJobId = String(new URLSearchParams(window.location.search).get("job_id") || "").trim();
+  try {
+    const savedQueue = JSON.parse(window.localStorage.getItem(JOB_QUEUE_STORAGE_KEY) || "[]");
+    if (Array.isArray(savedQueue)) {
+      state.queuedJobs = savedQueue.filter((item) => item?.job_id);
+    }
+  } catch {
+    state.queuedJobs = [];
+  }
+  const legacyJobId = String(window.localStorage.getItem(ACTIVE_JOB_STORAGE_KEY) || "").trim();
+  const jobId = queryJobId || legacyJobId;
+  if (jobId && !state.queuedJobs.some((item) => item.job_id === jobId)) {
+    state.queuedJobs.push({ job_id: jobId, filename: jobId, status: "queued" });
+  }
+  if (state.queuedJobs.length) startQueuePolling();
+}
+
+function persistJobQueue() {
+  const serializable = state.queuedJobs.map(({ job_id, filename, status }) => ({
+    job_id,
+    filename,
+    status,
+  }));
+  window.localStorage.setItem(JOB_QUEUE_STORAGE_KEY, JSON.stringify(serializable));
 }
 
 function stopPolling() {
@@ -297,32 +361,59 @@ function stopPolling() {
   }
 }
 
-async function refreshJob(jobId) {
+async function refreshQueue() {
   try {
-    state.job = await apiClient.getJob(jobId);
-
-    if (["succeeded", "failed", "canceled"].includes(state.job.status)) {
-      stopPolling();
-
-      window.localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
-
-      state.artifacts = await apiClient.listArtifacts(jobId);
-      await loadResultReports(state.artifacts);
-
-      if (state.job.status === "succeeded") {
-        await autoSaveArtifactsIfEnabled(jobId, state.artifacts);
+    for (let index = 0; index < state.queuedJobs.length; index += 1) {
+      const item = state.queuedJobs[index];
+      if (!isTerminalStatus(item.status)) {
+        const refreshed = await apiClient.getJob(item.job_id);
+        state.queuedJobs[index] = { ...refreshed, filename: item.filename || item.job_id };
       }
     }
+    persistJobQueue();
 
+    const focus =
+      state.queuedJobs.find((item) => item.status === "running") ||
+      state.queuedJobs.find((item) => item.status === "queued") ||
+      state.queuedJobs.at(-1);
+    state.job = focus || null;
+    if (focus) await loadArtifactsForJob(focus);
+
+    for (const item of state.queuedJobs) {
+      if (item.status === "succeeded" && !state.autoSavedJobIds.has(item.job_id)) {
+        const artifacts = await apiClient.listArtifacts(item.job_id);
+        await autoSaveArtifactsIfEnabled(item.job_id, artifacts);
+      }
+    }
+    if (state.queuedJobs.every((item) => isTerminalStatus(item.status))) {
+      stopPolling();
+      window.localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
+    }
     render();
   } catch (error) {
     stopPolling();
-
-    window.localStorage.removeItem(ACTIVE_JOB_STORAGE_KEY);
-
     state.error = error;
     render();
   }
+}
+
+function isTerminalStatus(status) {
+  return ["succeeded", "failed", "canceled"].includes(status);
+}
+
+async function loadArtifactsForJob(job) {
+  if (!job || !isTerminalStatus(job.status)) {
+    state.artifacts = null;
+    state.artifactsJobId = null;
+    state.metadata = null;
+    state.qaReport = null;
+    revokePreviewObjectUrl();
+    return;
+  }
+  if (state.artifactsJobId === job.job_id) return;
+  state.artifacts = await apiClient.listArtifacts(job.job_id);
+  state.artifactsJobId = job.job_id;
+  await loadResultReports(state.artifacts);
 }
 
 async function loadResultReports(artifactsResponse) {
@@ -345,7 +436,7 @@ async function loadResultReports(artifactsResponse) {
 async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
   const artifacts = autoSaveArtifactList(artifactsResponse?.artifacts || []);
   if (!state.autoSaveOutputs || !artifacts.length) return;
-  if (state.autoSavedJobId === jobId) return;
+  if (state.autoSavedJobIds.has(jobId)) return;
   const canChooseDirectory = Boolean(window.showDirectoryPicker);
   if (canChooseDirectory && !state.outputDirectoryHandle) {
     state.autoSaveStatus = "Escolha uma pasta para salvar automaticamente os artifacts.";
@@ -370,7 +461,7 @@ async function autoSaveArtifactsIfEnabled(jobId, artifactsResponse) {
         triggerBrowserDownload(download.blob, download.filename || filename);
       }
     }
-    state.autoSavedJobId = jobId;
+    state.autoSavedJobIds.add(jobId);
     state.autoSaveStatus = canChooseDirectory
       ? `${artifacts.length} artifact(s) salvos em ${state.outputDirectoryName}.`
       : `${artifacts.length} artifact(s) enviados para os downloads do navegador.`;
@@ -429,9 +520,9 @@ function autoSaveArtifactList(artifacts) {
 function autoSavePriority(artifact) {
   const type = String(artifact.type || "").toLowerCase();
   const filename = String(artifact.filename || "").toLowerCase();
-  if (type === "mdt_sr_10m" || filename.includes("_sr_10m")) return 0;
+  if (type === "mdt_sr_10m" || filename.endsWith("_sr_10m.tif") || filename.endsWith("_sr_10m.tiff")) return 0;
   if (type.includes("output") || filename.endsWith(".tif") || filename.endsWith(".tiff")) return 1;
-  if (filename === "metadata.json") return 2;
-  if (filename === "qa_report.json") return 3;
+  if (type === "metadata" || filename.endsWith("_metadata.json") || filename === "metadata.json") return 2;
+  if (type === "qa_report" || filename.endsWith("_qa_report.json") || filename === "qa_report.json") return 3;
   return 10;
 }

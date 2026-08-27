@@ -617,6 +617,8 @@ def build_real_pipeline_reports(
     result: RealPipelineExecutionResult,
     input_stack_artifact: ArtifactMetadata | None,
     qa_report_builder: QAReportBuilder | None = None,
+    metadata_filename: str = "metadata.json",
+    qa_report_filename: str = "qa_report.json",
 ) -> GeneratedQAReports:
     """Build metadata.json and qa_report.json for a real pipeline execution result."""
     builder = qa_report_builder or QAReportBuilder()
@@ -642,6 +644,8 @@ def build_real_pipeline_reports(
             related_artifacts=tuple(
                 artifact for artifact in (input_stack_artifact,) if artifact is not None
             ),
+            metadata_filename=metadata_filename,
+            qa_report_filename=qa_report_filename,
         )
     )
 

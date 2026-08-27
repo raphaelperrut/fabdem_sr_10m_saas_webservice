@@ -16,7 +16,6 @@ const STEP_LABELS = {
 };
 
 const PREVIEW_ARTIFACT_TYPES = new Set(["thumbnail", "hillshade", "preview", "result_thumbnail"]);
-const JSON_ARTIFACT_FILENAMES = new Set(["metadata.json", "qa_report.json"]);
 
 export function renderApiConfiguration(root, config) {
   root.innerHTML = `
@@ -67,8 +66,9 @@ export function renderUploadForm(root, state) {
         entradas fora dos limites do MVP antes de criar custos de processamento.
       </p>
       <form id="job-upload-form">
-        <label for="raster-file">Arquivo de entrada</label>
-        <input id="raster-file" name="file" type="file" accept=".tif,.tiff" required />
+        <label for="raster-file">Arquivos de entrada</label>
+        <input id="raster-file" name="file" type="file" accept=".tif,.tiff" multiple required />
+        <p class="microcopy">Selecione um ou vários MDTs. Eles serão enviados e processados em fila, um por vez.</p>
         <label for="reference-dem-file">MDT de referencia para QA (opcional)</label>
         <input id="reference-dem-file" name="referenceFile" type="file" accept=".tif,.tiff" />
         <fieldset class="dem-options">
@@ -121,7 +121,7 @@ export function renderUploadForm(root, state) {
           />
         </div>
         <button type="submit" ${state.isSubmitting ? "disabled" : ""}>
-          ${state.isSubmitting ? "Enviando..." : "Criar job"}
+          ${state.isSubmitting ? "Enviando fila..." : "Criar jobs em fila"}
         </button>
       </form>
       <p class="microcopy">
@@ -142,12 +142,13 @@ export function renderJobTimeline(root, job, options = {}) {
   const progressMessage = job?.progress?.message || "";
   const unitsLabel = formatUnits(job?.progress?.completed_units, job?.progress?.total_units);
   const canCancel = ["queued", "running"].includes(status);
-  const canRetry = status === "failed" && Boolean(job?.failure_reason?.retryable);
+  const canRetry = status === "failed" && isRetryableFailure(job?.failure_reason);
 
   root.innerHTML = `
     <section class="job-timeline" data-component="job-timeline" aria-live="polite">
       <p class="step-label">${STEP_LABELS.processing}</p>
       <h2>Acompanhar processamento</h2>
+      ${renderJobQueueMarkup(options.queueItems || [], job?.job_id)}
       <ol class="timeline">
         ${timelineItem("created", status, "Upload recebido")}
         ${timelineItem("queued", status, "Na fila do worker")}
@@ -176,6 +177,35 @@ export function renderJobTimeline(root, job, options = {}) {
       }
     </section>
   `;
+}
+
+function isRetryableFailure(reason) {
+  if (Boolean(reason?.retryable)) return true;
+  if (reason?.code !== "INVALID_OUTPUT_RASTER") return false;
+  return Array.isArray(reason?.details?.errors) &&
+    reason.details.errors.some((item) => item?.code === "NO_VALID_PIXELS");
+}
+
+function renderJobQueueMarkup(queueItems, selectedJobId) {
+  if (!queueItems.length) return "";
+  const items = queueItems
+    .map((item, index) => {
+      const selected = item.job_id === selectedJobId;
+      const status = STATUS_LABELS[item.status] || item.status || "Na fila";
+      return `
+        <li class="${selected ? "selected" : ""}">
+          <button type="button" class="queue-job-button" data-select-job="${escapeAttribute(item.job_id)}">
+            <span>${index + 1}. ${escapeHtml(item.filename || item.job_id)}</span>
+            <small>${escapeHtml(status)}</small>
+          </button>
+        </li>`;
+    })
+    .join("");
+  return `
+    <section class="job-queue" aria-label="Fila de processamento">
+      <h3>Fila (${queueItems.length})</h3>
+      <ol>${items}</ol>
+    </section>`;
 }
 
 function renderProgressBar(label, percent, detail = "") {
@@ -285,11 +315,19 @@ export function findPreviewArtifact(artifacts) {
 }
 
 export function findJsonArtifact(artifacts, filename) {
-  return artifacts.find((artifact) => String(artifact.filename || "").toLowerCase() === filename);
+  const expected = String(filename || "").toLowerCase();
+  const expectedType = expected.includes("qa_report") ? "qa_report" : "metadata";
+  return artifacts.find((artifact) => {
+    const artifactFilename = String(artifact.filename || "").toLowerCase();
+    const artifactType = String(artifact.type || "").toLowerCase();
+    return artifactFilename === expected || artifactType === expectedType;
+  });
 }
 
 export function isReportArtifact(artifact) {
-  return JSON_ARTIFACT_FILENAMES.has(String(artifact.filename || "").toLowerCase());
+  const type = String(artifact.type || "").toLowerCase();
+  const filename = String(artifact.filename || "").toLowerCase();
+  return type === "metadata" || type === "qa_report" || filename.endsWith("_metadata.json") || filename.endsWith("_qa_report.json");
 }
 
 function renderCleanupPanelMarkup(cleanupResult = null, isCleaning = false) {

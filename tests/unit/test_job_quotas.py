@@ -18,7 +18,7 @@ from dtm_sr.application import (
 )
 from dtm_sr.application.ports import RasterBandStatistics, RasterInspection
 from dtm_sr.application.validation import InputValidationReport
-from dtm_sr.domain import Job, JobId, NodataPolicy, RasterSpec
+from dtm_sr.domain import Job, JobId, NodataPolicy, ProcessingStep, RasterSpec
 from dtm_sr.infrastructure.queue import InMemoryJobQueue
 from dtm_sr.infrastructure.repositories import InMemoryJobRepository
 from dtm_sr.infrastructure.storage import LocalArtifactStorage
@@ -59,7 +59,11 @@ def test_quota_area_exceeded(tmp_path: Path) -> None:
 
 def test_quota_concurrent_jobs_exceeded(tmp_path: Path) -> None:
     repository = InMemoryJobRepository()
-    repository.save(Job.create(JobId("job_existing_active")), owner_id="user-a")
+    active_job = Job.create(JobId("job_existing_active"))
+    active_job.mark_validating()
+    active_job.enqueue()
+    active_job.start(ProcessingStep.ACQUIRING_SENTINEL)
+    repository.save(active_job, owner_id="user-a")
     queue = InMemoryJobQueue()
     use_case = _use_case(
         tmp_path,
@@ -75,6 +79,26 @@ def test_quota_concurrent_jobs_exceeded(tmp_path: Path) -> None:
     assert exc_info.value.code is ApplicationErrorCode.QUOTA_EXCEEDED
     assert exc_info.value.as_dict()["details"]["limit"] == QuotaLimitCode.CONCURRENT_JOBS.value
     assert exc_info.value.as_dict()["details"]["actual"] == 1
+
+
+def test_quota_allows_multiple_jobs_to_wait_in_serial_queue(tmp_path: Path) -> None:
+    repository = InMemoryJobRepository()
+    queued_job = Job.create(JobId("job_already_queued"))
+    queued_job.mark_validating()
+    queued_job.enqueue()
+    repository.save(queued_job, owner_id="user-a")
+    queue = InMemoryJobQueue()
+    use_case = _use_case(
+        tmp_path,
+        repository,
+        queue,
+        validator=InspectingInputValidator(),
+        policy=QuotaPolicy(max_concurrent_jobs_per_owner=1),
+    )
+
+    created = use_case.execute(_command(tmp_path, owner_id="user-a"))
+
+    assert created.job.status.value == "queued"
 
 
 def test_quota_does_not_enqueue_job(tmp_path: Path) -> None:

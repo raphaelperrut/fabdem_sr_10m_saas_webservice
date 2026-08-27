@@ -125,21 +125,46 @@ class RasterioChunkedRealPipelineExecutor:
                             },
                         )
                     continue
-                result = self._delegate.execute(
-                    RealPipelineExecutionRequest(
-                        fabdem_path=request.fabdem_path,
-                        job_id=request.job_id,
-                        correlation_id=request.correlation_id,
-                        stac_aoi_override=chunk.expanded_aoi,
-                        processing_aoi_override=chunk.expanded_aoi,
-                        execution_config_override=request.execution_config_override,
-                        reference_dem_path=request.reference_dem_path,
-                        output_filename=request.output_filename,
-                    ),
-                    on_step_completed=_chunk_step_callback(on_step_completed, chunk, len(chunks)),
-                    on_progress=_chunk_progress_callback(on_progress, chunk, len(chunks)),
-                    should_cancel=should_cancel,
+                chunk_request = RealPipelineExecutionRequest(
+                    fabdem_path=request.fabdem_path,
+                    job_id=request.job_id,
+                    correlation_id=request.correlation_id,
+                    stac_aoi_override=chunk.expanded_aoi,
+                    processing_aoi_override=chunk.expanded_aoi,
+                    execution_config_override=request.execution_config_override,
+                    reference_dem_path=request.reference_dem_path,
+                    output_filename=request.output_filename,
                 )
+                try:
+                    result = self._delegate.execute(
+                        chunk_request,
+                        on_step_completed=_chunk_step_callback(
+                            on_step_completed, chunk, len(chunks)
+                        ),
+                        on_progress=_chunk_progress_callback(on_progress, chunk, len(chunks)),
+                        should_cancel=should_cancel,
+                    )
+                except ApplicationError as exc:
+                    empty_chunk = _empty_nodata_chunk_for_expected_failure(chunk_request, exc)
+                    if empty_chunk is None:
+                        raise
+                    _write_chunk_atomically(chunk_path, empty_chunk)
+                    chunk_paths.append(chunk_path)
+                    if on_progress is not None:
+                        on_progress(
+                            ProcessingStep.INFERENCING,
+                            chunk.index + 1,
+                            len(chunks),
+                            {
+                                "progress_kind": "spatial_chunk",
+                                "chunk_index": chunk.index,
+                                "chunk_number": chunk.index + 1,
+                                "chunk_count": len(chunks),
+                                "resumed_from_cache": False,
+                                "empty_dem_chunk": True,
+                            },
+                        )
+                    continue
                 first_result = first_result or result
                 _write_chunk_atomically(chunk_path, result.output_export.content)
                 chunk_paths.append(chunk_path)
@@ -319,6 +344,51 @@ def _write_chunk_atomically(path: Path, content: bytes) -> None:
     temporary = path.with_suffix(".tif.tmp")
     temporary.write_bytes(content)
     temporary.replace(path)
+
+
+def _empty_nodata_chunk_for_expected_failure(
+    request: RealPipelineExecutionRequest,
+    error: ApplicationError,
+) -> bytes | None:
+    """Return a valid nodata chunk only when its aligned DEM is entirely invalid."""
+    if error.code is not ApplicationErrorCode.INVALID_OUTPUT_RASTER:
+        return None
+    errors = error.details.get("errors")
+    if not isinstance(errors, list) or not any(
+        isinstance(item, Mapping) and item.get("code") == "NO_VALID_PIXELS" for item in errors
+    ):
+        return None
+    config = request.execution_config_override
+    from dtm_sr.infrastructure.raster.real_input_alignment import read_fabdem
+
+    fabdem = read_fabdem(
+        request.fabdem_path,
+        processing_aoi=request.processing_aoi_override,
+        vertical_scale=config.dem_vertical_scale if config is not None else 1.0,
+        zero_is_nodata=config.dem_zero_is_nodata if config is not None else False,
+    )
+    invalid_mask = _numpy().asarray(fabdem.dem_base.invalid_mask, dtype=bool)
+    if invalid_mask.size == 0 or not bool(invalid_mask.all()):
+        return None
+    nodata_values = _numpy().full(
+        (fabdem.target_grid.height, fabdem.target_grid.width),
+        DEFAULT_MOSAIC_NODATA,
+        dtype="float32",
+    )
+    nodata_values.setflags(write=False)
+    output = ModelOutput(
+        model_id="empty-dem-chunk",
+        model_version="1",
+        target_grid=fabdem.target_grid,
+        values=nodata_values,
+        values_already_validated=True,
+        metadata={
+            "output_semantics": "absolute_dem_meters",
+            "empty_dem_chunk": True,
+            "empty_dem_reason": "all_pixels_invalid_after_dem_mask",
+        },
+    )
+    return CogExporter().export(output, filename=request.output_filename).content
 
 
 def _valid_cached_chunk(path: Path) -> bool:

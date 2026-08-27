@@ -74,6 +74,8 @@ class QAReportRequest:
         InputValidationIssue | OutputValidationIssue | ValidationIssueDTO | Mapping[str, Any]
     ] = ()
     related_artifacts: Sequence[ArtifactMetadata] = ()
+    metadata_filename: str = DEFAULT_METADATA_FILENAME
+    qa_report_filename: str = DEFAULT_QA_REPORT_FILENAME
     generated_at: datetime = field(default_factory=_utc_now)
 
     def __post_init__(self) -> None:
@@ -91,6 +93,8 @@ class QAReportRequest:
         object.__setattr__(self, "sentinel_scenes", tuple(self.sentinel_scenes))
         object.__setattr__(self, "warnings", tuple(self.warnings))
         object.__setattr__(self, "related_artifacts", tuple(self.related_artifacts))
+        if not self.metadata_filename.strip() or not self.qa_report_filename.strip():
+            raise ValueError("Report filenames must not be empty.")
 
 
 class QAReportBuilder:
@@ -105,8 +109,8 @@ class QAReportBuilder:
         metadata_payload = self.build_metadata_payload(request)
         qa_payload = self.build_qa_payload(request)
         return GeneratedQAReports(
-            metadata=_json_artifact(DEFAULT_METADATA_FILENAME, metadata_payload),
-            qa_report=_json_artifact(DEFAULT_QA_REPORT_FILENAME, qa_payload),
+            metadata=_json_artifact(request.metadata_filename, metadata_payload),
+            qa_report=_json_artifact(request.qa_report_filename, qa_payload),
         )
 
     def build_metadata_payload(self, request: QAReportRequest) -> dict[str, JsonValue]:
@@ -123,8 +127,8 @@ class QAReportBuilder:
             "job_id": request.job_id,
             "artifact": final_artifact,
             "associated_reports": {
-                "metadata": DEFAULT_METADATA_FILENAME,
-                "qa_report": DEFAULT_QA_REPORT_FILENAME,
+                "metadata": request.metadata_filename,
+                "qa_report": request.qa_report_filename,
             },
             "related_artifacts": [_to_json_value(artifact) for artifact in related_artifacts],
             "input": {

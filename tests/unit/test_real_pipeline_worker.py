@@ -88,6 +88,8 @@ def test_worker_real_registers_cog_metadata_and_qa_artifacts(tmp_path: Path) -> 
     assert "qa_report" in artifacts_by_type
     assert "input_stack_10m" in artifacts_by_type
     assert artifacts_by_type["mdt_sr_10m"].filename == "mdt_input_sr_10m.tif"
+    assert artifacts_by_type["metadata"].filename == "mdt_input_sr_10m_metadata.json"
+    assert artifacts_by_type["qa_report"].filename == "mdt_input_sr_10m_qa_report.json"
     assert artifacts_by_type["mdt_sr_10m"].content_type.startswith("image/tiff")
 
     metadata = json.loads(
@@ -109,6 +111,8 @@ def test_worker_real_registers_cog_metadata_and_qa_artifacts(tmp_path: Path) -> 
 
     assert cog_bytes.startswith((b"II*\x00", b"MM\x00*"))
     assert metadata["artifact"]["filename"] == "mdt_input_sr_10m.tif"
+    assert metadata["associated_reports"]["metadata"] == "mdt_input_sr_10m_metadata.json"
+    assert metadata["associated_reports"]["qa_report"] == "mdt_input_sr_10m_qa_report.json"
     assert metadata["model"]["device"] == "not_recorded"
     assert qa_report["summary"]["final_artifact"] == "mdt_input_sr_10m.tif"
     assert qa_report["summary"]["sentinel_scene_count"] == 1

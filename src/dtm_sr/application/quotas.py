@@ -69,12 +69,9 @@ class QuotaUsage:
 class QuotaService:
     """Application service that enforces per-owner processing quotas."""
 
-    _ACTIVE_STATUSES = {
-        JobStatus.CREATED,
-        JobStatus.VALIDATING,
-        JobStatus.QUEUED,
-        JobStatus.RUNNING,
-    }
+    # Queued jobs do not consume inference RAM. Only work that is actually
+    # running counts against the concurrency limit, allowing a serial backlog.
+    _ACTIVE_STATUSES = {JobStatus.RUNNING}
 
     def __init__(
         self,

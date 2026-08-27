@@ -10,7 +10,7 @@ from typing import Any, cast
 
 import pytest
 
-from dtm_sr.application.artifacts import build_sr_output_filename
+from dtm_sr.application.artifacts import build_sr_output_filename, build_sr_report_filenames
 from dtm_sr.application.ports import (
     BandAsset,
     ModelInput,
@@ -149,13 +149,17 @@ def test_real_local_pipeline_full_run_writes_expected_artifacts_with_fixtures(
     assert result.status == "succeeded"
     assert (tmp_path / "run" / "run_config.json").exists()
     assert output_path.exists()
-    assert (tmp_path / "run" / "metadata.json").exists()
-    assert (tmp_path / "run" / "qa_report.json").exists()
+    assert (tmp_path / "run" / f"{fabdem_path.stem}_sr_10m_metadata.json").exists()
+    assert (tmp_path / "run" / f"{fabdem_path.stem}_sr_10m_qa_report.json").exists()
     assert (tmp_path / "run" / "input_stack_10m.tif").exists()
     assert result.metadata["target_grid_crs"] == VALID_CRS
 
-    metadata = json.loads((tmp_path / "run" / "metadata.json").read_text(encoding="utf-8"))
-    qa_report = json.loads((tmp_path / "run" / "qa_report.json").read_text(encoding="utf-8"))
+    metadata = json.loads(
+        (tmp_path / "run" / f"{fabdem_path.stem}_sr_10m_metadata.json").read_text(encoding="utf-8")
+    )
+    qa_report = json.loads(
+        (tmp_path / "run" / f"{fabdem_path.stem}_sr_10m_qa_report.json").read_text(encoding="utf-8")
+    )
 
     assert metadata["artifact"]["filename"] == output_filename
     assert metadata["input"]["specs"]["target_grid"]["crs"] == VALID_CRS
@@ -196,7 +200,9 @@ def test_real_local_pipeline_final_output_adds_deepdem_residual_to_dem_base(
 
     np.testing.assert_allclose(output, dem_base + 1.5, rtol=0.0, atol=1.0e-6)
 
-    metadata = json.loads((tmp_path / "run" / "metadata.json").read_text(encoding="utf-8"))
+    metadata = json.loads(
+        (tmp_path / "run" / f"{fabdem_path.stem}_sr_10m_metadata.json").read_text(encoding="utf-8")
+    )
     source_metadata = metadata["output"]["export_metadata"]["source_metadata"]
     assert source_metadata["output_semantics"] == "absolute_dem_meters"
     assert source_metadata["postprocessing"]["operation"] == "dem_base_plus_model_residual"
@@ -412,6 +418,13 @@ def _write_fabdem(tmp_path: Path) -> Path:
 def test_build_sr_output_filename_uses_input_stem() -> None:
     assert build_sr_output_filename("meu_mdt.tif") == "meu_mdt_sr_10m.tif"
     assert build_sr_output_filename("area.v2.tiff") == "area.v2_sr_10m.tif"
+
+
+def test_build_sr_report_filenames_use_input_stem() -> None:
+    assert build_sr_report_filenames("meu_mdt.tif") == (
+        "meu_mdt_sr_10m_metadata.json",
+        "meu_mdt_sr_10m_qa_report.json",
+    )
 
 
 def _write_geographic_fabdem(tmp_path: Path) -> Path:

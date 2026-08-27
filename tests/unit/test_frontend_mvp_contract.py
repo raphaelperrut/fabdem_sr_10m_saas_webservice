@@ -43,6 +43,7 @@ def test_component_upload_form() -> None:
     assert 'data-component="upload-form"' in components
     assert 'type="file"' in components
     assert 'accept=".tif,.tiff"' in components
+    assert "multiple required" in components
     assert "sentinelTemporalStart" in components
     assert "sentinelTemporalEnd" in components
     assert "sentinelMaxCloudCoverPercent" in components
@@ -59,8 +60,8 @@ def test_component_job_timeline() -> None:
 
     assert 'data-component="job-timeline"' in components
     assert "window.setInterval" in app
-    assert "apiClient.getJob(jobId)" in app
-    assert "listArtifacts(jobId)" in app
+    assert "apiClient.getJob(item.job_id)" in app
+    assert "apiClient.listArtifacts(item.job_id)" in app
     assert "apiClient.cancelJob(state.job.job_id)" in app
     assert "getJob(jobId)" in api_client
     assert "cancelJob(jobId)" in api_client
@@ -75,6 +76,8 @@ def test_component_job_timeline() -> None:
     assert "eta_seconds" in components
     assert "renderFailureReasonMarkup" in components
     assert "failure_reason" in components
+    assert "Fila de processamento" in components
+    assert "JOB_QUEUE_STORAGE_KEY" in app
     assert "GET" not in app or "fetch" not in app
 
 

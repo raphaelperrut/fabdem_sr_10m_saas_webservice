@@ -159,6 +159,29 @@ def test_retry_job_use_case_requeues_retryable_failure() -> None:
     assert queue.messages()[0].job_id == "job_retry_use_case"
 
 
+def test_retry_job_requeues_historical_empty_dem_chunk_failure() -> None:
+    repository = InMemoryJobRepository()
+    job = Job.create(JobId("job_retry_empty_chunk"))
+    job.mark_validating()
+    job.enqueue()
+    job.start(ProcessingStep.INFERENCING)
+    job.fail(
+        FailureReason(
+            code="INVALID_OUTPUT_RASTER",
+            message="Final output raster failed validation.",
+            retryable=False,
+            details={"errors": [{"code": "NO_VALID_PIXELS"}]},
+        )
+    )
+    repository.save(job, owner_id="owner-a")
+
+    result = RetryJob(repository).execute(
+        RetryJobCommand(job_id=str(job.job_id), owner_id="owner-a")
+    )
+
+    assert result.status is JobStatus.QUEUED
+
+
 def test_retry_job_can_relax_cloud_cover_for_missing_chunks() -> None:
     repository = InMemoryJobRepository()
     job = Job.create(JobId("job_retry_cloud"))
