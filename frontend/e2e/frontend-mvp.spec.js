@@ -117,7 +117,11 @@ test("ui_uses_configured_api_base_url", async ({ page }) => {
   });
   await page.getByRole("button", { name: "Criar job" }).click();
 
-  await expect(page.getByText("Concluído")).toBeVisible();
+  await expect(
+    page
+      .locator('[data-component="job-timeline"]')
+      .getByText("Status: Concluído", { exact: true }),
+  ).toBeVisible();
   expect(requestedUrls.every((url) => url.startsWith(API_BASE_URL))).toBe(true);
 });
 
@@ -153,7 +157,11 @@ test("ui_sends_authorization_header", async ({ page }) => {
     buffer: Buffer.from("fake-geotiff-fixture"),
   });
   await page.getByRole("button", { name: "Criar job" }).click();
-  await expect(page.getByText("Concluído")).toBeVisible();
+  await expect(
+    page
+      .locator('[data-component="job-timeline"]')
+      .getByText("Status: Concluído", { exact: true }),
+  ).toBeVisible();
 
   expect(authHeaders.length).toBeGreaterThan(0);
   expect(authHeaders.every((header) => header === `Bearer ${API_TOKEN}`)).toBe(true);
