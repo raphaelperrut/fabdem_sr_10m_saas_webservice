@@ -1,0 +1,228 @@
+{
+  "schema_version": "deepdem-synthetic-contract-experiments.v1",
+  "synthetic_only": true,
+  "checkpoint_loaded": false,
+  "software": {
+    "numpy": "2.4.6",
+    "rasterio": "1.5.1",
+    "gdal": "3.12.4"
+  },
+  "mask": {
+    "validity": [
+      [
+        true,
+        false
+      ],
+      [
+        true,
+        true
+      ]
+    ],
+    "one_means_valid": [
+      [
+        1.0,
+        0.0
+      ],
+      [
+        1.0,
+        1.0
+      ]
+    ],
+    "one_means_nodata": [
+      [
+        0.0,
+        1.0
+      ],
+      [
+        0.0,
+        0.0
+      ]
+    ],
+    "changed_fraction": 1.0,
+    "correct_valid_mean": 0.6666666666666666,
+    "inverted_selection_mean": 100.0,
+    "correct_valid_count": 3,
+    "inverted_selection_count": 1
+  },
+  "spectral": {
+    "channel_order": [
+      "R",
+      "G",
+      "B",
+      "NIR"
+    ],
+    "dn": [
+      2000.0,
+      1500.0,
+      1000.0,
+      6000.0
+    ],
+    "reflectance": [
+      0.2,
+      0.15,
+      0.1,
+      0.6
+    ],
+    "input_scale_ratio": [
+      10000.0,
+      10000.0,
+      10000.0,
+      10000.0
+    ],
+    "ndvi_float_dn": 0.5,
+    "ndvi_float_reflectance": 0.49999999999999994,
+    "unsigned_ndvi_expression": 21.511999999999283,
+    "signed_float_ndvi_expression": -0.3333333333333222
+  },
+  "composition": {
+    "fixture": "5x5 at 100, central pixel 110; 3x bilinear resampling; no invalid pixels",
+    "gaussian": {
+      "sigma": 5,
+      "truncate": 4,
+      "boundary": "half_sample_symmetric"
+    },
+    "fixed_synthetic_residual": 1.25,
+    "bilinear_center": 110.0,
+    "trend_center": 100.57443362317625,
+    "composed_bilinear_center": 111.25,
+    "composed_trend_center": 101.82443362317625,
+    "surface_difference_mae": 0.6793197079177025,
+    "surface_difference_max_abs": 9.425566376823753,
+    "cancellation_identity_max_abs": 0.0
+  },
+  "persistence": [
+    {
+      "dtype": "float32",
+      "input": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "stored": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "read_then_float32": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "valid_under_inherited_nodata_zero": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "max_abs_difference": 0.0
+    },
+    {
+      "dtype": "float64",
+      "input": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "stored": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "read_then_float32": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "valid_under_inherited_nodata_zero": [
+        true,
+        true,
+        false,
+        true,
+        true
+      ],
+      "max_abs_difference": 0.0
+    },
+    {
+      "dtype": "int16",
+      "input": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "stored": [
+        -2,
+        0,
+        0,
+        0,
+        2
+      ],
+      "read_then_float32": [
+        -2.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "valid_under_inherited_nodata_zero": [
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      "max_abs_difference": 0.75
+    },
+    {
+      "dtype": "uint16",
+      "input": [
+        -2.75,
+        -0.25,
+        0.0,
+        0.25,
+        2.75
+      ],
+      "stored": [
+        65534,
+        0,
+        0,
+        0,
+        2
+      ],
+      "read_then_float32": [
+        65534.0,
+        0.0,
+        0.0,
+        0.0,
+        2.0
+      ],
+      "valid_under_inherited_nodata_zero": [
+        true,
+        false,
+        false,
+        false,
+        true
+      ],
+      "max_abs_difference": 65536.75
+    }
+  ],
+  "limitations": [
+    "Numbers demonstrate synthetic encoding/composition differences, not checkpoint output.",
+    "Actual training dtype, units and normalization cannot be recovered from these fixtures.",
+    "Integer conversion observations apply to the recorded NumPy/Rasterio/GDAL versions."
+  ]
+}

@@ -37,6 +37,8 @@
 - [Decisão go/no-go do beta fechado](release/BETA_GO_NO_GO.md)
 - [Referências científicas e técnicas](11_REFERENCIAS_CIENTIFICAS_E_TECNICAS.md)
 - [Auditoria crítica do POC](13_AUDITORIA_POC_NOTEBOOK_MODELO.md)
+- [V1.1 S01-I01 — Auditoria DeepDEM e diagnóstico SR](V1_1_S01_DEEPDEM_AUDIT.md)
+- [V1.1 S01-I02 — Proveniência e compatibilidade do checkpoint](V1_1_S01_CHECKPOINT_PROVENANCE.md)
 - [Checklist de release](release/RELEASE_CHECKLIST.md)
 - [Security scan policy](security/SECURITY_SCAN_POLICY.md)
 - [Accepted security findings](security/accepted-findings.md)
