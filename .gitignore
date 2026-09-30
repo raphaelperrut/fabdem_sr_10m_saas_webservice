@@ -42,3 +42,5 @@ frontend/playwright-report/
 frontend/test-results/
 .pip-audit-requirements.txt
 .github.zip
+outputs/diagnostics/
+diagnosticos/
