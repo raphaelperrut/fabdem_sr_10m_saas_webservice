@@ -1,0 +1,186 @@
+{
+  "schema_version": "sr-surface-diagnosis.v1",
+  "definition": "delta = SR - external_baseline",
+  "unit": "meter",
+  "interpretation": "MAE/RMSE are differences between surfaces, not terrain accuracy errors.",
+  "parameters": {
+    "block_size": 512,
+    "sample_size": 200000,
+    "seed": 42,
+    "resampling": "none",
+    "block_order": "row_major_windows_then_row_major_valid_pixels"
+  },
+  "inputs": {
+    "sr": {
+      "path": "D:\\teste_fathom_SR\\insumos\\mosaico_fathom_sr_10m_3857.tif",
+      "files": [
+        {
+          "path": "D:\\teste_fathom_SR\\insumos\\mosaico_fathom_sr_10m_3857.tif",
+          "size_bytes": 2658725583,
+          "sha256": "36a758137c5af7d07af8732878e88c0280941196c2871e6d25bab9eb32ba09bf"
+        },
+        {
+          "path": "D:\\teste_fathom_SR\\insumos\\mosaico_fathom_sr_10m_3857.tif.aux.xml",
+          "size_bytes": 5401,
+          "sha256": "1eefe6342e36f55cb973235f3016d0afc0d3006ffaa758b73c6cef3416cc49c1"
+        }
+      ]
+    },
+    "baseline": {
+      "path": "D:\\teste_fathom_SR\\insumos\\mosaico_fathom_interpol_cubic_b-spline_10m_3857_cut.tif",
+      "files": [
+        {
+          "path": "D:\\teste_fathom_SR\\insumos\\mosaico_fathom_interpol_cubic_b-spline_10m_3857_cut.tif",
+          "size_bytes": 2658725619,
+          "sha256": "026ae783b447ec0800e6c55ef09c9256746ba12f7bbe70226a49ef2c50228b2b"
+        },
+        {
+          "path": "D:\\teste_fathom_SR\\insumos\\mosaico_fathom_interpol_cubic_b-spline_10m_3857_cut.tif.aux.xml",
+          "size_bytes": 5403,
+          "sha256": "d3211edd725fc7e27501416fefe6331d70c478c1568db6b0506259a0cc3b79b1"
+        }
+      ]
+    }
+  },
+  "grids": {
+    "sr": {
+      "crs": "EPSG:3857",
+      "crs_wkt": "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],EXTENSION[\"PROJ4\",\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs\"],AUTHORITY[\"EPSG\",\"3857\"]]",
+      "resolution": [
+        11.205881877663316,
+        11.205881875252231
+      ],
+      "transform": [
+        11.205881877663316,
+        0.0,
+        -5677309.4915,
+        0.0,
+        -11.205881875252231,
+        -2999063.7415
+      ],
+      "width": 29803,
+      "height": 22301,
+      "bounds": [
+        -5677309.4915,
+        -3248966.1132,
+        -5343340.5939,
+        -2999063.7415
+      ],
+      "band_count": 1,
+      "dtype": "float32",
+      "nodata": null,
+      "mask_flags": [
+        "all_valid"
+      ],
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": null,
+      "area_or_point": "Area"
+    },
+    "baseline": {
+      "crs": "EPSG:3857",
+      "crs_wkt": "PROJCS[\"WGS 84 / Pseudo-Mercator\",GEOGCS[\"WGS 84\",DATUM[\"WGS_1984\",SPHEROID[\"WGS 84\",6378137,298.257223563,AUTHORITY[\"EPSG\",\"7030\"]],AUTHORITY[\"EPSG\",\"6326\"]],PRIMEM[\"Greenwich\",0,AUTHORITY[\"EPSG\",\"8901\"]],UNIT[\"degree\",0.0174532925199433,AUTHORITY[\"EPSG\",\"9122\"]],AUTHORITY[\"EPSG\",\"4326\"]],PROJECTION[\"Mercator_1SP\"],PARAMETER[\"central_meridian\",0],PARAMETER[\"scale_factor\",1],PARAMETER[\"false_easting\",0],PARAMETER[\"false_northing\",0],UNIT[\"metre\",1,AUTHORITY[\"EPSG\",\"9001\"]],AXIS[\"Easting\",EAST],AXIS[\"Northing\",NORTH],EXTENSION[\"PROJ4\",\"+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs\"],AUTHORITY[\"EPSG\",\"3857\"]]",
+      "resolution": [
+        11.205881870952561,
+        11.205881867097114
+      ],
+      "transform": [
+        11.205881870952561,
+        0.0,
+        -5677309.4915,
+        0.0,
+        -11.205881867097114,
+        -2999063.7415
+      ],
+      "width": 29803,
+      "height": 22301,
+      "bounds": [
+        -5677309.4915,
+        -3248966.1130181327,
+        -5343340.5941,
+        -2999063.7415
+      ],
+      "band_count": 1,
+      "dtype": "float32",
+      "nodata": -3.4028234663852886e+38,
+      "mask_flags": [
+        "nodata"
+      ],
+      "scale": 1.0,
+      "offset": 0.0,
+      "unit": null,
+      "area_or_point": "Area"
+    }
+  },
+  "grid_alignment": {
+    "grid_alignment_tolerance_pixels": 0.0001,
+    "maximum_grid_corner_offset_pixels": 2.4123547441089716e-05,
+    "resampling": "none"
+  },
+  "metrics": {
+    "valid_pixel_count": 664636703,
+    "min": -1252.9369506835938,
+    "max": 53.145442962646484,
+    "mean": -0.015520521108877142,
+    "median": 0.0,
+    "std_population": 5.140274475805102,
+    "percentiles": {
+      "P01": -5.924560546875,
+      "P05": -2.9605117797851563,
+      "P50": 0.0,
+      "P95": 2.9701004028320295,
+      "P99": 5.95523162841797
+    },
+    "mae_surface_difference": 1.0933612782006028,
+    "rmse_surface_difference": 5.1402979070467225,
+    "absolute_difference_gt_percent": {
+      "0.1": 69.06789256867145,
+      "0.5": 48.62262203416112,
+      "1.0": 33.377358637986625
+    },
+    "distribution": {
+      "estimated": true,
+      "applies_to": [
+        "median",
+        "percentiles"
+      ],
+      "method": "uniform_without_replacement_smallest_random_priorities",
+      "quantile_method": "numpy.percentile_linear",
+      "sample_size": 200000,
+      "sample_capacity": 200000,
+      "seed": 42,
+      "generator": "PCG64",
+      "population_size": 664636703
+    },
+    "coverage": {
+      "total_grid_pixels": 664636703,
+      "sr_valid_pixels": 664636703,
+      "baseline_valid_pixels": 664636703,
+      "union_valid_pixels": 664636703,
+      "common_valid_pixels": 664636703,
+      "common_percent_of_grid": 100.0,
+      "common_percent_of_valid_union": 100.0,
+      "common_percent_of_sr_valid": 100.0,
+      "common_percent_of_baseline_valid": 100.0
+    }
+  },
+  "processing": {
+    "blocks_read": 2596,
+    "max_window_pixels": 262144
+  },
+  "software": {
+    "numpy": "2.4.6",
+    "rasterio": "1.5.1",
+    "gdal": "3.12.4"
+  },
+  "limitations": [
+    "No independent terrain reference: no accuracy or hydrological gain is established.",
+    "Elevations must already use meters and a common vertical datum; untagged units and vertical datum equivalence cannot be verified automatically.",
+    "Coverage is a pixel-count fraction (constant affine map-area), not geodesic area weighting for geographic grids.",
+    "Median/percentiles are estimates when population exceeds sample capacity; all other statistics use every common valid pixel, with float64 arithmetic.",
+    "Reproduce sampling with the same seed, block size, inputs and NumPy version.",
+    "RAM arrays are bounded by block and sample sizes; GDAL may decode full native TIFF strips/blocks and uses its own cache. SHA256 adds sequential input reads.",
+    "Inputs must remain unchanged during the diagnostic run.",
+    "Corresponding pixels are compared by index without resampling; negligible affine differences are accepted only within the reported corner pixel tolerance."
+  ]
+}

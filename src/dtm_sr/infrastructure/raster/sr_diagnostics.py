@@ -18,10 +18,17 @@ import rasterio
 from rasterio.windows import Window
 
 from dtm_sr.application.ports import ModelInput, ModelOutput, SuperResolutionModel
+from dtm_sr.infrastructure.raster.sr_spatial_diagnostics import (
+    SpatialStatistics,
+    extreme_neighborhoods,
+    spatial_markdown,
+    spatial_products,
+)
 
 FloatArray = npt.NDArray[np.float64]
 PERCENTILES = (1, 5, 50, 95, 99)
 THRESHOLDS = (0.1, 0.5, 1.0)
+GRID_ALIGNMENT_TOLERANCE_PIXELS = 1e-4
 
 
 class StreamingStatistics:
@@ -190,12 +197,35 @@ def _grid(dataset: Any) -> dict[str, Any]:
     }
 
 
+def max_grid_corner_offset_pixels(sr: Any, baseline: Any) -> float:
+    """Measure all four outer corners in SR pixel units, without rounding.
+
+    The caller validates equal dimensions/CRS. Full affines include rotation and
+    shear; X/Y differences are normalized by the SR X/Y resolutions, respectively.
+    """
+    resolution_x, resolution_y = sr.res
+    if not all(math.isfinite(value) and value > 0 for value in sr.res):
+        raise ValueError("SR resolution must be finite and positive for corner alignment.")
+    offsets = []
+    for corner in ((0, 0), (sr.width, 0), (0, sr.height), (sr.width, sr.height)):
+        sr_x, sr_y = sr.transform * corner
+        baseline_x, baseline_y = baseline.transform * corner
+        offset = math.hypot(
+            (baseline_x - sr_x) / resolution_x,
+            (baseline_y - sr_y) / resolution_y,
+        )
+        if not math.isfinite(offset):
+            raise ValueError(f"Nonfinite transform corner offset at {corner}.")
+        offsets.append(offset)
+    return max(offsets)
+
+
 def validate_grids(sr: Any, baseline: Any) -> None:
-    """Require identical georeferencing; deliberately no relative tolerance."""
+    """Require equal structure and corner offsets <= the fixed pixel tolerance."""
     problems = []
     if sr.crs is None or baseline.crs is None or sr.crs != baseline.crs:
         problems.append(f"CRS: SR={sr.crs}, baseline={baseline.crs}")
-    for name in ("res", "transform", "width", "height"):
+    for name in ("width", "height"):
         left, right = getattr(sr, name), getattr(baseline, name)
         if left != right:
             problems.append(f"{name}: SR={left}, baseline={right}")
@@ -218,6 +248,17 @@ def validate_grids(sr: Any, baseline: Any) -> None:
         unit = dataset.units[0] or dataset.tags(1).get("unit")
         if unit and unit.lower() not in {"m", "meter", "meters", "metre", "metres"}:
             problems.append(f"{label}: declared vertical unit {unit!r} is not meters.")
+    if not problems:
+        maximum_offset = max_grid_corner_offset_pixels(sr, baseline)
+        # Equality is accepted. No rounding or coefficient-wise isclose here.
+        if maximum_offset > GRID_ALIGNMENT_TOLERANCE_PIXELS:
+            problems.append(
+                "transform/res alignment: "
+                f"maximum_grid_corner_offset_pixels={maximum_offset!r} > "
+                f"grid_alignment_tolerance_pixels={GRID_ALIGNMENT_TOLERANCE_PIXELS!r}; "
+                f"SR transform={sr.transform}, baseline transform={baseline.transform}; "
+                f"SR res={sr.res}, baseline res={baseline.res}"
+            )
     if problems:
         raise ValueError(
             "Incompatible raster grids/encoding; no resampling performed:\n" + "\n".join(problems)
@@ -252,26 +293,75 @@ def compare_surfaces(
     block_size: int = 512,
     sample_size: int = 200_000,
     seed: int = 42,
+    extreme_count: int = 100,
+    extreme_neighborhood_radius: int = 5,
+    extreme_threshold: float = 50.0,
+    output_dir: Path | None = None,
+    write_delta_raster: bool = False,
+    write_outlier_mask: bool = False,
 ) -> dict[str, Any]:
-    """Compare input files read-only, using O(block_size² + sample_size) arrays."""
+    """Read-only comparison; RAM O(block² + sample + extreme_count + radius²)."""
     if block_size < 1:
         raise ValueError("block_size must be positive.")
+    if extreme_count < 1 or extreme_neighborhood_radius < 0:
+        raise ValueError("extreme_count must be positive; neighborhood radius nonnegative.")
+    if not math.isfinite(extreme_threshold) or extreme_threshold <= 0:
+        raise ValueError("extreme_threshold must be finite and positive.")
+    if output_dir is None and (write_delta_raster or write_outlier_mask):
+        raise ValueError("Raster products require output_dir.")
     stats = StreamingStatistics(sample_size=sample_size, seed=seed)
     sr_count = baseline_count = union_count = block_count = 0
     with rasterio.open(sr_path) as sr, rasterio.open(baseline_path) as baseline:
         validate_grids(sr, baseline)
+        maximum_corner_offset = max_grid_corner_offset_pixels(sr, baseline)
         grids = {"sr": _grid(sr), "baseline": _grid(baseline)}
-        for window in windows(sr.width, sr.height, block_size):
-            left, left_valid = _read(sr, window)
-            right, right_valid = _read(baseline, window)
-            common = left_valid & right_valid
-            sr_count += int(left_valid.sum())
-            baseline_count += int(right_valid.sum())
-            union_count += int((left_valid | right_valid).sum())
-            with np.errstate(over="raise", invalid="raise"):
-                stats.update(left[common] - right[common])
-            block_count += 1
+        spatial_stats = SpatialStatistics(extreme_count, sr.transform)
+        with spatial_products(output_dir, sr, write_delta_raster, write_outlier_mask) as products:
+            for window in windows(sr.width, sr.height, block_size):
+                left, left_valid = _read(sr, window)
+                right, right_valid = _read(baseline, window)
+                common = left_valid & right_valid
+                sr_count += int(left_valid.sum())
+                baseline_count += int(right_valid.sum())
+                union_count += int((left_valid | right_valid).sum())
+                with np.errstate(over="raise", invalid="raise"):
+                    delta = np.zeros(left.shape, dtype=np.float64)
+                    delta[common] = left[common] - right[common]
+                    stats.update(delta[common])
+                    props = spatial_stats.update(left, right, common, window)
+                    if products is not None:
+                        products.update(window, delta, common, props)
+                block_count += 1
+            # Fail before publishing any products when no common valid pixels exist.
+            if not stats.count:
+                raise ValueError("No valid pixels in common; no surface metrics can be computed.")
+            spatial = spatial_stats.report(stats.count)
+            spatial["extreme_neighborhoods"] = extreme_neighborhoods(
+                sr,
+                baseline,
+                spatial["global_extremes"],
+                extreme_neighborhood_radius,
+                extreme_threshold,
+                _read,
+                block_size,
+            )
+            if products is not None:
+                products.finish(spatial["top_extremes"]["unique_points"])
         total = sr.width * sr.height
+    spatial["local_classification_policy"] = (
+        f"Limiar |delta| > {extreme_threshold} m, vizinhos válidos em comum, centro excluído: "
+        "isolated = nenhum vizinho acima; locally_clustered = pelo menos um e <50%; "
+        "strongly_clustered = >=50%. Centro abaixo: below_threshold; sem vizinhos válidos: "
+        "insufficient_neighbors. Não mede conectividade nem identifica geomorfologia/causa."
+    )
+    names = ["extreme_points.geojson", "delta_blocks.geojson"] if output_dir else []
+    if write_delta_raster:
+        names.append("sr_minus_baseline.tif")
+    if write_outlier_mask:
+        names.append("delta_outlier_classes.tif")
+    spatial["generated_spatial_products"] = names
+    spatial["spatial_block_summary"]["path"] = "delta_blocks.geojson" if output_dir else None
+    spatial["spatial_vector_crs"] = grids["sr"]["crs"]
     metrics = stats.report()
     metrics["coverage"] = {
         "total_grid_pixels": total,
@@ -293,13 +383,23 @@ def compare_surfaces(
             "block_size": block_size,
             "sample_size": sample_size,
             "seed": seed,
-            "grid_tolerance": 0,
+            "extreme_count": extreme_count,
+            "extreme_neighborhood_radius": extreme_neighborhood_radius,
+            "extreme_threshold_m": extreme_threshold,
+            "write_delta_raster": write_delta_raster,
+            "write_outlier_mask": write_outlier_mask,
             "resampling": "none",
             "block_order": "row_major_windows_then_row_major_valid_pixels",
         },
         "inputs": {"sr": _identity(sr_path), "baseline": _identity(baseline_path)},
         "grids": grids,
+        "grid_alignment": {
+            "grid_alignment_tolerance_pixels": GRID_ALIGNMENT_TOLERANCE_PIXELS,
+            "maximum_grid_corner_offset_pixels": maximum_corner_offset,
+            "resampling": "none",
+        },
         "metrics": metrics,
+        **spatial,
         "processing": {"blocks_read": block_count, "max_window_pixels": block_size**2},
         "software": {
             "numpy": np.__version__,
@@ -318,6 +418,15 @@ def compare_surfaces(
             "RAM arrays are bounded by block and sample sizes; GDAL may decode full native "
             "TIFF strips/blocks and uses its own cache. SHA256 adds sequential input reads.",
             "Inputs must remain unchanged during the diagnostic run.",
+            "Corresponding pixels are compared by index without resampling; negligible "
+            "affine differences are accepted only within the reported corner pixel tolerance.",
+            "Spatial diagnostics do not identify water, landforms, cause, or global connected "
+            "regions. Local clustering counts both signs and excludes invalid neighbors.",
+            "GeoJSON uses native raster CRS with the legacy crs member for QGIS, not RFC 7946.",
+            "Optional delta GeoTIFF rounds to float32; metrics/classification use float64. "
+            "Raster nodata is NaN for delta and 255 for classes; zero remains valid.",
+            "Additional memory is O(extreme_count + neighborhood_radius squared); block "
+            "features stream to disk and top-N rankings reference unique pixel records.",
         ],
     }
 
@@ -339,6 +448,11 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> tuple[Path, Path]
         f"SR: `{report['inputs']['sr']['path']}`",
         f"Baseline: `{report['inputs']['baseline']['path']}`",
         "",
+        *[f"- {key} = {value}" for key, value in report["grid_alignment"].items()],
+        "",
+        "Rejeição espacial somente quando o deslocamento máximo nos quatro cantos "
+        "é > tolerância; igualdade é aceita, sem arredondamento na decisão.",
+        "",
         "| Métrica | Valor |",
         "| --- | ---: |",
     ]
@@ -347,6 +461,8 @@ def write_reports(report: dict[str, Any], output_dir: Path) -> tuple[Path, Path]
             lines.append(f"| {key} | {value} |")
     for group in ("percentiles", "absolute_difference_gt_percent", "coverage"):
         lines.extend(f"| {group}.{k} | {v} |" for k, v in metrics[group].items())
+    if "global_extremes" in report:
+        lines.extend(spatial_markdown(report))
     lines.extend(
         [
             "",

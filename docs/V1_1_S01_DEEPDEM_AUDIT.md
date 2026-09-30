@@ -279,16 +279,24 @@ Também aceita o comando solicitado `python scripts/diagnose_sr.py ...` quando o
 ambiente do projeto está ativo. Dependências: NumPy e Rasterio (extra `geo`).
 O script funciona a partir do checkout sem instalar o pacote DTM-SR.
 
-Saídas: `diagnosis.json` e `diagnosis.md`. Não há raster delta nesta versão
-(opcional no escopo); nenhum raster de entrada é escrito. Relatórios existentes
+Saídas iniciais S01-I01: `diagnosis.json` e `diagnosis.md`. A
+[S01-I03b](V1_1_S01_SPATIAL_DIAGNOSTICS.md) adiciona GeoJSONs, extremos,
+vizinhanças e rasters opcionais de delta/classes; nenhum raster de entrada é escrito. Relatórios existentes
 não são sobrescritos. O JSON registra hashes SHA256, incluindo sidecars conhecidos
 pelo Rasterio, grades, máscaras declaradas, parâmetros e versões NumPy/Rasterio/GDAL.
 
-Valida CRS não ausente/equivalente, resolução, todos os seis coeficientes afins,
-dimensões e interpretação Area/Point. A igualdade da afim é **exata** para evitar
-aceitar deslocamentos com tolerância relativa a coordenadas grandes. Diferenças
-ínfimas de serialização podem exigir preparação explícita pelo usuário fora da
-ferramenta. Não há warp, transformação de datum nem reamostragem automática.
+Valida CRS não ausente/igual, dimensões, bandas e interpretação Area/Point
+estritamente. Desde S01-I03a, aceita ruído numérico de georreferenciamento até
+`GRID_ALIGNMENT_TOLERANCE_PIXELS = 1e-4` pixel. Substitui a igualdade exata de
+resolução/afim pela distância acumulada nos quatro cantos externos
+`(0,0)`, `(width,0)`, `(0,height)`, `(width,height)`: transforma cada canto pelas
+duas afins e calcula `hypot(ΔX/resX_SR, ΔY/resY_SR)`. Rejeita somente quando o
+máximo é **> 1e-4**; igualdade é aceita, sem arredondamento na decisão.
+Não usa tolerância relativa às coordenadas CRS ou `isclose` por coeficiente.
+O JSON/Markdown registra `grid_alignment_tolerance_pixels`,
+`maximum_grid_corner_offset_pixels` e `resampling = none`. As afins/resoluções
+originais continuam registradas. Não há warp, transformação de datum ou
+reamostragem; compara os pixels de mesmos índices, preservando valores/máscaras.
 Escala/offset GeoTIFF não identidade e unidade vertical declarada diferente de
 metros geram erro. Unidade ausente e datum vertical não são verificáveis e ficam
 registrados como limitações. Não exige resolução exatamente 10: compara quaisquer
@@ -299,6 +307,25 @@ raster contribui sua máscara Rasterio, nodata declarado e finitude. A interseç
 é usada nas métricas. Zero é válido, salvo se declarado nodata/mascarado; não
 existe `zero_is_nodata` implícito no diagnóstico. Sem interseção válida, erro
 explícito e nenhuma métrica é fabricada. A CLI retorna código 2 em falhas esperadas.
+
+Validação real S01-I03a (2026-09-30): os arquivos
+`D:\teste_fathom_SR\insumos\mosaico_fathom_sr_10m_3857.tif` e
+`D:\teste_fathom_SR\insumos\mosaico_fathom_interpol_cubic_b-spline_10m_3857_cut.tif`
+têm EPSG:3857 e, conforme seus cabeçalhos, **29.803 colunas × 22.301 linhas**.
+O máximo medido foi `2.4123547441089716e-05` pixel
+(`0.0002703256230687323` unidade CRS): comparação aceita. Foram processados
+664.636.703 pixels válidos comuns, em 2.596 blocos, sem reamostragem.
+Os relatórios locais estão em `outputs/diagnostics/S01-I03a-fathom/`
+(diretório ignorado pelo Git). Parâmetros: bloco 512, amostra 200.000, semente 42.
+MAE = 1,0933612782006028 m e RMSE = 5,1402979070467225 m são diferenças
+entre superfícies; não demonstram ganho de acurácia. Mediana/percentis são estimados.
+
+Regressões S01-I03a: ruído de resolução aceito; deslocamento de meio pixel e
+erro acumulado de resolução rejeitados; limite inferior/igual/superior coberto
+com `nextafter`; cisalhamento exige inspeção dos quatro cantos; normalização
+por eixo cobre pixels anisotrópicos. Rejeições de CRS/shape continuam cobertas.
+Ruff, formatter e mypy passaram; diagnóstico: 36 testes aprovados;
+suíte completa: 340 aprovados, 1 ignorado e 1 aviso de depreciação Starlette/httpx.
 
 ### 6.1 Estatísticas e interpretação
 

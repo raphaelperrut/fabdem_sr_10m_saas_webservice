@@ -24,6 +24,16 @@ def main() -> int:
     parser.add_argument("--block-size", type=int, default=512)
     parser.add_argument("--sample-size", type=int, default=200_000)
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--extreme-count", type=int, default=100)
+    parser.add_argument("--extreme-neighborhood-radius", type=int, default=5)
+    parser.add_argument(
+        "--extreme-threshold",
+        type=float,
+        default=50.0,
+        help="Absolute delta threshold in meters for local clustering (default 50).",
+    )
+    parser.add_argument("--write-delta-raster", action="store_true")
+    parser.add_argument("--write-outlier-mask", action="store_true")
     args = parser.parse_args()
     try:
         report = compare_surfaces(
@@ -32,6 +42,12 @@ def main() -> int:
             block_size=args.block_size,
             sample_size=args.sample_size,
             seed=args.seed,
+            extreme_count=args.extreme_count,
+            extreme_neighborhood_radius=args.extreme_neighborhood_radius,
+            extreme_threshold=args.extreme_threshold,
+            output_dir=args.output_dir,
+            write_delta_raster=args.write_delta_raster,
+            write_outlier_mask=args.write_outlier_mask,
         )
         paths = write_reports(report, args.output_dir)
     except (ValueError, OSError, FloatingPointError) as exc:
