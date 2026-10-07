@@ -481,7 +481,7 @@ Dos 2596 blocos de diagnóstico:
 
 ---
 
-## 6.6. Relação entre delta zero e elevação zero no MDT original
+## 6.6. Relação entre delta zero, elevação zero e áreas oceânicas
 
 No domínio interior utilizado para associação geomorfológica:
 
@@ -512,15 +512,13 @@ P99  = 0
 
 Portanto, a grande população de `delta == 0` está quase totalmente associada às regiões onde o MDT original é exatamente zero.
 
-Isso é uma associação estatística extremamente forte.
+A inspeção espacial do `mosaico_fathom_30m_3857.tif` sobre imagem Bing Satellite mostrou que a extensa região de valores zero no setor leste/direito do mosaico coincide predominantemente com o Oceano Atlântico e acompanha de forma plausível a linha de costa.
 
-Entretanto:
+Dessa forma, **neste mosaico Fathom específico**, `source_dem == 0` é interpretado como um **proxy espacial confiável de água/oceano para fins diagnósticos**.
 
-```text
-source_dem == 0
-```
+Essa interpretação é específica deste conjunto de dados e **não estabelece uma regra geral** de que elevação zero deva ser tratada como água ou nodata em outros MDTs.
 
-não foi interpretado automaticamente como água, pois o raster de origem não declara esses pixels como nodata e não há referência hídrica independente nessa etapa.
+A associação observada entre `source_dem == 0` e `delta == 0` é coerente com grandes áreas oceânicas em que SR e baseline permanecem praticamente idênticos.
 
 ---
 
@@ -762,7 +760,7 @@ RMSE: 5.1403 m -> 1.8838 m
 
 e os valores `delta < -50 m` desaparecem.
 
-## 16.3. O padrão de delta zero está fortemente associado ao MDT original igual a zero
+## 16.3. O padrão de delta zero está fortemente associado às áreas oceânicas codificadas como zero
 
 A quase totalidade da grande população de `delta == 0` está associada aos pixels onde o MDT original é exatamente zero.
 
@@ -772,7 +770,7 @@ Dentro da classe `source_dem == 0`:
 99.547% dos pixels possuem delta == 0
 ```
 
-Esses zeros não foram classificados automaticamente como água.
+A inspeção espacial sobre Bing Satellite confirma que, neste mosaico específico, essa classe corresponde predominantemente ao Oceano Atlântico. Assim, `source_dem == 0` é usado aqui como proxy de água/oceano, sem generalização para outros MDTs.
 
 ## 16.4. A magnitude da diferença está fortemente associada à complexidade do relevo
 
@@ -825,7 +823,306 @@ Entretanto, não foi estabelecida causalidade entre esses padrões e:
 
 ---
 
-# 17. Limitações científicas atuais
+
+# 17. S01-I04 — Decomposição bilinear × residual efetivo × B-spline
+
+## 17.1. Definições
+
+```text
+C = SR final
+Q = baseline externo B-spline
+B = base bilinear reconstruída
+
+T = C - Q
+I = B - Q
+R = C - B
+
+T = I + R
+```
+
+- `T`: diferença total SR × B-spline;
+- `I`: diferença entre a base bilinear reconstruída e o B-spline;
+- `R`: residual efetivo relativo à base reconstruída.
+
+## 17.2. Reconstrução da base
+
+A base `B` reutiliza diretamente `_read_preprocessed_fabdem_band`, chamado por `read_fabdem` em produção:
+
+```text
+fonte float32
+× 0.01
+arredondamento a duas casas antes do bilinear
+validade transferida por nearest
+```
+
+A reconstrução foi classificada como:
+
+```text
+approximate
+```
+
+A equivalência histórica completa não foi demonstrada porque a grade fornecida difere da grade atual de produção e faltam geometria, máscaras, pesos e eventuais reparos/intermediários da execução original.
+
+Portanto, `R` não é tratado como residual bruto comprovado da rede DeepDEM. A formulação correta é **residual efetivo relativo à base reconstruída aproximadamente**.
+
+## 17.3. Métricas globais e interiores
+
+Foram analisados:
+
+```text
+664,636,703 pixels globais
+664,428,303 pixels em border=2
+```
+
+| Domínio | T: MAE / RMSE | I: MAE / RMSE | R: MAE / RMSE |
+|---|---:|---:|---:|
+| Global | 1.093361 / 5.140298 m | 0.214403 / 0.398497 m | 1.133872 / 5.171233 m |
+| Border=2 | 1.061894 / 1.883848 m | 0.214404 / 0.398486 m | 1.102424 / 1.966667 m |
+
+Sob a reconstrução atual, a diferença bilinear × B-spline é muito menor que o termo `R`.
+
+## 17.4. Dominância
+
+No interior:
+
+```text
+R dominante          = 67.6065%
+I dominante          = 9.9820%
+comparável            = 22.4114%
+```
+
+A dominância é numérica e condicionada à base aproximada.
+
+## 17.5. Direção em relação ao baseline
+
+```text
+toward_baseline = 10.3749%
+away_from_baseline = 67.1152%
+unchanged = 22.5099%
+```
+
+A MAE muda de:
+
+```text
+|B-Q| = 0.214404 m
+```
+
+para:
+
+```text
+|C-Q| = 1.061894 m
+```
+
+Isso descreve afastamento do B-spline, não piora de acurácia.
+
+## 17.6. Reforço e cancelamento
+
+```text
+reinforcing = 30.0813%
+cancelling  = 43.1194%
+```
+
+Cancelamento de sinal não implica necessariamente aproximação ao baseline, pois `R` pode superar `I` e cruzar o B-spline.
+
+## 17.7. Decomposição quadrática
+
+```text
+E[T²] = E[I²] + E[R²] + 2E[IR]
+```
+
+Resultado:
+
+```text
+3.548883 = 0.158791 + 3.867778 - 0.477687 m²
+```
+
+Razões diagnósticas:
+
+```text
+I²/T²    = 0.044744
+R²/T²    = 1.089858
+cross/T² = -0.134602
+```
+
+O termo cruzado negativo é compatível com cancelamento estatístico.
+
+## 17.8. Correlações
+
+```text
+corr(I,T) = -0.106643
+corr(R,T) = +0.979494
+corr(I,R) = -0.304778
+
+corr(|I|,|T|) = 0.394008
+corr(|R|,|T|) = 0.973322
+```
+
+Sob a reconstrução adotada, `R` acompanha fortemente a estrutura de `T`.
+
+## 17.9. Fechamento matemático
+
+```text
+max |T - (I + R)| = 4.44 × 10^-16 m
+```
+
+O fechamento é compatível com float64 e valida a decomposição algébrica, não a exatidão histórica de `B`.
+
+## 17.10. Extremo negativo
+
+```text
+row = 22300
+col = 15891
+```
+
+| Variável | Valor |
+|---|---:|
+| C | 304.502991 m |
+| Q | 1557.439941 m |
+| B | 1557.701416 m |
+| I | +0.261475 m |
+| R | -1253.198425 m |
+| T | -1252.936951 m |
+
+Sob `B` reconstruído, o extremo reside quase totalmente em `R`, sem provar que a saída bruta do DeepDEM seja sua causa.
+
+## 17.11. Extremo positivo
+
+```text
+row = 19961
+col = 24909
+```
+
+| Variável | Valor |
+|---|---:|
+| C | 74.985443 m |
+| Q | 21.840000 m |
+| B | 5.255181 m |
+| I | -16.584819 m |
+| R | +69.730262 m |
+| T | +53.145443 m |
+
+Nesse ponto, `I` e `R` têm sinais opostos; `R` supera `I` e cruza o baseline.
+
+## 17.12. Duas últimas linhas
+
+| Linha | Pixels | MAE T | MAE I | MAE R | abs T>50 | abs I>50 | abs R>50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 22299 | 29,803 | 128.851535 m | 0.129548 m | 128.851302 m | 22,346 | 0 | 22,345 |
+| 22300 | 29,803 | 577.978766 m | 0.128669 m | 577.978892 m | 23,231 | 0 | 23,231 |
+
+Os 45,577 pixels com `T < -50 m` são classificados como residual-dominant sob esta reconstrução.
+
+O artefato não é explicado pela diferença bilinear × B-spline na base reconstruída, mas sua origem histórica exata permanece não atribuída.
+
+## 17.13. Declividade
+
+MAE de `R`:
+
+```text
+0–2°  = 0.050799 m
+>=30° = 4.684070 m
+```
+
+MAE de `I`:
+
+```text
+0–2°  = 0.022683 m
+>=30° = 0.578879 m
+```
+
+A forte associação com declividade permanece em `R`.
+
+## 17.14. Rugosidade
+
+```text
+MAE R low          = 0.082699 m
+MAE R intermediate = 0.829373 m
+MAE R high         = 2.388571 m
+```
+
+## 17.15. Curvatura
+
+```text
+MAE R convex               = 1.559288 m
+MAE R approximately_planar = 0.236807 m
+MAE R concave              = 1.506421 m
+```
+
+Na classe planar:
+
+```text
+24.0614% possuem |R| > 0.1 m
+```
+
+## 17.16. Posição topográfica
+
+```text
+MAE R relative_low  = 1.053048 m
+MAE R neutral       = 1.060263 m
+MAE R relative_high = 1.304577 m
+```
+
+## 17.17. Classe combinada
+
+```text
+relative_low_slope_below_5    = 0.320189 m
+relative_low_slope_at_least_5 = 1.651610 m
+neutral                       = 1.060263 m
+relative_high                 = 1.304577 m
+```
+
+A declividade continua sendo um discriminante forte dentro das posições baixas.
+
+## 17.18. Valley-like
+
+```text
+MAE T = 0.771831 m
+MAE I = 0.284576 m
+MAE R = 0.811445 m
+
+cancelling = 60.1986%
+```
+
+O comportamento é compatível com `R` menor e alto cancelamento. A maior modificação não está concentrada nessa classe.
+
+## 17.19. Áreas oceânicas / source_dem == 0
+
+Neste mosaico, `source_dem == 0` é interpretado como proxy de água/oceano.
+
+No interior:
+
+```text
+R == 0 em 99.7184%
+MAE R = 0.002028 m
+
+|R| > 0.01 m = 0.246073%
+|R| > 0.1 m  = 0.180987%
+|R| > 1 m    = 0.048198%
+```
+
+Nas extensas áreas oceânicas, o produto final permanece praticamente igual à base reconstruída, compatível com preservação quase total do nível zero oceânico.
+
+## 17.20. Achado central
+
+Sob uma reconstrução aproximada da base bilinear:
+
+- `R` domina numericamente a diferença total;
+- `I` é muito menor que `T` e `R`;
+- a associação com declividade, rugosidade e curvatura permanece em `R`;
+- os extremos de borda aparecem em `R`, não em `I`;
+- as áreas oceânicas codificadas como zero apresentam `R` praticamente nulo.
+
+Entretanto:
+
+```text
+base_reconstruction = approximate
+```
+
+Logo, não há atribuição causal completa ao residual bruto do DeepDEM.
+
+---
+
+# 18. Limitações científicas atuais
 
 Os resultados deste documento devem ser interpretados sob as seguintes limitações:
 
@@ -833,17 +1130,20 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 2. A comparação principal é SR final × interpolação externa B-spline.
 3. As associações geomorfológicas são descritivas, não experimentos causais controlados.
 4. O MDT original tem resolução mais grosseira que o SR; os atributos geomorfológicos refletem essa resolução de origem.
-5. A classe `source_dem == 0` não foi semanticamente identificada como água.
+5. Neste mosaico Fathom específico, `source_dem == 0` é usado como proxy de água/oceano com base na coincidência espacial observada com o Oceano Atlântico; essa interpretação não é generalizada para outros MDTs.
 6. A classe `valley_like_context` é exploratória e não equivale a rede de drenagem.
 7. Não foi fornecida drenagem vetorial independente.
 8. A geometria exata de processamento não foi vinculada ao diagnóstico; portanto os padrões não foram atribuídos a seams.
 9. Os percentis são estimados por amostragem quando a população excede a capacidade configurada; contagens e momentos principais usam os pixels elegíveis completos em float64.
 10. O raster espacial `sr_minus_baseline.tif` é float32 e serve para visualização; as métricas quantitativas foram calculadas diretamente de SR e baseline.
-11. A diferença SR × B-spline não isola, por si só, qual componente interno do pipeline é responsável pela diferença observada.
+11. A reconstrução de `B` na S01-I04 é classificada como `approximate`.
+12. `R = C - B` não deve ser interpretado como residual bruto comprovado do DeepDEM.
+13. O fechamento algébrico não valida a proveniência histórica da base.
+14. O B-spline externo não é verdade de terreno independente.
 
 ---
 
-# 18. Estado das etapas documentadas
+# 19. Estado das etapas documentadas
 
 | Etapa | Estado | Resultado principal |
 |---|---|---|
@@ -851,11 +1151,12 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 | S01-I02 | concluída | checkpoint estruturalmente validado; proveniência semântica permanece parcial |
 | S01-I03a | concluída | SR e B-spline comparados sem reamostragem; diferença global quantificada |
 | S01-I03b | concluída | extremos espacializados; cauda negativa severa identificada como fenômeno de borda |
-| S01-I03c | concluída | diferença interior caracterizada por borda, zeros, slope, rugosidade, curvatura, posição topográfica e estrutura espacial |
+| S01-I03c | concluída | diferença interior caracterizada por borda, oceanos/zeros, slope, rugosidade, curvatura, posição topográfica e estrutura espacial |
+| S01-I04 | concluída | decomposição T=I+R executada; R domina numericamente sob base B aproximada, sem atribuição causal comprovada ao DeepDEM |
 
 ---
 
-# 19. Arquivos de evidência associados
+# 20. Arquivos de evidência associados
 
 Principais relatórios e produtos produzidos durante as análises:
 
@@ -864,6 +1165,7 @@ docs/V1_1_S01_DEEPDEM_AUDIT.md
 docs/V1_1_S01_CHECKPOINT_PROVENANCE.md
 docs/V1_1_S01_SPATIAL_DIAGNOSTICS.md
 docs/V1_1_S01_GEOMORPHIC_DIAGNOSTICS.md
+docs/V1_1_S01_DECOMPOSITION_DIAGNOSTICS.md
 
 outputs/diagnostics/S01-I03b-fathom/diagnosis.json
 outputs/diagnostics/S01-I03b-fathom/diagnosis.md
@@ -875,10 +1177,14 @@ outputs/diagnostics/S01-I03b-fathom/delta_outlier_classes.tif
 outputs/diagnostics/S01-I03c-fathom-with-source/geomorphic_diagnosis.json
 outputs/diagnostics/S01-I03c-fathom-with-source/geomorphic_diagnosis.md
 outputs/diagnostics/S01-I03c-fathom-with-source/geomorphic_blocks.geojson
+
+outputs/diagnostics/S01-I04-fathom/decomposition_diagnosis.json
+outputs/diagnostics/S01-I04-fathom/decomposition_diagnosis.md
+outputs/diagnostics/S01-I04-fathom/decomposition_blocks.geojson
 ```
 
 Os outputs reais de diagnóstico devem permanecer fora do versionamento Git.
 
 ---
 
-_Documento consolidado até S01-I03c._
+_Documento consolidado até S01-I04._

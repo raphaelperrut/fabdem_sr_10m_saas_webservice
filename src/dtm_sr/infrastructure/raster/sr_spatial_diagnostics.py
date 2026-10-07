@@ -354,6 +354,17 @@ def extreme_neighborhoods(
     return result
 
 
+def native_block_feature(sr: Any, window: Window, props: dict[str, Any]) -> dict[str, Any]:
+    """Shared native-CRS polygon encoding for aggregate diagnostic blocks."""
+    c, r, w, h = window.col_off, window.row_off, window.width, window.height
+    ring = [sr.transform * p for p in ((c, r), (c + w, r), (c + w, r + h), (c, r + h), (c, r))]
+    return {
+        "type": "Feature",
+        "geometry": {"type": "Polygon", "coordinates": [ring]},
+        "properties": props,
+    }
+
+
 class SpatialProducts:
     """Write windows and vector features immediately; no block list in memory."""
 
@@ -419,15 +430,7 @@ class SpatialProducts:
             self.classes.update_tags(class_legend=json.dumps(CLASS_LEGEND))
 
     def update(self, window: Window, delta: Array, valid: Mask, props: dict[str, Any]) -> None:
-        c, r, w, h = window.col_off, window.row_off, window.width, window.height
-        ring = [
-            self.sr.transform * p for p in ((c, r), (c + w, r), (c + w, r + h), (c, r + h), (c, r))
-        ]
-        feature = {
-            "type": "Feature",
-            "geometry": {"type": "Polygon", "coordinates": [ring]},
-            "properties": props,
-        }
+        feature = native_block_feature(self.sr, window, props)
         self.blocks.write(("" if self.first else ",") + json.dumps(feature, allow_nan=False))
         self.first = False
         if self.delta is not None:
