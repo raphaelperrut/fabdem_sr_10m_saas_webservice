@@ -42,6 +42,7 @@
 - [V1.1 S01-I03b — Diagnóstico espacial e extremos SR](V1_1_S01_SPATIAL_DIAGNOSTICS.md)
 - [V1.1 S01-I03c — Contexto geomorfológico e estrutura do delta](V1_1_S01_GEOMORPHIC_DIAGNOSTICS.md)
 - [V1.1 S01-I04 — Decomposição bilinear e residual efetivo](V1_1_S01_DECOMPOSITION_DIAGNOSTICS.md)
+- [V1.1 S01-I05 — Proveniência e sensibilidade da base B](V1_1_S01_BASE_SENSITIVITY.md)
 - [Checklist de release](release/RELEASE_CHECKLIST.md)
 - [Security scan policy](security/SECURITY_SCAN_POLICY.md)
 - [Accepted security findings](security/accepted-findings.md)

@@ -1122,7 +1122,422 @@ Logo, não há atribuição causal completa ao residual bruto do DeepDEM.
 
 ---
 
-# 18. Limitações científicas atuais
+
+# 18. S01-I05 — Proveniência e sensibilidade da base bilinear B
+
+## 18.1. Objetivo
+
+A S01-I05 teve dois objetivos:
+
+1. tentar recuperar ou comprovar a base bilinear histórica `B` efetivamente utilizada na execução que produziu o SR analisado;
+2. caso a equivalência histórica não pudesse ser estabelecida, quantificar a robustez das conclusões da S01-I04 à incerteza em `B`.
+
+A decomposição permanece:
+
+```text
+C = SR final
+Q = baseline externo B-spline
+B = base bilinear reconstruída
+
+T = C - Q
+I = B - Q
+R = C - B
+
+T = I + R
+```
+
+Para a análise de sensibilidade foi definido:
+
+```text
+B* = B + e
+I* = I + e
+R* = R - e
+```
+
+com:
+
+```text
+|e| <= epsilon
+```
+
+Os valores de `epsilon` representam **bounded base uncertainty**, isto é, envelopes adversariais limitados de incerteza métrica na base. Eles **não possuem interpretação probabilística** e não representam uma estimativa histórica do erro de `B`.
+
+---
+
+## 18.2. Busca forense da base histórica
+
+Foram examinados:
+
+```text
+415 paths de raster
+95 registros JSON/metadata
+28 payloads TIFF com checksums confirmados
+```
+
+Foram encontrados tiles e caches históricos de saída, porém nenhuma base pré-inferência autenticada que pudesse ser vinculada inequivocamente à execução responsável pelo mosaico SR analisado.
+
+A investigação não conseguiu provar simultaneamente:
+
+- grid histórico exato;
+- máscaras históricas;
+- geometria de chunks;
+- pesos/condições de feathering;
+- transformação/montagem do mosaico;
+- relação causal inequívoca entre artefatos intermediários e o produto final analisado.
+
+Resultado final de proveniência:
+
+```text
+base_reconstruction = approximate
+```
+
+Consequentemente, `R = C - B` continua sendo descrito como **residual efetivo relativo à base reconstruída**, e não como contribuição isolada comprovada do DeepDEM.
+
+---
+
+## 18.3. Reprodução da S01-I04 no interior
+
+No domínio `border=2`, a S01-I05 reproduziu os valores da S01-I04:
+
+```text
+MAE_R = 1.102424 m
+MAE_I = 0.214404 m
+```
+
+O epsilon crítico conservador para garantir:
+
+```text
+MAE_R > MAE_I
+```
+
+é:
+
+```text
+interior:
+epsilon < 0.444009902 m
+
+global:
+epsilon < 0.459734754 m
+```
+
+Entre os níveis discretos de epsilon testados, a garantia agregada alcança:
+
+```text
+epsilon = 0.25 m
+```
+
+e deixa de ser garantida em:
+
+```text
+epsilon = 0.50 m
+```
+
+---
+
+## 18.4. Robustez da dominância por pixel
+
+No interior:
+
+| epsilon (m) | R garantido (count) | R garantido (%) | I garantido (%) | Não garantido (%) | MAE_R > MAE_I garantido |
+|---:|---:|---:|---:|---:|:---:|
+| 0.01 | 431,919,759 | 65.006225 | 8.595282 | 26.398493 | Sim |
+| 0.05 | 390,624,885 | 58.791127 | 5.528451 | 35.680423 | Sim |
+| 0.10 | 354,545,644 | 53.361009 | 3.531010 | 43.107982 | Sim |
+| 0.25 | 275,335,449 | 41.439452 | 1.212946 | 57.347601 | Sim |
+| 0.50 | 188,887,403 | 28.428561 | 0.285619 | 71.285820 | Não |
+| 1.00 | 98,248,586 | 14.786936 | 0.023568 | 85.189496 | Não |
+| 2.00 | 31,996,146 | 4.815590 | 0.000530 | 95.183880 | Não |
+| 5.00 | 1,301,285 | 0.195850 | 0.000001054 | 99.804149 | Não |
+| 10.00 | 15,158 | 0.002281 | 0 | 99.997719 | Não |
+| 50.00 | 0 | 0 | 0 | 100 | Não |
+
+`Não garantido` significa apenas que a classificação não pode ser provada para qualquer perturbação admissível dentro do envelope. Isso **não significa mudança observada**.
+
+A conclusão agregada de que `R` é maior que `I` é, portanto, robusta a incerteza métrica adversarial de ordem decimétrica substancial, permanecendo matematicamente garantida até aproximadamente ±0.444 m no interior.
+
+---
+
+## 18.5. Robustez das associações geomorfológicas
+
+Os limites estritos de epsilon obtidos para preservar relações em MAE de `R` foram:
+
+| Associação | Limite estrito de epsilon | Maior epsilon testado garantido |
+|---|---:|---:|
+| Slope: ordenação das cinco classes | <0.223187313 m | 0.10 m |
+| Slope: >=30° versus 0–2° | <2.316635454 m | 2.00 m |
+| Roughness: high > intermediate > low | <0.373336914 m | 0.25 m |
+| Convex > approximately_planar | <0.661240558 m | 0.50 m |
+| Concave > approximately_planar | <0.634807012 m | 0.50 m |
+| Convex > concave | <0.026433545 m | 0.01 m |
+| Relative_high > neutral | <0.122157325 m | 0.10 m |
+| Relative_high > relative_low | <0.125764632 m | 0.10 m |
+| R menor em valley-like | <0.165050063 m | 0.10 m |
+
+`neutral` versus `relative_low` não é garantido nem para:
+
+```text
+epsilon = 0.01 m
+```
+
+### Interpretação
+
+A ordenação completa das cinco classes de declividade é sensível a envelopes maiores, porém o contraste entre terreno quase plano e terreno muito íngreme é extremamente robusto:
+
+```text
+MAE_R(>=30°) > MAE_R(0–2°)
+```
+
+permanece garantido para:
+
+```text
+epsilon < 2.316635454 m
+```
+
+Isso reforça que a forte associação entre magnitude de `R` e declividade não depende de pequenas discrepâncias métricas da reconstrução da base.
+
+A ordenação `roughness high > intermediate > low` permanece robusta até:
+
+```text
+epsilon < 0.373336914 m
+```
+
+A diferença entre terreno curvo e aproximadamente planar também permanece robusta a envelopes superiores a meio metro.
+
+---
+
+## 18.6. Contexto valley-like
+
+A conclusão de que `R` é menor em `valley_like_context` do que em `other_terrain` permanece garantida para:
+
+```text
+epsilon < 0.165050063 m
+```
+
+Entre os níveis testados, a garantia permanece em:
+
+```text
+epsilon = 0.10 m
+```
+
+A associação é real no diagnóstico atual, mas possui margem de robustez menor que o contraste de declividade extrema.
+
+---
+
+## 18.7. Áreas oceânicas / source_dem == 0
+
+Neste mosaico específico, `source_dem == 0` continua sendo interpretado como proxy de água/oceano.
+
+Resultados observados:
+
+```text
+R == 0 em 99.718413%
+MAE_R = 0.002028408 m
+```
+
+Sob qualquer epsilon positivo, zero exato deixa de ser uma garantia matemática universal.
+
+É necessário distinguir:
+
+1. **incerteza métrica contínua**, representada por `B* = B + e`;
+2. **incerteza estrutural**, como footprint, máscara, fill, repair ou montagem.
+
+O envelope escalar da S01-I05 representa apenas o primeiro tipo.
+
+Metadata de um tile histórico documenta a existência de mecanismos de máscara, feathering e repair, porém não estabelece vínculo causal suficiente para atribuir a esses mecanismos o artefato do mosaico analisado.
+
+---
+
+## 18.8. Extremo negativo principal
+
+Na S01-I04:
+
+```text
+row = 22300
+col = 15891
+
+R = -1253.198425 m
+```
+
+Para tornar:
+
+```text
+R* = 0
+```
+
+seria necessário:
+
+```text
+e = -1253.198425 m
+```
+
+A correção mínima necessária em `B` para reduzir a magnitude foi:
+
+| Objetivo | Correção mínima necessária |
+|---|---:|
+| `|R*| <= 50 m` | 1203.198425 m |
+| `|R*| <= 10 m` | 1243.198425 m |
+| `|R*| <= 1 m` | 1252.198425 m |
+| `R* = 0` | 1253.198425 m |
+
+### Achado
+
+Uma pequena discrepância métrica contínua na reconstrução de `B` não pode explicar o extremo de aproximadamente -1253 m.
+
+Para eliminá-lo seria necessária uma diferença local da ordem de quilômetros.
+
+Isso não exclui um erro estrutural/categórico da execução histórica, pois esse tipo de falha não é representado por um envelope escalar pequeno.
+
+---
+
+## 18.9. Duas últimas linhas
+
+Correção mínima necessária para reduzir:
+
+```text
+|R*| <= 50 m
+```
+
+| Linha | P50 | P95 | P99 | Máximo |
+|---|---:|---:|---:|---:|
+| 22299 | 103.469849 m | 196.783459 m | 216.498606 m | 229.571777 m |
+| 22300 | 637.270081 m | 1057.706195 m | 1145.612407 m | 1203.198425 m |
+
+Esses percentis foram calculados exatamente.
+
+### Achado
+
+A magnitude necessária para neutralizar o artefato em grande parte das duas últimas linhas é centenas de metros.
+
+Assim, diferenças pequenas de escala, rounding, precisão numérica ou interpolação não explicam o fenômeno amplo.
+
+Persistem como possibilidades não resolvidas apenas discrepâncias estruturais, por exemplo:
+
+- footprint;
+- máscara;
+- fill;
+- repair;
+- geometria/montagem de chunks;
+- condições históricas de feathering.
+
+---
+
+## 18.10. Variante historicamente plausível da base
+
+Foi testada somente uma variante sustentada por evidência de código histórica:
+
+```text
+commit: 7d154d9
+```
+
+Variante:
+
+```text
+bilinear antes da escala
+sem rounding
+```
+
+Diferença entre:
+
+```text
+B_variant - B_reference
+```
+
+no interior:
+
+| Métrica | Valor |
+|---|---:|
+| MAE | 0.229215 m |
+| RMSE | 0.468840 m |
+| P95 abs | 0.967226 m |
+| P99 abs | 1.927128 m |
+| máximo abs | 22.973490 m |
+
+A variante alterou materialmente o componente de interpolação:
+
+```text
+MAE_I: -44.35%
+```
+
+e também alterou `corr(I,T)`.
+
+Entretanto:
+
+```text
+MAE_R: -2.84%
+residual_dominant: 72.444371%
+```
+
+O extremo negativo permaneceu próximo de:
+
+```text
+-1253 m
+```
+
+### Achado
+
+Uma diferença de reconstrução historicamente plausível consegue alterar de forma significativa `I`, mas não altera a conclusão agregada de que `R` domina numericamente a comparação.
+
+As associações geomorfológicas completas dessa variante não foram recalculadas separadamente.
+
+---
+
+## 18.11. Validação de implementação
+
+Validações concluídas:
+
+```text
+Ruff: passou
+formatter: passou
+mypy: passou
+```
+
+Testes:
+
+```text
+40 testes novos de base sensitivity
+36 testes de decomposição
+23 testes geomorfológicos
+59 testes de diagnóstico SR
+```
+
+Suíte completa:
+
+```text
+462 passed
+1 skipped
+1 warning
+```
+
+O warning é uma depreciação preexistente.
+
+A execução real utilizou OPENBLAS/OMP/MKL limitados a uma thread.
+
+---
+
+## 18.12. Achado central da S01-I05
+
+A busca forense não recuperou uma base histórica exata:
+
+```text
+base_reconstruction = approximate
+```
+
+Portanto, `R` permanece um residual efetivo e não uma contribuição causal isolada comprovada do DeepDEM.
+
+Entretanto, a S01-I05 demonstrou que:
+
+- `MAE_R > MAE_I` permanece matematicamente garantido no interior para `epsilon < 0.444009902 m`;
+- uma variante histórica plausível altera fortemente `I`, mas mantém `R` numericamente dominante;
+- a forte associação entre `R` e declividade extrema é robusta a incertezas métricas superiores a 2 m;
+- a ordenação por rugosidade também permanece robusta em escala decimétrica;
+- pequenas discrepâncias métricas na base não conseguem explicar o artefato extremo das duas últimas linhas;
+- apenas incertezas estruturais da execução histórica permanecem capazes de alterar qualitativamente essa interpretação da borda.
+
+A S01-I05 não estabelece acurácia contra verdade de terreno e não remove a ressalva de proveniência da base.
+
+---
+
+# 19. Limitações científicas atuais
 
 Os resultados deste documento devem ser interpretados sob as seguintes limitações:
 
@@ -1140,10 +1555,14 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 12. `R = C - B` não deve ser interpretado como residual bruto comprovado do DeepDEM.
 13. O fechamento algébrico não valida a proveniência histórica da base.
 14. O B-spline externo não é verdade de terreno independente.
+15. Os epsilons da S01-I05 são envelopes condicionais de `bounded base uncertainty`, não estimativas probabilísticas nem limites históricos medidos para o erro de `B`.
+16. A análise escalar `B* = B + e` não representa adequadamente erros estruturais de footprint, máscara, fill, repair, chunking, feathering ou montagem.
+17. A variante histórica `7d154d9` foi a única variante empiricamente testada nesta etapa; suas associações geomorfológicas completas não foram recalculadas separadamente.
+18. Nenhuma base pré-inferência histórica foi autenticada e vinculada inequivocamente ao mosaico SR analisado.
 
 ---
 
-# 19. Estado das etapas documentadas
+# 20. Estado das etapas documentadas
 
 | Etapa | Estado | Resultado principal |
 |---|---|---|
@@ -1153,10 +1572,11 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 | S01-I03b | concluída | extremos espacializados; cauda negativa severa identificada como fenômeno de borda |
 | S01-I03c | concluída | diferença interior caracterizada por borda, oceanos/zeros, slope, rugosidade, curvatura, posição topográfica e estrutura espacial |
 | S01-I04 | concluída | decomposição T=I+R executada; R domina numericamente sob base B aproximada, sem atribuição causal comprovada ao DeepDEM |
+| S01-I05 | concluída | proveniência permaneceu approximate; robustez de R>I quantificada e pequenas incertezas métricas descartadas como explicação do artefato extremo |
 
 ---
 
-# 20. Arquivos de evidência associados
+# 21. Arquivos de evidência associados
 
 Principais relatórios e produtos produzidos durante as análises:
 
@@ -1166,6 +1586,7 @@ docs/V1_1_S01_CHECKPOINT_PROVENANCE.md
 docs/V1_1_S01_SPATIAL_DIAGNOSTICS.md
 docs/V1_1_S01_GEOMORPHIC_DIAGNOSTICS.md
 docs/V1_1_S01_DECOMPOSITION_DIAGNOSTICS.md
+docs/V1_1_S01_BASE_SENSITIVITY.md
 
 outputs/diagnostics/S01-I03b-fathom/diagnosis.json
 outputs/diagnostics/S01-I03b-fathom/diagnosis.md
@@ -1181,10 +1602,13 @@ outputs/diagnostics/S01-I03c-fathom-with-source/geomorphic_blocks.geojson
 outputs/diagnostics/S01-I04-fathom/decomposition_diagnosis.json
 outputs/diagnostics/S01-I04-fathom/decomposition_diagnosis.md
 outputs/diagnostics/S01-I04-fathom/decomposition_blocks.geojson
+
+outputs/diagnostics/S01-I05-fathom/base_provenance_and_sensitivity.json
+outputs/diagnostics/S01-I05-fathom/base_provenance_and_sensitivity.md
 ```
 
 Os outputs reais de diagnóstico devem permanecer fora do versionamento Git.
 
 ---
 
-_Documento consolidado até S01-I04._
+_Documento consolidado até S01-I05._
