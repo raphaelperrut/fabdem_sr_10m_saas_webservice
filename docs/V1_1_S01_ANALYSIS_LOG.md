@@ -1,6 +1,6 @@
-# DTM-SR V1.1 — Consolidação das análises científicas até S01-I03c
+# DTM-SR V1.1 — Consolidação das análises científicas até S01-I06
 
-> Documento vivo de consolidação dos diagnósticos e achados científicos realizados até a etapa S01-I03c.
+> Documento vivo de consolidação dos diagnósticos e achados científicos realizados até a etapa S01-I06.
 >
 > Escopo deste documento: registrar o que já foi analisado, observado e concluído até aqui.
 > Não contém passos futuros, propostas de implementação futura ou plano de próxima etapa.
@@ -1537,7 +1537,808 @@ A S01-I05 não estabelece acurácia contra verdade de terreno e não remove a re
 
 ---
 
-# 19. Limitações científicas atuais
+
+# 19. S01-I06 — Replay controlado da inferência
+
+## 19.1. Objetivo
+
+A S01-I06 executou o checkpoint real e o pipeline atual em regiões de interesse pequenas e representativas, instrumentando de forma observacional os principais estágios internos da inferência.
+
+O objetivo foi separar diretamente:
+
+```text
+o que a rede produz
+        ↓
+o que o pipeline aceita/aplica
+        ↓
+o que aparece no produto final
+```
+
+A execução foi classificada como:
+
+```text
+exact_current_pipeline_replay
+```
+
+Essa classificação significa que o experimento reutiliza o caminho real atual do pipeline.
+
+Ela **não** significa:
+
+```text
+exact_historical_replay
+```
+
+A execução histórica responsável pelo mosaico anteriormente analisado continua sem reprodução autenticada.
+
+---
+
+## 19.2. Condições do replay
+
+Foram executadas nove ROIs reais em CPU, usando:
+
+```text
+checkpoint real DeepDEM
+device = CPU
+seed = 42
+MDT Fathom
+source_dem_vertical_scale = 0.01
+Sentinel-2 L2A real
+Earth Search
+período = 2026-08-01 a 2026-08-31
+cloud <= 30%
+```
+
+O caminho atual utilizou:
+
+```text
+tiles de inferência = 128
+overlap de inferência = 16
+chunks produtivos = 10 arcmin
+overlap de chunks = 45 arcsec
+```
+
+Máscaras, validação, feathering, rounding e exportação foram os do código atual.
+
+O call graph real foi documentado antes da instrumentação em:
+
+```text
+docs/V1_1_S01_CONTROLLED_REPLAY.md
+```
+
+---
+
+## 19.3. Integridade do checkpoint
+
+Checkpoint:
+
+```text
+models/deepdem_model.ckpt
+```
+
+SHA-256:
+
+```text
+47b10ff2e69abf653f86393a5d64853bda7e81325e1e579ef7db550872de71cd
+```
+
+Foram confirmados:
+
+```text
+strict load
+sem chaves ausentes
+sem chaves inesperadas
+arquitetura 7 → 1
+```
+
+A informação registrada no checkpoint permanece associada a:
+
+```text
+checkpoint reference = epoch=14-step=195.ckpt
+training epochs = 15
+step = 195
+```
+
+O checkpoint não foi alterado.
+
+---
+
+## 19.4. Ordem real dos sete canais
+
+O tensor efetivamente entregue ao `forward` possui:
+
+```text
+shape = [1, 7, H, W]
+dtype = float32
+device = CPU
+```
+
+Ordem real:
+
+```text
+1. dem_base
+2. red
+3. green
+4. blue
+5. nir
+6. ndvi
+7. nodata_mask
+```
+
+O sétimo canal foi comprovado como máscara de validade do DEM.
+
+Semântica:
+
+```text
+1 = DEM válido
+0 = DEM inválido
+```
+
+Portanto, no pipeline atual, o canal 7 não é uma máscara específica de água e não é uma máscara de nuvem.
+
+---
+
+## 19.5. Saída bruta e correção efetivamente aplicada
+
+A saída diretamente observada da rede é denominada:
+
+```text
+P_raw
+```
+
+A proveniência do treinamento não permite autenticar a unidade física intrínseca de `P_raw`.
+
+O pipeline atual, entretanto, interpreta numericamente essa saída como uma correção altimétrica em metros.
+
+A correção efetivamente propagada ao produto final é denominada:
+
+```text
+A_effective
+```
+
+As estatísticas de `P_raw` incluem observações repetidas provenientes dos halos/tiles de inferência.
+
+As estatísticas de `A_effective` correspondem aos pixels finais válidos do produto.
+
+---
+
+## 19.6. Threshold de rejeição
+
+A regra atual foi observada diretamente como:
+
+```text
+abs(P_candidate) > 50
+```
+
+Logo:
+
+```text
++50 m = aceito
+-50 m = aceito
+
+abs(P_candidate) > 50 m = rejeitado
+```
+
+A rejeição ocorre após o merge dos tiles.
+
+Quando uma candidata é rejeitada:
+
+```text
+correção aplicada = 0
+```
+
+Nenhum `P_raw` ou `P_candidate` válido das nove ROIs reais excedeu 50 m.
+
+Portanto, não houve rejeição por threshold nessas execuções reais.
+
+Uma saída bruta individual superior a 50 m poderia, em princípio, participar de uma média/merge que resultasse em `P_candidate <= 50 m`; essa condição não ocorreu nas ROIs analisadas.
+
+---
+
+## 19.7. ROIs executadas
+
+Resumo das nove ROIs:
+
+| ROI | MAE P_raw | MAE A_effective |
+|---|---:|---:|
+| ocean_core | 0.015602 m | 0.013083 m |
+| flat_land | 0.015575 m | 0.013056 m |
+| moderate_slope | 0.019408 m | 0.016847 m |
+| steep_rough | 0.016456 m | 0.012908 m |
+| valley_like | 0.015478 m | 0.012930 m |
+| historical_positive_extreme | 0.015665 m | 0.013001 m |
+| historical_south_edge_interior | 0.013756 m | 0.008813 m |
+| historical_south_edge_boundary | 0.012957 m | 0.007586 m |
+| multichunk_control | 0.018190 m | 0.015157 m |
+
+Nas ROIs analisadas, tanto `P_raw` quanto `A_effective` apresentaram magnitude predominantemente **centimétrica**.
+
+---
+
+## 19.8. Oceano
+
+A ROI `ocean_core` foi posicionada em região onde:
+
+```text
+source_dem == 0
+```
+
+e que, neste mosaico específico, corresponde ao Oceano Atlântico.
+
+O replay atual entregou à rede:
+
+```text
+dem_base = 0
+nodata_mask = 1
+canais Sentinel com valores
+```
+
+Resultados:
+
+```text
+MAE P_raw       = 0.015602 m
+MAE A_effective = 0.013083 m
+MAE C_current   = 0.012613 m
+```
+
+Apenas:
+
+```text
+7.132985%
+```
+
+dos pixels de `C_current` ficaram exatamente em zero, por efeito do rounding.
+
+### Achado
+
+A rede produziu sinal pequeno, porém não zero, e esse sinal foi aplicado.
+
+Não houve anulação oceânica por máscara nessa execução.
+
+Esse comportamento é substancialmente diferente do resultado histórico:
+
+```text
+R == 0 em 99.718413%
+```
+
+na classe `source_dem == 0`.
+
+Consequentemente, o mecanismo responsável pela preservação quase total do zero oceânico na execução histórica permanece desconhecido.
+
+---
+
+## 19.9. Relação com complexidade do terreno
+
+Resultados principais:
+
+```text
+flat_land:
+MAE P_raw       = 0.015575 m
+MAE A_effective = 0.013056 m
+
+moderate_slope:
+MAE P_raw       = 0.019408 m
+MAE A_effective = 0.016847 m
+
+steep_rough:
+MAE P_raw       = 0.016456 m
+MAE A_effective = 0.012908 m
+```
+
+A rugosidade média das três ROIs cresceu aproximadamente:
+
+```text
+0.532579
+→ 7.986692
+→ 38.217780 m
+```
+
+Apesar disso, a amplitude do sinal da rede e da correção aplicada **não cresceu monotonicamente** entre `flat_land`, `moderate_slope` e `steep_rough`.
+
+### Achado
+
+Nas ROIs atuais, o comportamento é inconsistente com a forte relação monotônica histórica entre magnitude de `R` e slope/roughness.
+
+Esse resultado é restrito às ROIs e não constitui estatística global do comportamento atual do modelo.
+
+---
+
+## 19.10. Contexto valley-like
+
+Na ROI `valley_like`:
+
+```text
+MAE P_raw       = 0.015478 m
+MAE A_effective = 0.012930 m
+```
+
+A magnitude permanece na mesma ordem centimétrica das demais ROIs atuais.
+
+A ROI contém aproximadamente:
+
+```text
+22.768%
+```
+
+de pixels classificados como `valley_like_context` na grade atual.
+
+Esse resultado não constitui conclusão sobre qualidade hidrológica.
+
+---
+
+## 19.11. Extremo positivo histórico
+
+Âncora histórica:
+
+```text
+row = 19961
+col = 24909
+```
+
+Na S01-I04:
+
+```text
+T ≈ +53.145443 m
+R ≈ +69.730262 m
+```
+
+sob a base aproximada.
+
+No replay atual:
+
+```text
+P_candidate na âncora = +0.005876308 m
+base                  = 0 m
+produto final         ≈ 0.01 m
+```
+
+O maior valor bruto positivo observado nessa ROI foi:
+
+```text
++0.163418502 m
+```
+
+Nenhuma saída válida excedeu +50 m.
+
+### Achado
+
+O extremo positivo histórico não foi reproduzido.
+
+O comportamento atual do checkpoint/pipeline nesse local apresenta magnitude várias ordens de grandeza inferior ao termo efetivo reconstruído historicamente.
+
+A ausência de reprodução não identifica a causa do evento histórico.
+
+---
+
+## 19.12. Extremo histórico da borda sul
+
+Âncora histórica:
+
+```text
+row = 22300
+col = 15891
+```
+
+Na S01-I04:
+
+```text
+T ≈ -1252.936951 m
+R ≈ -1253.198425 m
+```
+
+sob a base aproximada.
+
+No replay atual do controle de borda:
+
+```text
+B_current    = 1557.780883789 m
+P_candidate  = -0.046963586 m
+U            = 1557.733920203 m
+C_current    = 1557.729980469 m
+```
+
+Nenhum colapso de centenas ou milhares de metros foi reproduzido.
+
+A âncora está aproximadamente:
+
+```text
+11.584261 unidades
+```
+
+acima do limite do source utilizado no replay.
+
+O recorte da ROI solicitada como controle interior excluiu a própria âncora da saída final.
+
+Assim, o experimento não conseguiu isolar completamente:
+
+```text
+mesma âncora como interior
+versus
+mesma âncora como borda
+```
+
+O controle de borda utilizado também diferiu aproximadamente:
+
+```text
+-7.628284 unidades
+```
+
+do limite solicitado.
+
+Nos:
+
+```text
+33,282 pixels comuns
+```
+
+a base e as máscaras foram idênticas.
+
+A primeira divergência observada ocorreu em:
+
+```text
+P_candidate / A_local
+```
+
+com diferença máxima de:
+
+```text
+0.129210405 m
+```
+
+e diferença final máxima de:
+
+```text
+0.130004883 m
+```
+
+### Achado
+
+O pipeline atual não reproduziu o colapso histórico da borda sul.
+
+Entretanto, o contraste interior-versus-borda exatamente na mesma âncora histórica permanece incompleto.
+
+A ausência de reprodução não prova que o mecanismo histórico nunca tenha ocorrido.
+
+---
+
+## 19.13. Controle multichunk e feathering
+
+A ROI `multichunk_control` preservou uma janela nativa de:
+
+```text
+624 × 80
+```
+
+e acionou:
+
+```text
+2 chunks produtivos
+```
+
+A grade final teve:
+
+```text
+2006 × 258
+```
+
+Foram observados:
+
+```text
+71,703 pixels com overlap
+2,263 pixels sem contribuição/output-invalid
+0 pixels reparados por DEM de referência
+```
+
+A soma dos pesos coincidiu com o comportamento produtivo.
+
+A identidade correta separa:
+
+```text
+base ponderada
+correção ponderada
+quantização local
+acumulação float32
+```
+
+O fechamento expandido foi exato em:
+
+```text
+515,285 pixels válidos
+```
+
+Diferença máxima:
+
+```text
+A_effective - blend_model_only
+= 0.005080388 m
+```
+
+Erro máximo da acumulação float32 contra o blend equivalente em float64:
+
+```text
+0.000091553 m
+```
+
+### Achado
+
+O feathering observado fecha matematicamente com o caminho produtivo.
+
+A diferença entre `A_effective` e um blend exclusivamente model-only é milimétrica e explicada pela composição/quantização efetivamente implementada.
+
+---
+
+## 19.14. Fechamento da composição
+
+Todos os fechamentos locais, finais e multichunk expandidos apresentaram:
+
+```text
+max closure error  = 0
+mean closure error = 0
+RMSE closure error = 0
+```
+
+em float64, segundo as identidades corretas do caminho real.
+
+Isso demonstra consistência interna entre:
+
+```text
+base
+saída/correção aceita
+composição
+feathering
+produto final
+```
+
+para as execuções controladas.
+
+---
+
+## 19.15. Rounding e quantização
+
+O maior efeito de quantização observado foi:
+
+```text
+max |Q_round| = 0.005058098 m
+```
+
+O resultado é compatível com arredondamento a duas casas seguido de exportação `float32`.
+
+Portanto, o rounding final é da ordem de milímetros e não explica diferenças históricas de dezenas, centenas ou milhares de metros.
+
+---
+
+## 19.16. Determinismo do forward
+
+Foram realizados:
+
+```text
+27 captured_tensor_replays
+```
+
+para as ROIs:
+
+```text
+ocean_core
+flat_land
+steep_rough
+```
+
+Todos reproduziram `P_raw` exatamente:
+
+```text
+max_abs_difference = 0
+```
+
+Nas condições testadas:
+
+```text
+checkpoint fixo
+model.eval()
+CPU
+mesmo tensor
+mesmo caminho do modelo
+```
+
+o forward foi determinístico.
+
+---
+
+## 19.17. Neutralidade da instrumentação
+
+A instrumentação foi adicionada aos módulos produtivos apenas por observer opcional.
+
+Os módulos instrumentados foram:
+
+```text
+src/dtm_sr/application/workers/real_pipeline_execution.py
+src/dtm_sr/infrastructure/raster/chunked_executor.py
+```
+
+O observer possui comportamento inerte quando ausente.
+
+Foi utilizada uma fixture congelada pré-instrumentação:
+
+```text
+tests/fixtures/controlled_replay_pre_observer.py
+```
+
+A inferência real executada:
+
+```text
+sem observer
+versus
+com observer
+```
+
+produziu pixels e bytes exportados idênticos.
+
+### Achado
+
+Não foi detectada alteração semântica do pipeline causada pela instrumentação da S01-I06.
+
+---
+
+## 19.18. Falha de serialização e recuperação dos relatórios
+
+Após a conclusão das capturas, ocorreu uma falha de serialização NumPy somente na emissão do relatório raiz.
+
+A finalização dos relatórios reutilizou os estágios já capturados e autenticados.
+
+Não foram repetidos:
+
+```text
+aquisição Sentinel
+forward do modelo
+inferência
+```
+
+e não foram sobrescritos tensors ou TIFFs diagnósticos existentes.
+
+A proveniência da execução e da finalização foi registrada separadamente.
+
+---
+
+## 19.19. Validação
+
+Validações concluídas:
+
+```text
+Ruff: passou
+formatter: passou
+mypy: passou
+```
+
+Suites específicas:
+
+```text
+controlled replay diagnostics = 50 passed
+base sensitivity             = 40 passed
+decomposition                = 36 passed
+geomorphic                   = 23 passed
+SR diagnostics               = 59 passed
+```
+
+Suíte completa:
+
+```text
+512 passed
+1 skipped
+1 warning preexistente
+```
+
+O skip corresponde a smoke manual opt-in.
+
+---
+
+## 19.20. Comparação entre o regime histórico e o replay atual
+
+Na análise histórica do interior:
+
+```text
+MAE R ≈ 1.102424 m
+```
+
+Nas nove ROIs do replay atual:
+
+```text
+MAE A_effective ≈ 0.007586–0.016847 m
+```
+
+Também foram observadas as seguintes divergências:
+
+| Fenômeno | Histórico | Replay atual |
+|---|---|---|
+| magnitude típica de correção | ordem métrica no `R` reconstruído | ordem centimétrica nas ROIs |
+| extremo positivo | `R ≈ +69.73 m` | candidata ≈ `+0.005876 m` na âncora |
+| extremo sul | `R ≈ -1253.20 m` | candidata ≈ `-0.046964 m` |
+| oceano | `R==0` em 99.718413% | sinal pequeno aplicado; 7.132985% do final exatamente zero |
+| associação com relevo | forte crescimento com slope/roughness | não monotônica nas ROIs atuais |
+
+Além disso, no pipeline atual:
+
+```text
+abs(P_candidate) > 50 m
+→ rejeição
+→ correção aplicada = 0
+```
+
+Portanto, correções candidatas como:
+
+```text
++69.7 m
+-1253 m
+```
+
+não atravessariam diretamente o caminho atual como correção aplicada.
+
+### Interpretação
+
+Os grandes termos históricos não são compatíveis com uma simples saída extrema do checkpoint passando intacta pela lógica atual.
+
+Esse resultado não identifica qual componente histórico divergiu.
+
+Permanecem como classes de diferença ainda não atribuídas:
+
+```text
+versão de código
+preprocessing
+escala dos canais
+aquisição Sentinel
+máscaras
+near-zero handling
+grid/extent
+fill/repair
+chunking
+feathering
+montagem/export
+```
+
+Nenhuma dessas classes é declarada causa comprovada na S01-I06.
+
+---
+
+## 19.21. Achado central
+
+A S01-I06 comprovou, para o pipeline atual, que:
+
+- a entrada real possui sete canais na ordem `dem_base, red, green, blue, nir, ndvi, nodata_mask`;
+- o canal 7 representa validade do DEM, não água;
+- a rede produz sinal bruto pequeno e não zero nas ROIs analisadas;
+- a correção aplicada permanece predominantemente centimétrica;
+- nenhum bruto/candidato válido excedeu 50 m nas ROIs;
+- o oceano atual não é zerado por uma máscara de água;
+- a forte tendência histórica com slope/roughness não foi reproduzida nas ROIs atuais;
+- o extremo positivo histórico não foi reproduzido;
+- o colapso da borda sul não foi reproduzido;
+- o feathering multichunk fecha com a lógica produtiva;
+- os fechamentos de composição são exatos nas identidades observadas;
+- o rounding contribui no máximo com aproximadamente 5 mm;
+- o forward é determinístico para os tensors capturados;
+- a instrumentação não altera o produto final.
+
+A principal conclusão científica é:
+
+> O mosaico histórico e o replay atual exibem regimes de comportamento substancialmente diferentes. Os fenômenos históricos observados nas S01-I03/I04/I05 não podem ser atribuídos diretamente ao comportamento observado do DeepDEM no pipeline atual.
+
+---
+
+## 19.22. Limitações específicas
+
+1. O replay atual não é reconstrução histórica da execução que gerou o mosaico analisado.
+2. A base histórica continua classificada como `approximate`.
+3. Sentinel, grids, chunks, máscaras, feathering e montagem históricos não foram autenticados integralmente.
+4. Nove ROIs não constituem uma estatística global do comportamento atual do modelo.
+5. A unidade física intrínseca do `P_raw` permanece não autenticada a partir do treinamento.
+6. A ausência de reprodução dos extremos não prova que eles nunca tenham ocorrido.
+7. O controle interior da âncora sul não conteve a própria âncora e não isolou completamente interior-versus-borda no mesmo pixel.
+8. O B-spline externo não é verdade de terreno.
+9. Não há conclusão de acurácia altimétrica contra uma referência independente.
+10. Não há conclusão de qualidade hidrológica.
+11. A origem da preservação histórica quase total dos zeros oceânicos permanece desconhecida.
+12. A origem da divergência entre o regime histórico métrico e o regime atual centimétrico permanece não atribuída.
+
+---
+
+# 20. Limitações científicas atuais
 
 Os resultados deste documento devem ser interpretados sob as seguintes limitações:
 
@@ -1559,10 +2360,17 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 16. A análise escalar `B* = B + e` não representa adequadamente erros estruturais de footprint, máscara, fill, repair, chunking, feathering ou montagem.
 17. A variante histórica `7d154d9` foi a única variante empiricamente testada nesta etapa; suas associações geomorfológicas completas não foram recalculadas separadamente.
 18. Nenhuma base pré-inferência histórica foi autenticada e vinculada inequivocamente ao mosaico SR analisado.
+19. O replay S01-I06 comprova o comportamento do pipeline atual, não o da execução histórica.
+20. As nove ROIs da S01-I06 não constituem uma amostra estatística global.
+21. A unidade física intrínseca de `P_raw` permanece não autenticada a partir da proveniência do treinamento, ainda que o pipeline atual a trate numericamente como metros.
+22. O contraste interior-versus-borda na mesma âncora histórica sul não foi completamente realizado porque a âncora ficou fora do recorte interior.
+23. A ausência de reprodução dos extremos históricos no replay atual não prova que esses artefatos nunca tenham ocorrido.
+24. O mecanismo histórico responsável pela preservação quase total do zero oceânico permanece desconhecido.
+25. A divergência entre o regime histórico de diferenças métricas e o regime atual de correções centimétricas ainda não foi atribuída a um componente específico.
 
 ---
 
-# 20. Estado das etapas documentadas
+# 21. Estado das etapas documentadas
 
 | Etapa | Estado | Resultado principal |
 |---|---|---|
@@ -1573,10 +2381,11 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 | S01-I03c | concluída | diferença interior caracterizada por borda, oceanos/zeros, slope, rugosidade, curvatura, posição topográfica e estrutura espacial |
 | S01-I04 | concluída | decomposição T=I+R executada; R domina numericamente sob base B aproximada, sem atribuição causal comprovada ao DeepDEM |
 | S01-I05 | concluída | proveniência permaneceu approximate; robustez de R>I quantificada e pequenas incertezas métricas descartadas como explicação do artefato extremo |
+| S01-I06 | concluída | replay exato do pipeline atual mostra correções centimétricas, fechamento/determinismo validados e não reprodução dos regimes/extremos históricos |
 
 ---
 
-# 21. Arquivos de evidência associados
+# 22. Arquivos de evidência associados
 
 Principais relatórios e produtos produzidos durante as análises:
 
@@ -1587,6 +2396,7 @@ docs/V1_1_S01_SPATIAL_DIAGNOSTICS.md
 docs/V1_1_S01_GEOMORPHIC_DIAGNOSTICS.md
 docs/V1_1_S01_DECOMPOSITION_DIAGNOSTICS.md
 docs/V1_1_S01_BASE_SENSITIVITY.md
+docs/V1_1_S01_CONTROLLED_REPLAY.md
 
 outputs/diagnostics/S01-I03b-fathom/diagnosis.json
 outputs/diagnostics/S01-I03b-fathom/diagnosis.md
@@ -1605,10 +2415,14 @@ outputs/diagnostics/S01-I04-fathom/decomposition_blocks.geojson
 
 outputs/diagnostics/S01-I05-fathom/base_provenance_and_sensitivity.json
 outputs/diagnostics/S01-I05-fathom/base_provenance_and_sensitivity.md
+
+outputs/diagnostics/S01-I06-controlled-replay/controlled_replay.json
+outputs/diagnostics/S01-I06-controlled-replay/controlled_replay.md
+outputs/diagnostics/S01-I06-controlled-replay/replay_manifest.json
 ```
 
 Os outputs reais de diagnóstico devem permanecer fora do versionamento Git.
 
 ---
 
-_Documento consolidado até S01-I05._
+_Documento consolidado até S01-I06._
