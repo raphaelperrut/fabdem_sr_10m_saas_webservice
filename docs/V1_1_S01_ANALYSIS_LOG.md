@@ -1,6 +1,6 @@
-# DTM-SR V1.1 — Consolidação das análises científicas até S01-I06
+# DTM-SR V1.1 — Consolidação das análises científicas até S01-I07
 
-> Documento vivo de consolidação dos diagnósticos e achados científicos realizados até a etapa S01-I06.
+> Documento vivo de consolidação dos diagnósticos e achados científicos realizados até a etapa S01-I07.
 >
 > Escopo deste documento: registrar o que já foi analisado, observado e concluído até aqui.
 > Não contém passos futuros, propostas de implementação futura ou plano de próxima etapa.
@@ -1603,6 +1603,7 @@ O call graph real foi documentado antes da instrumentação em:
 
 ```text
 docs/V1_1_S01_CONTROLLED_REPLAY.md
+docs/V1_1_S01_HISTORICAL_DIVERGENCE.md
 ```
 
 ---
@@ -2338,7 +2339,254 @@ A principal conclusão científica é:
 
 ---
 
-# 20. Limitações científicas atuais
+
+# 20. S01-I07 — Localização da divergência histórico × pipeline atual
+
+## 20.1. Objetivo
+
+A S01-I07 teve como objetivo localizar o primeiro ponto causal de divergência entre:
+
+```text
+pipeline histórico recuperável
+versus
+pipeline atual
+```
+
+A investigação partiu explicitamente do resultado da S01-I06:
+
+```text
+exact_current_pipeline_replay
+```
+
+Isto é, a S01-I06 comprovou o comportamento do pipeline atual, mas não autenticou a execução histórica responsável pelo mosaico anteriormente analisado.
+
+A S01-I07, portanto, não teve como objetivo repetir o replay atual nem introduzir correções. O foco foi comparar as evidências históricas recuperáveis com o caminho atual e delimitar onde a equivalência deixa de ser demonstrável.
+
+---
+
+## 20.2. Primeira divergência comprovada
+
+A comparação notebook × pipeline atual mostrou que a equivalência já se rompe na etapa de:
+
+```text
+aquisição / preparação do MDT
+```
+
+Portanto, a primeira divergência autenticada não ocorre somente no pós-processamento ou na composição final.
+
+O notebook histórico recuperável e o pipeline atual não demonstram o mesmo contrato completo de preparação da entrada altimétrica.
+
+### Achado
+
+A cadeia histórica exata de preparação do MDT que alimentou o checkpoint e/ou a execução responsável pelo mosaico analisado permanece não autenticada.
+
+Assim, não é válido assumir que a base/tensor histórico de entrada seja equivalente ao produzido atualmente.
+
+---
+
+## 20.3. Semântica do sétimo canal
+
+Foi confirmada uma divergência de polaridade no canal 7.
+
+No notebook histórico recuperável:
+
+```text
+canal 7:
+1 = NoData
+0 = dado válido
+```
+
+No pipeline atual:
+
+```text
+canal 7:
+1 = DEM válido
+0 = DEM inválido
+```
+
+Logo:
+
+```text
+notebook = NoData=1
+atual    = válido=1
+```
+
+A semântica é invertida.
+
+Essa diferença é factual e relevante para a reconstrução do contrato científico do modelo.
+
+Entretanto, uma diferença documental/estrutural não foi tratada automaticamente como causa do gap histórico.
+
+---
+
+## 20.4. Teste causal da inversão da máscara
+
+A hipótese de que a inversão do canal 7 seria suficiente para explicar a divergência entre o regime histórico e o replay atual foi testada nas nove ROIs da S01-I06.
+
+O teste comparou o comportamento atual com a polaridade do canal 7 invertida segundo a convenção observada no notebook.
+
+### Resultado
+
+A inversão do canal 7:
+
+```text
+não recuperou o regime histórico
+```
+
+e foi insuficiente para explicar:
+
+```text
+- a diferença de ordem métrica observada historicamente;
+- a preservação histórica quase total do zero oceânico;
+- o extremo positivo histórico;
+- o colapso da borda sul;
+- a forte associação histórica entre magnitude de R e complexidade do relevo.
+```
+
+### Achado
+
+A polaridade do sétimo canal é uma divergência real entre notebook e pipeline atual, mas não constitui explicação causal suficiente para o gap observado.
+
+Portanto, não há base científica para promover isoladamente essa inversão a correção do pipeline.
+
+---
+
+## 20.5. Escala espectral
+
+Também foram investigadas diferenças entre notebook e pipeline atual relacionadas à escala dos canais espectrais.
+
+Os contrastes recuperáveis de escala foram submetidos a teste de sensibilidade/causalidade nas ROIs controladas.
+
+### Resultado
+
+As diferenças de escala espectral testadas não reproduziram o regime histórico.
+
+### Achado
+
+A escala espectral, dentro das variantes historicamente sustentadas e efetivamente testadas, é insuficiente para explicar o gap entre o comportamento histórico e o atual.
+
+Isso não demonstra que toda e qualquer configuração histórica de canais espectrais seja irrelevante; demonstra apenas que as variantes autenticáveis testadas não explicam a diferença observada.
+
+---
+
+## 20.6. Interpolação e preparação espacial
+
+Diferenças de interpolação e preparação espacial recuperáveis entre notebook e pipeline atual também foram avaliadas.
+
+### Resultado
+
+As variantes testadas alteram numericamente a entrada/base, mas não recuperam o regime histórico de correções métricas/extremas.
+
+### Achado
+
+Os contrastes de interpolação testados são insuficientes para explicar a divergência histórica.
+
+Esse resultado é consistente com a S01-I05, que já havia demonstrado que pequenas diferenças métricas de reconstrução/interpolação não explicam o artefato extremo da borda.
+
+---
+
+## 20.7. Estado causal das hipóteses testadas
+
+Ao final da S01-I07:
+
+| Hipótese / diferença | Estado factual | Suficiente para explicar o gap histórico? |
+|---|---|---|
+| preparação/aquisição do MDT difere | comprovada | causa exata ainda não autenticada |
+| polaridade do canal 7 difere | comprovada | não |
+| escala espectral difere | comprovada/parcialmente recuperável | não nas variantes testadas |
+| interpolação/preparação espacial difere | comprovada/parcialmente recuperável | não nas variantes testadas |
+| checkpoint atual estruturalmente inválido | não suportada | não |
+| forward atual não determinístico | refutada pela S01-I06 | não |
+| rounding final | quantificado | não |
+| feathering atual | fecha matematicamente | não demonstrado como causa |
+
+---
+
+## 20.8. Delimitação do intervalo de divergência
+
+A S01-I07 conseguiu reduzir o espaço causal.
+
+A divergência entre histórico e atual ocorre, no mínimo, em algum ponto da cadeia que inclui:
+
+```text
+aquisição/preparação histórica do MDT
+        ↓
+composição/semântica histórica dos canais
+        ↓
+pré-processamento histórico
+        ↓
+entrada efetivamente entregue ao checkpoint
+```
+
+As divergências autenticadas posteriormente testadas — isoladamente — não recuperam o regime histórico.
+
+Portanto, a causa exata pode envolver:
+
+```text
+- fonte/versão específica do MDT histórico;
+- transformação altimétrica anterior à inferência;
+- fill ou tratamento de NoData/zero;
+- composição conjunta dos canais;
+- normalização não recuperada;
+- artefato intermediário não preservado;
+- combinação de múltiplas diferenças, e não uma única alteração isolada.
+```
+
+Não há evidência suficiente para selecionar uma dessas possibilidades como causa comprovada.
+
+---
+
+## 20.9. Evidências históricas faltantes
+
+Para autenticar a causa histórica exata, permanecem necessárias evidências como:
+
+```text
+- raster MDT pré-inferência efetivamente utilizado;
+- tensor ou canais intermediários persistidos;
+- script/configuração exatos da execução histórica;
+- versão completa do notebook/código associada ao checkpoint;
+- normalizações e transforms efetivamente executados;
+- versão das dependências relevantes;
+- metadados que vinculem inequivocamente os intermediários ao mosaico SR analisado.
+```
+
+Sem essas evidências, a reconstrução histórica completa não pode ser promovida de hipótese para fato.
+
+---
+
+## 20.10. Conclusão da S01-I07
+
+A S01-I07 demonstrou que:
+
+- notebook e pipeline atual já divergem na aquisição/preparação do MDT;
+- o canal 7 possui polaridade semântica invertida entre notebook e pipeline atual;
+- a inversão do canal 7, testada nas nove ROIs, é insuficiente para explicar o gap;
+- os contrastes testados de escala espectral também são insuficientes;
+- os contrastes testados de interpolação também são insuficientes;
+- nenhuma das divergências autenticadas e isoladamente testadas recupera o regime histórico;
+- a causa histórica exata permanece não autenticada;
+- o intervalo causal foi reduzido para a cadeia histórica de aquisição/preparação/pré-processamento anterior ou imediatamente adjacente à entrada efetiva do modelo.
+
+A conclusão científica correta é:
+
+> Existem divergências reais e comprovadas entre o material histórico recuperável e o pipeline atual, mas nenhuma das diferenças autenticadas e testadas isoladamente explica o gap histórico. A causa exata permanece não autenticada e deve ser tratada como limitação de proveniência, não como motivo para introduzir uma correção especulativa.
+
+Durante a S01-I07 foram preservados:
+
+```text
+S01-I06
+checkpoint
+main
+v1.0.0
+```
+
+Nenhuma correção funcional foi introduzida.
+
+Não houve commit nem push durante a investigação.
+
+---
+
+# 21. Limitações científicas atuais
 
 Os resultados deste documento devem ser interpretados sob as seguintes limitações:
 
@@ -2368,9 +2616,16 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 24. O mecanismo histórico responsável pela preservação quase total do zero oceânico permanece desconhecido.
 25. A divergência entre o regime histórico de diferenças métricas e o regime atual de correções centimétricas ainda não foi atribuída a um componente específico.
 
+26. A S01-I07 comprovou divergências entre notebook e pipeline atual, mas não autenticou a cadeia histórica completa que produziu o mosaico SR analisado.
+27. A polaridade invertida do canal 7 é uma diferença factual, porém seu teste causal nas nove ROIs foi insuficiente para explicar o gap histórico.
+28. As variantes de escala espectral e interpolação testadas não explicam o gap, mas isso não equivale a provar que toda configuração histórica não recuperada seja irrelevante.
+29. A origem exata do MDT pré-inferência histórico e seus transforms permanecem não autenticados.
+30. A ausência de artefatos intermediários historicamente vinculados impede autenticar o tensor exato que alimentou o checkpoint na execução histórica.
+
+
 ---
 
-# 21. Estado das etapas documentadas
+# 22. Estado das etapas documentadas
 
 | Etapa | Estado | Resultado principal |
 |---|---|---|
@@ -2382,10 +2637,11 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 | S01-I04 | concluída | decomposição T=I+R executada; R domina numericamente sob base B aproximada, sem atribuição causal comprovada ao DeepDEM |
 | S01-I05 | concluída | proveniência permaneceu approximate; robustez de R>I quantificada e pequenas incertezas métricas descartadas como explicação do artefato extremo |
 | S01-I06 | concluída | replay exato do pipeline atual mostra correções centimétricas, fechamento/determinismo validados e não reprodução dos regimes/extremos históricos |
+| S01-I07 | concluída | primeira divergência localizada na aquisição/preparação do MDT; polaridade do canal 7, escala espectral e interpolação testadas e insuficientes para explicar o gap; causa histórica exata permanece não autenticada |
 
 ---
 
-# 22. Arquivos de evidência associados
+# 23. Arquivos de evidência associados
 
 Principais relatórios e produtos produzidos durante as análises:
 
@@ -2425,4 +2681,4 @@ Os outputs reais de diagnóstico devem permanecer fora do versionamento Git.
 
 ---
 
-_Documento consolidado até S01-I06._
+_Documento consolidado até S01-I07._
