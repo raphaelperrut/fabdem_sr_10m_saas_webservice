@@ -1,6 +1,6 @@
-# DTM-SR V1.1 — Consolidação das análises científicas até S01-I07
+# DTM-SR V1.1 — Consolidação das análises científicas até S01-I08
 
-> Documento vivo de consolidação dos diagnósticos e achados científicos realizados até a etapa S01-I07.
+> Documento vivo de consolidação dos diagnósticos e achados científicos realizados até a etapa S01-I08.
 >
 > Escopo deste documento: registrar o que já foi analisado, observado e concluído até aqui.
 > Não contém passos futuros, propostas de implementação futura ou plano de próxima etapa.
@@ -2586,7 +2586,388 @@ Não houve commit nem push durante a investigação.
 
 ---
 
-# 21. Limitações científicas atuais
+
+# 21. S01-I08 — Autenticação da linhagem histórica do pré-processamento
+
+## 21.1. Objetivo
+
+A S01-I08 realizou a investigação final de proveniência sobre a linhagem histórica associada ao treinamento/checkpoint e à execução que produziu o mosaico histórico `C_hist`.
+
+A investigação procurou determinar se o corpus disponível permitia autenticar, de forma defensável:
+
+```text
+dados históricos
+    ↓
+pré-processamento
+    ↓
+input / target / tensor X
+    ↓
+checkpoint / job
+    ↓
+inferência
+    ↓
+composição / tiles / chunks
+    ↓
+montagem
+    ↓
+C_hist
+```
+
+A etapa foi limitada à recuperação e autenticação de evidência existente. Não foram executados novos forwards, variantes especulativas, treinamento, fine-tuning ou alterações produtivas.
+
+---
+
+## 21.2. Classificação final
+
+O resultado da investigação foi:
+
+```text
+historical_lineage = NOT_RECOVERABLE_FROM_AVAILABLE_EVIDENCE
+```
+
+Essa classificação significa que o corpus acessível não contém evidência suficiente para reconstruir e vincular, de ponta a ponta, a cadeia histórica efetivamente executada.
+
+Ela não significa que os artefatos históricos nunca tenham existido. Significa apenas que eles não foram recuperados ou não puderam ser autenticados a partir das evidências disponíveis nesta investigação.
+
+---
+
+## 21.3. Gate da forense histórica
+
+O gate final foi:
+
+```text
+HISTORICAL_FORENSICS_GATE = PASS
+```
+
+O `PASS` indica que:
+
+- os riscos grosseiros de incompatibilidade de contrato foram investigados;
+- as divergências recuperáveis foram documentadas nas S01-I06 e S01-I07;
+- a proveniência restante foi delimitada;
+- o corpus disponível foi esgotado para os objetivos definidos;
+- não foi encontrada nova evidência histórica concreta que exija outro teste causal obrigatório.
+
+Portanto, não há teste histórico adicional obrigatório derivado da evidência disponível.
+
+---
+
+## 21.4. Cópias locais e ZIPs
+
+As cópias locais e arquivos compactados examinados repetem essencialmente:
+
+```text
+notebook
+checkpoint / pesos
+```
+
+e não acrescentam os artefatos necessários para autenticar a linhagem de treinamento ou a execução histórica.
+
+Não foram recuperados, de forma autenticável:
+
+```text
+dados de treinamento originais
+targets originais
+input.tif histórico autenticado
+target.tif histórico autenticado
+tensor X original
+batches pós-DataLoader
+logs completos de treinamento
+artefatos intermediários suficientes da execução produtora de C_hist
+```
+
+Consequentemente, a existência de cópias repetidas do notebook e dos pesos não fecha a relação:
+
+```text
+notebook escrito
+    ↓
+dados realmente usados
+    ↓
+preprocessing realmente executado
+    ↓
+checkpoint produzido
+```
+
+---
+
+## 21.5. Linhagem do treinamento
+
+A S01-I08 não recuperou dados, targets, batches ou tensors históricos capazes de autenticar o contrato efetivamente utilizado no treinamento.
+
+Permanece possível comprovar estruturalmente o checkpoint e compará-lo ao notebook preservado, conforme as etapas anteriores.
+
+Entretanto, não foi possível autenticar uma cadeia contínua do tipo:
+
+```text
+dataset histórico
+    ↓
+input / target históricos
+    ↓
+DataLoader / transforms efetivos
+    ↓
+tensor entregue ao modelo
+    ↓
+checkpoint epoch=14-step=195
+```
+
+### Achado
+
+A compatibilidade estrutural e documental existente não deve ser promovida a prova de identidade do pipeline de treinamento.
+
+O notebook preservado continua sendo evidência documental relevante, mas não foi autenticado como registro completo da execução que gerou os pesos.
+
+---
+
+## 21.6. Linhagem do produto histórico C_hist
+
+Foram examinados artefatos, caches, metadados e relações de jobs disponíveis.
+
+Alguns vínculos locais:
+
+```text
+job → tile
+```
+
+puderam ser autenticados.
+
+Esses vínculos comprovam relações parciais entre determinados jobs e tiles preservados, mas nenhum conjunto de evidências disponível fecha a cadeia:
+
+```text
+job
+    ↓
+tiles/chunks
+    ↓
+mosaico intermediário
+    ↓
+warp / reprojeção / recorte / fill
+    ↓
+C_hist
+```
+
+### Achado
+
+Não foi autenticada a montagem que produziu o mosaico histórico utilizado nas análises S01-I03–I07.
+
+Assim, os jobs/tiles preservados não podem ser declarados como a cadeia causal completa de `C_hist`.
+
+---
+
+## 21.7. Diferença de grid
+
+Permanece comprovado que o produto histórico e o pipeline atual utilizam geometrias distintas.
+
+O mosaico histórico analisado possui:
+
+```text
+width  = 29803
+height = 22301
+CRS    = EPSG:3857
+pixel size ≈ 11.205882
+```
+
+enquanto a grade atual de produção utiliza passo nominal de:
+
+```text
+10 unidades
+```
+
+A S01-I08 não recuperou a etapa autenticada de montagem/reprojeção capaz de explicar exatamente essa transformação.
+
+### Achado
+
+A diferença de grid permanece uma propriedade factual dos produtos. Não há evidência suficiente para localizar sua origem exclusivamente na inferência, no mosaico, em um warp posterior, em um recorte ou em outra transformação externa.
+
+---
+
+## 21.8. Tensor histórico X
+
+Nenhum tensor histórico autenticado foi recuperado.
+
+Portanto, não foi possível definir:
+
+```text
+X_hist_authenticated
+```
+
+e, consequentemente, não foi realizada uma comparação direta:
+
+```text
+X_hist_authenticated
+versus
+X_current
+```
+
+canal a canal.
+
+Os contrafactuais executados na S01-I07 permanecem corretamente classificados como testes causais sobre o pipeline atual e não como reconstruções do tensor histórico.
+
+---
+
+## 21.9. Forward histórico pareado
+
+Como não foi recuperado um `X_hist_authenticated`, o forward pareado previsto condicionalmente para esta etapa não foi executado.
+
+Não houve novo:
+
+```text
+forward
+replay
+variante de canal
+variante de escala
+variante de interpolação
+treinamento
+fine-tuning
+```
+
+### Achado
+
+Essa ausência de execução é deliberada. Executar novos forwards sem input histórico autenticado produziria novos contrafactuais, não evidência adicional de proveniência.
+
+---
+
+## 21.10. Eventos diagnósticos históricos
+
+Os eventos principais permaneceram:
+
+```text
+ocean_core
+historical_positive_extreme
+historical_south_edge_boundary
+```
+
+Sem intermediários históricos autenticados e vinculados a `C_hist`, não foi possível localizar de forma causal e definitiva:
+
+- onde ocorreu a preservação histórica quase total do zero oceânico;
+- se o extremo positivo nasceu em `P_raw`, na composição ou depois dela;
+- em qual estágio surgiu o colapso da borda sul.
+
+As conclusões anteriores permanecem válidas:
+
+- o pipeline atual não reproduz esses fenômenos;
+- as divergências testadas na S01-I07 são insuficientes;
+- a origem histórica exata não pode ser reconstruída com o corpus disponível.
+
+---
+
+## 21.11. Menor intervalo causal remanescente
+
+Ao final da S01-I08, o menor intervalo defensável permanece:
+
+```text
+inputs/configuração histórica efetiva
+    ↓
+preparação MDT/Sentinel
+    ↓
+tensor X histórico
+    ↓
+execução efetiva do checkpoint
+    ↓
+composição/validade/tiles/chunks/repair
+    ↓
+montagem/reprojeção externa
+    ↓
+C_hist persistido
+```
+
+A S01-I08 não encontrou evidência suficiente para subdividir esse intervalo de forma causal sem especulação.
+
+---
+
+## 21.12. Evidência ausente determinante
+
+A classificação `NOT_RECOVERABLE_FROM_AVAILABLE_EVIDENCE` decorre principalmente da ausência de peças capazes de fechar a cadeia histórica, incluindo:
+
+```text
+- dados de treinamento originais autenticados;
+- targets originais autenticados;
+- input/tensor X histórico autenticado;
+- batches efetivamente entregues ao modelo;
+- logs de treinamento vinculáveis ao checkpoint;
+- lineage metadata suficiente para ligar notebook/dataset/run/checkpoint;
+- input/base/Sentinel/forward do job produtor de C_hist;
+- cadeia autenticada de tiles/chunks até C_hist;
+- manifesto/comando de montagem, warp ou reprojeção final vinculado por hash.
+```
+
+Sem esses elementos, qualquer reconstrução adicional dependeria de hipótese não verificável.
+
+---
+
+## 21.13. Preservação e neutralidade
+
+Durante a S01-I08 foram preservados:
+
+```text
+checkpoint
+S01-I06
+S01-I07
+main
+v1.0.0
+```
+
+Não houve alteração de código produtivo.
+
+Não foram executadas novas variantes de inferência.
+
+Não houve commit nem push durante a investigação.
+
+Foi criado um script de inspeção dedicado:
+
+```text
+scripts/inspect_historical_lineage.py
+```
+
+e um manifesto diagnóstico:
+
+```text
+outputs/diagnostics/S01-I08-historical-lineage/evidence_manifest.json
+```
+
+O manifesto pertence aos outputs de diagnóstico e não constitui novo input histórico.
+
+---
+
+## 21.14. Achado central da S01-I08
+
+A conclusão final é:
+
+> A linhagem histórica completa não pode ser recuperada a partir da evidência atualmente disponível. As cópias locais preservam notebook e pesos, mas não os dados, targets, tensors, logs ou intermediários necessários para autenticar a execução histórica. Vínculos parciais entre jobs e tiles existem, porém não fecham a montagem de `C_hist`.
+
+Consequentemente:
+
+```text
+historical_lineage = NOT_RECOVERABLE_FROM_AVAILABLE_EVIDENCE
+HISTORICAL_FORENSICS_GATE = PASS
+```
+
+A ausência de proveniência restante passa a ser uma limitação documentada do corpus, e não uma justificativa para continuar gerando hipóteses históricas.
+
+---
+
+## 21.15. Encerramento da S01
+
+Com a S01-I08, a investigação forense do corpus histórico disponível é encerrada.
+
+O conjunto S01 estabeleceu, em síntese:
+
+- o contrato atual de inferência foi auditado;
+- o checkpoint foi estruturalmente validado;
+- a diferença SR × baseline externo foi caracterizada quantitativa e espacialmente;
+- o artefato extremo de borda foi isolado;
+- associações geomorfológicas foram quantificadas;
+- a decomposição `T = I + R` foi analisada sob base aproximada;
+- a sensibilidade à incerteza da base foi quantificada;
+- o pipeline atual foi reproduzido de forma controlada;
+- o regime atual mostrou correções predominantemente centimétricas;
+- o regime histórico não foi reproduzido;
+- divergências históricas recuperáveis foram testadas causalmente e se mostraram insuficientes;
+- a linhagem histórica restante não pôde ser autenticada com o corpus disponível;
+- não existe teste histórico adicional obrigatório sustentado por nova evidência concreta.
+
+A S01 termina, portanto, com a forense histórica formalmente encerrada.
+
+---
+
+# 22. Limitações científicas atuais
 
 Os resultados deste documento devem ser interpretados sob as seguintes limitações:
 
@@ -2622,10 +3003,18 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 29. A origem exata do MDT pré-inferência histórico e seus transforms permanecem não autenticados.
 30. A ausência de artefatos intermediários historicamente vinculados impede autenticar o tensor exato que alimentou o checkpoint na execução histórica.
 
+31. A S01-I08 não recuperou dados, targets, batches ou tensors históricos autenticados capazes de fechar a linhagem de treinamento.
+32. As cópias locais/ZIP examinadas repetem notebook e pesos, mas não acrescentam os artefatos necessários para provar a execução histórica.
+33. Alguns vínculos `job → tile` foram autenticados, porém nenhuma cadeia disponível fecha `job → montagem → C_hist`.
+34. A origem exata da diferença de grid do `C_hist` permanece não autenticada.
+35. Como não existe `X_hist_authenticated`, não foi executado forward histórico pareado na S01-I08.
+36. A classificação final da linhagem histórica é `NOT_RECOVERABLE_FROM_AVAILABLE_EVIDENCE`; essa limitação deve ser preservada em interpretações futuras dos resultados históricos.
+
+
 
 ---
 
-# 22. Estado das etapas documentadas
+# 23. Estado das etapas documentadas
 
 | Etapa | Estado | Resultado principal |
 |---|---|---|
@@ -2638,10 +3027,11 @@ Os resultados deste documento devem ser interpretados sob as seguintes limitaç�
 | S01-I05 | concluída | proveniência permaneceu approximate; robustez de R>I quantificada e pequenas incertezas métricas descartadas como explicação do artefato extremo |
 | S01-I06 | concluída | replay exato do pipeline atual mostra correções centimétricas, fechamento/determinismo validados e não reprodução dos regimes/extremos históricos |
 | S01-I07 | concluída | primeira divergência localizada na aquisição/preparação do MDT; polaridade do canal 7, escala espectral e interpolação testadas e insuficientes para explicar o gap; causa histórica exata permanece não autenticada |
+| S01-I08 | concluída | linhagem histórica classificada como `NOT_RECOVERABLE_FROM_AVAILABLE_EVIDENCE`; vínculos job→tile parciais não fecham `C_hist`; `HISTORICAL_FORENSICS_GATE = PASS` e forense do corpus encerrada |
 
 ---
 
-# 23. Arquivos de evidência associados
+# 24. Arquivos de evidência associados
 
 Principais relatórios e produtos produzidos durante as análises:
 
@@ -2653,6 +3043,9 @@ docs/V1_1_S01_GEOMORPHIC_DIAGNOSTICS.md
 docs/V1_1_S01_DECOMPOSITION_DIAGNOSTICS.md
 docs/V1_1_S01_BASE_SENSITIVITY.md
 docs/V1_1_S01_CONTROLLED_REPLAY.md
+docs/V1_1_S01_HISTORICAL_DIVERGENCE.md
+docs/V1_1_S01_HISTORICAL_LINEAGE.md
+scripts/inspect_historical_lineage.py
 
 outputs/diagnostics/S01-I03b-fathom/diagnosis.json
 outputs/diagnostics/S01-I03b-fathom/diagnosis.md
@@ -2675,10 +3068,12 @@ outputs/diagnostics/S01-I05-fathom/base_provenance_and_sensitivity.md
 outputs/diagnostics/S01-I06-controlled-replay/controlled_replay.json
 outputs/diagnostics/S01-I06-controlled-replay/controlled_replay.md
 outputs/diagnostics/S01-I06-controlled-replay/replay_manifest.json
+
+outputs/diagnostics/S01-I08-historical-lineage/evidence_manifest.json
 ```
 
 Os outputs reais de diagnóstico devem permanecer fora do versionamento Git.
 
 ---
 
-_Documento consolidado até S01-I07._
+_Documento consolidado até S01-I08. A forense histórica do corpus disponível foi encerrada com `HISTORICAL_FORENSICS_GATE = PASS`._
