@@ -584,7 +584,7 @@ def test_full_synthetic_current_pipeline_capture_none_invariance_partial_edges(
     assert any(r["shape"][-1] < 12 or r["shape"][-2] < 12 for r in obs.forward_records)
     assert obs.pending is None
     assert obs.max_forward_pixels <= 12 * 12
-    assert obs.chunk_records[0]["tile_plan"]["config"]["merge_strategy"] == "feather"
+    assert obs.chunk_records[0]["tile_plan"]["config"]["merge_strategy"] == "cosine_feather"
 
 
 def test_observer_defaults_are_none() -> None:

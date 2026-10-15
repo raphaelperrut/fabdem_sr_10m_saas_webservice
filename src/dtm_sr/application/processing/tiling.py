@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
+from math import cos, pi
 from types import MappingProxyType
 from typing import Any
 
@@ -25,6 +26,7 @@ class TileMergeStrategy(StrEnum):
     CROP_OVERLAP = "crop_overlap"
     AVERAGE = "average"
     FEATHER = "feather"
+    COSINE_FEATHER = "cosine_feather"
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,7 +35,7 @@ class TilePlannerConfig:
 
     tile_size: int = DEFAULT_TILE_SIZE
     overlap: int = DEFAULT_TILE_OVERLAP
-    merge_strategy: TileMergeStrategy = TileMergeStrategy.FEATHER
+    merge_strategy: TileMergeStrategy = TileMergeStrategy.COSINE_FEATHER
     max_tile_memory_mb: float | None = DEFAULT_MAX_TILE_MEMORY_MB
     bytes_per_value: int = DEFAULT_TILE_BYTES_PER_VALUE
 
@@ -255,6 +257,7 @@ class TiledSuperResolutionRunner:
             TileMergeStrategy.CROP_OVERLAP,
             TileMergeStrategy.AVERAGE,
             TileMergeStrategy.FEATHER,
+            TileMergeStrategy.COSINE_FEATHER,
         }:  # pragma: no cover - protected by enum normalization.
             raise _invalid_tiling(
                 "Unsupported tile merge strategy.",
@@ -381,12 +384,13 @@ def _merge_tile_output(
         _merge_average_tile_output(merged, counts, tile_values, window)
         return
 
-    if strategy is TileMergeStrategy.FEATHER:
+    if strategy in {TileMergeStrategy.FEATHER, TileMergeStrategy.COSINE_FEATHER}:
         _merge_feather_tile_output(
             merged,
             counts,
             tile_values,
             window,
+            cosine=strategy is TileMergeStrategy.COSINE_FEATHER,
         )
         return
     raise _invalid_tiling(
@@ -426,40 +430,55 @@ def _merge_feather_tile_output(
     weights: list[list[float]],
     tile_values: ModelGrid,
     window: TileWindow,
+    *,
+    cosine: bool = False,
 ) -> None:
-    for tile_row, output_row in enumerate(
-        range(
-            window.input_row_start,
-            window.input_row_end,
-        )
-    ):
-        row_weight = _axis_feather_weight(
-            position=output_row,
-            input_start=window.input_row_start,
-            input_end=window.input_row_end,
-            core_start=window.core_row_start,
-            core_end=window.core_row_end,
-        )
-
-        for tile_col, output_col in enumerate(
-            range(
-                window.input_col_start,
-                window.input_col_end,
-            )
-        ):
-            col_weight = _axis_feather_weight(
-                position=output_col,
-                input_start=window.input_col_start,
-                input_end=window.input_col_end,
-                core_start=window.core_col_start,
-                core_end=window.core_col_end,
-            )
-
+    # Geometry-only axis weights, evaluated once per tile. Keep FEATHER linear
+    # for frozen baseline replay and explicit backward compatibility.
+    row_weights = _axis_merge_weights(
+        window.input_row_start,
+        window.input_row_end,
+        window.core_row_start,
+        window.core_row_end,
+        cosine=cosine,
+    )
+    col_weights = _axis_merge_weights(
+        window.input_col_start,
+        window.input_col_end,
+        window.core_col_start,
+        window.core_col_end,
+        cosine=cosine,
+    )
+    for tile_row, output_row in enumerate(range(window.input_row_start, window.input_row_end)):
+        row_weight = row_weights[tile_row]
+        for tile_col, output_col in enumerate(range(window.input_col_start, window.input_col_end)):
+            col_weight = col_weights[tile_col]
             weight = row_weight * col_weight
-
             merged[output_row][output_col] += tile_values[tile_row][tile_col] * weight
-
             weights[output_row][output_col] += weight
+
+
+def _axis_merge_weights(
+    input_start: int,
+    input_end: int,
+    core_start: int,
+    core_end: int,
+    *,
+    cosine: bool,
+) -> tuple[float, ...]:
+    weights = tuple(
+        _axis_feather_weight(
+            position=p,
+            input_start=input_start,
+            input_end=input_end,
+            core_start=core_start,
+            core_end=core_end,
+        )
+        for p in range(input_start, input_end)
+    )
+    if not cosine:
+        return weights
+    return tuple((1.0 - cos(pi * weight)) / 2.0 for weight in weights)
 
 
 def _axis_feather_weight(

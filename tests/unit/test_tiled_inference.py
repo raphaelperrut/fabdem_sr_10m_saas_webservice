@@ -96,11 +96,11 @@ def test_tile_planner_covers_full_extent() -> None:
     assert plan.estimated_max_tile_memory_bytes > 0
 
 
-def test_default_tiling_uses_feather_and_32_pixel_overlap() -> None:
+def test_default_tiling_uses_cosine_feather_and_32_pixel_overlap() -> None:
     config = TilePlannerConfig()
 
     assert config.overlap == 32
-    assert config.merge_strategy is TileMergeStrategy.FEATHER
+    assert config.merge_strategy is TileMergeStrategy.COSINE_FEATHER
 
 
 def test_tile_merge_preserves_shape() -> None:
