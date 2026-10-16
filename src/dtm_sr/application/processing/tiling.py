@@ -5,12 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
-from math import cos, pi
+from math import cos, isfinite, pi
 from types import MappingProxyType
 from typing import Any
 
 from dtm_sr.application.errors import ApplicationError, ApplicationErrorCode
 from dtm_sr.application.ports import ModelGrid, ModelInput, ModelOutput, SuperResolutionModel
+from dtm_sr.application.processing.residual_acceptance import (
+    accepts_residual_contribution,
+    is_absolute_dem_output,
+)
 from dtm_sr.domain import GridSpec
 from dtm_sr.domain.geospatial import AffineTransform
 
@@ -249,9 +253,14 @@ class TiledSuperResolutionRunner:
         correlation_id: str | None = None,
         on_tile_completed: TileProgressCallback | None = None,
         should_cancel: CancellationCheck | None = None,
+        max_abs_residual_m: float | None = None,
     ) -> TiledInferenceResult:
         """Run tiled inference and merge tile outputs into the original grid."""
         plan = self._planner.plan_for_input(model_input)
+        if max_abs_residual_m is not None and (
+            not isfinite(max_abs_residual_m) or max_abs_residual_m <= 0
+        ):
+            raise _invalid_tiling("Residual guard must be finite and positive.", {})
         logs: list[TiledInferenceLogEvent] = []
         if plan.config.merge_strategy not in {
             TileMergeStrategy.CROP_OVERLAP,
@@ -269,6 +278,8 @@ class TiledSuperResolutionRunner:
         output_metadata: dict[str, Any] = {}
         model_id = "unknown"
         model_version = "unknown"
+        raw_rejected_contributions = 0
+        residual_guard_applied = False
         for window in plan.windows:
             _raise_if_canceled(should_cancel, job_id, correlation_id)
             logs.append(_log_event("tile_started", window, job_id, correlation_id))
@@ -278,12 +289,15 @@ class TiledSuperResolutionRunner:
                 model_id = tile_output.model_id
                 model_version = tile_output.model_version
                 output_metadata.update(dict(tile_output.metadata))
-                _merge_tile_output(
+                guard = max_abs_residual_m if not is_absolute_dem_output(tile_output) else None
+                residual_guard_applied |= guard is not None
+                raw_rejected_contributions += _merge_tile_output(
                     merged,
                     counts,
                     _to_float_grid(tile_output.values),
                     window,
                     plan.config.merge_strategy,
+                    max_abs_residual_m=guard,
                 )
             except Exception as exc:
                 logs.append(
@@ -301,7 +315,10 @@ class TiledSuperResolutionRunner:
                 on_tile_completed(window.index + 1, plan.tile_count, window)
             _raise_if_canceled(should_cancel, job_id, correlation_id)
 
-        values = _finalize_merge(merged, counts)
+        no_accepted_prediction = sum(count == 0 for row in counts for count in row)
+        # The completed TilePlan covers the full extent geometrically. A zero
+        # accepted sum here is model abstention, not a missing/invalid DEM pixel.
+        values = _finalize_merge(merged, counts, empty_as_zero=residual_guard_applied)
         metadata = {
             **output_metadata,
             "runner": "tiled",
@@ -310,6 +327,12 @@ class TiledSuperResolutionRunner:
             "overlap": plan.config.overlap,
             "merge_strategy": plan.config.merge_strategy.value,
             "estimated_max_tile_memory_bytes": plan.estimated_max_tile_memory_bytes,
+            "residual_contribution_policy": (
+                "PREMERGE_DROP_PLUS_POST" if residual_guard_applied else "LEGACY_UNGUARDED_MERGE"
+            ),
+            "max_abs_residual_m": max_abs_residual_m if residual_guard_applied else None,
+            "raw_rejected_contributions": raw_rejected_contributions,
+            "NO_ACCEPTED_MODEL_PREDICTION": no_accepted_prediction,
         }
         return TiledInferenceResult(
             output=ModelOutput(
@@ -376,23 +399,27 @@ def _merge_tile_output(
     tile_values: ModelGrid,
     window: TileWindow,
     strategy: TileMergeStrategy,
-) -> None:
+    *,
+    max_abs_residual_m: float | None = None,
+) -> int:
     if strategy is TileMergeStrategy.CROP_OVERLAP:
-        _merge_core_tile_output(merged, counts, tile_values, window)
-        return
+        return _merge_core_tile_output(
+            merged, counts, tile_values, window, max_abs_residual_m=max_abs_residual_m
+        )
     if strategy is TileMergeStrategy.AVERAGE:
-        _merge_average_tile_output(merged, counts, tile_values, window)
-        return
+        return _merge_average_tile_output(
+            merged, counts, tile_values, window, max_abs_residual_m=max_abs_residual_m
+        )
 
     if strategy in {TileMergeStrategy.FEATHER, TileMergeStrategy.COSINE_FEATHER}:
-        _merge_feather_tile_output(
+        return _merge_feather_tile_output(
             merged,
             counts,
             tile_values,
             window,
             cosine=strategy is TileMergeStrategy.COSINE_FEATHER,
+            max_abs_residual_m=max_abs_residual_m,
         )
-        return
     raise _invalid_tiling(
         "Unsupported tile merge strategy.",
         {"merge_strategy": strategy.value},
@@ -404,13 +431,23 @@ def _merge_core_tile_output(
     counts: list[list[float]],
     tile_values: ModelGrid,
     window: TileWindow,
-) -> None:
+    *,
+    max_abs_residual_m: float | None = None,
+) -> int:
+    rejected = 0
     for output_row in range(window.core_row_start, window.core_row_end):
         tile_row = window.core_row_offset + (output_row - window.core_row_start)
         for output_col in range(window.core_col_start, window.core_col_end):
             tile_col = window.core_col_offset + (output_col - window.core_col_start)
-            merged[output_row][output_col] = tile_values[tile_row][tile_col]
+            value = tile_values[tile_row][tile_col]
+            if max_abs_residual_m is not None and not accepts_residual_contribution(
+                value, max_abs_residual_m
+            ):
+                rejected += 1
+                continue
+            merged[output_row][output_col] = value
             counts[output_row][output_col] += 1
+    return rejected
 
 
 def _merge_average_tile_output(
@@ -418,11 +455,21 @@ def _merge_average_tile_output(
     counts: list[list[float]],
     tile_values: ModelGrid,
     window: TileWindow,
-) -> None:
+    *,
+    max_abs_residual_m: float | None = None,
+) -> int:
+    rejected = 0
     for tile_row, output_row in enumerate(range(window.input_row_start, window.input_row_end)):
         for tile_col, output_col in enumerate(range(window.input_col_start, window.input_col_end)):
-            merged[output_row][output_col] += tile_values[tile_row][tile_col]
+            value = tile_values[tile_row][tile_col]
+            if max_abs_residual_m is not None and not accepts_residual_contribution(
+                value, max_abs_residual_m
+            ):
+                rejected += 1
+                continue
+            merged[output_row][output_col] += value
             counts[output_row][output_col] += 1
+    return rejected
 
 
 def _merge_feather_tile_output(
@@ -432,7 +479,9 @@ def _merge_feather_tile_output(
     window: TileWindow,
     *,
     cosine: bool = False,
-) -> None:
+    max_abs_residual_m: float | None = None,
+) -> int:
+    rejected = 0
     # Geometry-only axis weights, evaluated once per tile. Keep FEATHER linear
     # for frozen baseline replay and explicit backward compatibility.
     row_weights = _axis_merge_weights(
@@ -452,10 +501,17 @@ def _merge_feather_tile_output(
     for tile_row, output_row in enumerate(range(window.input_row_start, window.input_row_end)):
         row_weight = row_weights[tile_row]
         for tile_col, output_col in enumerate(range(window.input_col_start, window.input_col_end)):
+            value = tile_values[tile_row][tile_col]
+            if max_abs_residual_m is not None and not accepts_residual_contribution(
+                value, max_abs_residual_m
+            ):
+                rejected += 1
+                continue
             col_weight = col_weights[tile_col]
             weight = row_weight * col_weight
-            merged[output_row][output_col] += tile_values[tile_row][tile_col] * weight
+            merged[output_row][output_col] += value * weight
             weights[output_row][output_col] += weight
+    return rejected
 
 
 def _axis_merge_weights(
@@ -508,13 +564,18 @@ def _axis_feather_weight(
     return float(input_end - 1 - position) / float(overlap - 1)
 
 
-def _finalize_merge(merged: list[list[float]], counts: list[list[float]]) -> ModelGrid:
+def _finalize_merge(
+    merged: list[list[float]], counts: list[list[float]], *, empty_as_zero: bool = False
+) -> ModelGrid:
     rows: list[tuple[float, ...]] = []
     for row_index, row in enumerate(merged):
         output_row: list[float] = []
         for col_index, value in enumerate(row):
             count = counts[row_index][col_index]
             if count <= 0:
+                if empty_as_zero and count == 0:
+                    output_row.append(0.0)
+                    continue
                 raise _invalid_tiling(
                     "Tile merge did not cover the full output extent.",
                     {"row": row_index, "col": col_index},

@@ -27,6 +27,11 @@ from dtm_sr.application.processing import (
     TiledInferenceResult,
     TiledSuperResolutionRunner,
 )
+from dtm_sr.application.processing.residual_acceptance import (
+    DEFAULT_MAX_ABS_RESIDUAL_M,
+    accepts_residual_contribution,
+    is_absolute_dem_output,
+)
 from dtm_sr.application.qa import GeneratedQAReports, QAReportBuilder, QAReportRequest
 from dtm_sr.application.validation import (
     OutputValidationReport,
@@ -122,7 +127,7 @@ class RealPipelineExecutionConfig:
     dem_vertical_scale: float = 1.0
     dem_zero_is_nodata: bool = False
     output_precision_decimals: int = 2
-    max_abs_residual_m: float = 50.0
+    max_abs_residual_m: float = DEFAULT_MAX_ABS_RESIDUAL_M
 
     def __post_init__(self) -> None:
         if self.temporal_start > self.temporal_end:
@@ -291,6 +296,7 @@ class RealPipelineExecutor:
 
         tiled_result = self._tiled_runner.predict(
             ModelInput.from_stack(stack),
+            max_abs_residual_m=execution_config.max_abs_residual_m,
             job_id=request.job_id,
             correlation_id=request.correlation_id,
             on_tile_completed=(
@@ -459,7 +465,7 @@ def finalize_residual_model_output(
     stack: InputStack,
     raw_output: ModelOutput,
     output_precision_decimals: int = 2,
-    max_abs_residual_m: float = 50.0,
+    max_abs_residual_m: float = DEFAULT_MAX_ABS_RESIDUAL_M,
     diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
 ) -> ModelOutput:
     """Convert model residual output into a final DEM in meters.
@@ -502,7 +508,7 @@ def finalize_residual_model_output(
                 continue
             correction = float(residual_value)
             rejected = False
-            if not math.isfinite(correction) or abs(correction) > max_abs_residual_m:
+            if not accepts_residual_contribution(correction, max_abs_residual_m):
                 correction = 0.0
                 rejected_residual_count += 1
                 rejected = True
@@ -570,10 +576,7 @@ def finalize_residual_model_output(
 
 
 def _is_absolute_dem_output(output: ModelOutput) -> bool:
-    explicit_semantics = str(output.metadata.get("output_semantics", "")).lower()
-    if explicit_semantics in {"absolute_dem_meters", "dem_meters", "absolute_dem"}:
-        return True
-    return output.model_id.startswith("fake-")
+    return is_absolute_dem_output(output)
 
 
 def _stack_channel_values(stack: InputStack, channel_name: str) -> tuple[tuple[float, ...], ...]:
