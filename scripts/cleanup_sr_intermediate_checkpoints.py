@@ -60,10 +60,10 @@ def verify_records(value, tombstones=None, checked=None):
     return checked
 
 
-def authenticate(tombstones=None, full=True):
+def authenticate(tombstones=None, full=True, expected_head=HEAD):
     import train_sr_proxy_m1 as m1
 
-    require(c.git("rev-parse", "HEAD") == HEAD, "BLOCKED_CONTRACT_MISMATCH: HEAD")
+    require(c.git("rev-parse", "HEAD") == expected_head, "BLOCKED_CONTRACT_MISMATCH: HEAD")
     require(c.git("branch", "--show-current") == "feature/hydrology-sr-v1.1", "branch")
     for ref in ("main", "origin/main", "v1.0.0^{}"):
         require(c.git("rev-parse", ref) == m1.design.PROTECTED, f"protected ref {ref}")
@@ -99,7 +99,7 @@ def authenticate(tombstones=None, full=True):
         "old EVAL consumption",
     )
     return {
-        "HEAD": HEAD,
+        "HEAD": expected_head,
         "fixed_identities": [identity(p) for p in fixed],
         "historical_manifest_records_checked": len(checked),
         "authorized_missing_historical_states": sum(

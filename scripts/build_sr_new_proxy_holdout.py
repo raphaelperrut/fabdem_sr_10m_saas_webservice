@@ -27,6 +27,7 @@ from shapely.ops import transform as geometry_transform
 
 import build_sr_proxy_corpus as corpus
 import cleanup_sr_intermediate_checkpoints as cleanup
+from fathom_values import FathomValues, convert_fathom_raw_to_meters
 
 ROOT, BASE, HEAD = cleanup.ROOT, cleanup.BASE, cleanup.HEAD
 OUTPUT = BASE / "run02"
@@ -683,9 +684,13 @@ def phase_sentinel(out):
         write(out / "decision.json", decision("BLOCKED_INSUFFICIENT_DISK"))
 
 
-def mechanical_arrays(raw, dem_valid, spectral_raw, transform, crs):
+def mechanical_arrays(
+    raw, dem_valid, spectral_raw, transform, crs, *, nodata=None, scales=(1.0,), offsets=(0.0,)
+):
     """Frozen operators; returns arrays + mechanical identity only, no scores."""
-    target, dem_valid = corpus.i08.native_meters(raw, dem_valid)
+    data = raw if isinstance(raw, FathomValues) else FathomValues(raw, dem_valid)
+    converted = convert_fathom_raw_to_meters(data, nodata=nodata, scales=scales, offsets=offsets)
+    target, dem_valid = converted.values, converted.valid
     coarse, coarse_valid = corpus.i08.degrade3(target, dem_valid)
     base, valid = corpus.i08.bilinear_base(coarse, coarse_valid, transform, crs, target.shape)
     reflectance = [np.asarray(a, dtype=np.float32) * np.float32(0.0001) for a in spectral_raw]
@@ -714,6 +719,9 @@ def mechanical_arrays(raw, dem_valid, spectral_raw, transform, crs):
         "shape": list(target.shape),
         "channel_order": CHANNELS,
         "finitude": True,
+        "FATHOM_SCALE_FACTOR": 0.01,
+        "FATHOM_SCALE_APPLICATION_COUNT": converted.application_count,
+        "FATHOM_VALUE_DOMAIN": converted.domain,
         "channel7_valid_pixels": int(dem_valid.sum()),
         "channel7_invalid_pixels": int((~dem_valid).sum()),
     }
@@ -836,6 +844,9 @@ def phase_build(out):
                 spectral,
                 transform,
                 ds.crs,
+                nodata=ds.nodata,
+                scales=ds.scales,
+                offsets=ds.offsets,
             )
             folder = out / "shards" / b["qualified_id"].split(":")[-1]
             folder.mkdir()
@@ -845,6 +856,9 @@ def phase_build(out):
                 "shape": list(arrays["proxy_valid"].shape),
                 "channel_order": CHANNELS,
                 "warps": warp_records,
+                "FATHOM_SCALE_FACTOR": 0.01,
+                "FATHOM_SCALE_APPLICATION_COUNT": 1,
+                "FATHOM_VALUE_DOMAIN": "METERS",
             }
             write(folder / "grid.json", grid)
             records.append(

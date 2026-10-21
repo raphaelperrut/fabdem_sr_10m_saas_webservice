@@ -31,6 +31,8 @@ from rasterio.warp import reproject  # noqa: E402
 from rasterio.windows import Window  # noqa: E402
 from rasterio.windows import bounds as window_bounds  # noqa: E402
 
+from fathom_values import FathomValues, convert_fathom_raw_to_meters  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "outputs/diagnostics/S02-I08-model-retraining-design"
 SOURCE = Path("D:/teste_fathom_SR/insumos/mosaico_fathom_30m_3857.tif")
@@ -122,11 +124,9 @@ def validate_grid(transform, shape):
 
 
 def native_meters(raw, valid):
-    """Production numeric source contract only; no datum or resampling."""
-    x = np.asarray(raw, dtype=np.float32)
-    mask = np.asarray(valid, dtype=bool) & np.isfinite(x)
-    target = np.round(x * 0.01, decimals=2).astype(np.float32)
-    return np.where(mask, target, np.nan), mask
+    """Canonical Fathom conversion for reconstructions; sealed I09 bytes stay fixed."""
+    converted = convert_fathom_raw_to_meters(FathomValues(raw, valid))
+    return converted.values, converted.valid
 
 
 def degrade3(target, valid):
