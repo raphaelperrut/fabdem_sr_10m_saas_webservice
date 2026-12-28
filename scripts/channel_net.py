@@ -19,6 +19,7 @@ from scipy import ndimage as ndi
 import condition_fathom_breach as c
 
 BC25 = c.OUT / "referencia_ibge/bc25_sc_completa/bc25_sc.gpkg"
+BC25_RJ = c.OUT / "referencia_ibge/bc25_rj/bc25_rj.gpkg"
 BC100 = c.OUT / "referencia_ibge/bc100_go_df/bc100_godf.gpkg"
 # Faixa usada em cada dominio (oeste, leste): regiao a leste de 650 km fica para validacao.
 TRAIN = {
@@ -29,6 +30,11 @@ TRAIN = {
 # Relevo do Centro-Oeste, longe das folhas de teste; so entra quando pedido (--goias).
 GOIAS = {k: c.DOMAINS[k][::2] for k in ("treino_go_oeste", "treino_go_leste")}
 GOIAS["treino_go_sul"] = (452000, 485000)  # o leste valida os limiares
+# Relevos mais variados (--more). As folhas reservadas ficam a mais de 100 km destas.
+MORE = {
+    k: c.DOMAINS[k][::2]
+    for k in ("treino_rj_norte", "treino_rj_serra", "treino_go_centro", "treino_go_norte")
+}
 WIDTH_M = 12.0
 BASE = 24
 
@@ -74,13 +80,14 @@ def sources(domain, s2):
 
 
 def labels(domain):
-    """Distancia em metros ao eixo da BC25."""
+    """Distancia em metros ao eixo da base do IBGE que cobre o dominio."""
+    base = BC25_RJ if "_rj_" in domain else BC100 if "_go_" in domain else BC25
     box = c.use(domain)
     tr, shape = c.grid(box)
     lon, lat = transform(
         f"EPSG:{c.AREA['epsg']}", "EPSG:4674", [box[0], box[2]] * 2, [box[1]] * 2 + [box[3]] * 2
     )
-    lines = c.reference(BC100 if domain in GOIAS else BC25)[0]
+    lines = c.reference(base)[0]
     lines = lines[sh.intersects(lines, sh.box(min(lon), min(lat), max(lon), max(lat)))]
     xy = sh.get_coordinates(lines)
     x, y = transform("EPSG:4674", f"EPSG:{c.AREA['epsg']}", xy[:, 0], xy[:, 1])
@@ -126,7 +133,7 @@ def build_net(channels=7):
     return Net()
 
 
-def train(minutes, name, areas, seed=0, s2=False):
+def train(minutes, name, areas, seed=0, s2=False, init=None):
     import torch
 
     torch.manual_seed(seed)
@@ -153,6 +160,8 @@ def train(minutes, name, areas, seed=0, s2=False):
     prob /= prob.sum()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     net = build_net(10 if s2 else 7).to(dev)
+    if init:
+        net.load_state_dict(torch.load(c.OUT / f"modelo_canal/{init}.pt", weights_only=True))
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-4)
     # Precisao simples de proposito: nesta GPU (T1000) a mista ficou cinco vezes mais lenta.
     torch.backends.cudnn.benchmark = True
@@ -213,12 +222,22 @@ def train(minutes, name, areas, seed=0, s2=False):
                 torch.save(net.state_dict(), c.OUT / f"modelo_canal/{name}.pt")
 
 
-def predict(domain, name, s2=False):
+def predict(domain, name, s2=False, models=None):
+    """``models``: media de varios modelos, cada um tambem com o relevo espelhado."""
     import torch
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    net = build_net(10 if s2 else 7).to(dev).eval()
-    net.load_state_dict(torch.load(c.OUT / f"modelo_canal/{name}.pt", weights_only=True))
+    nets = []
+    for m in models or [name]:
+        net = build_net(10 if s2 else 7).to(dev).eval()
+        net.load_state_dict(torch.load(c.OUT / f"modelo_canal/{m}.pt", weights_only=True))
+        nets.append(net)
+    flips = ((), (2,), (3,), (2, 3)) if models else ((),)
+
+    def chance(t):
+        out = [torch.sigmoid(n(t.flip(f))).flip([i - 1 for i in f]) for n in nets for f in flips]
+        return torch.stack(out).mean(0).cpu().numpy()
+
     x = np.concatenate(sources(domain, s2)) if s2 else sources(domain, s2)[0]
     h, w = x.shape[1:]
     size, edge = 512, 64
@@ -230,7 +249,7 @@ def predict(domain, name, s2=False):
             row = [pad[:, r : r + size, k : k + size] for k in range(0, w, inner)]
             for i in range(0, len(row), 6):
                 t = torch.from_numpy(np.stack(row[i : i + 6]).astype("f4")).to(dev)
-                p = torch.sigmoid(net(t)).cpu().numpy()
+                p = chance(t)
                 for j, q in enumerate(p):
                     k = (i + j) * inner
                     part = q[edge:-edge, edge:-edge][: h - r, : w - k]
@@ -247,23 +266,27 @@ def main():
     ap.add_argument("--name", default="canal_v1")
     ap.add_argument("--minutes", type=float, default=20)
     ap.add_argument("--goias", action="store_true")
+    ap.add_argument("--more", action="store_true")
+    ap.add_argument("--init")
+    ap.add_argument("--models", nargs="+")
     ap.add_argument("--s2", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     (c.OUT / "modelo_canal").mkdir(exist_ok=True)
     if a.stage == "train":
-        train(a.minutes, a.name, TRAIN | GOIAS if a.goias else TRAIN, a.seed, a.s2)
+        areas = TRAIN | (GOIAS if a.goias else {}) | (MORE if a.more else {})
+        train(a.minutes, a.name, areas, a.seed, a.s2, a.init)
         return
     for domain in a.domains:
         if a.stage == "prep":
             np.save(folder(domain) / "x.npy", features(domain))
-            if domain in TRAIN | GOIAS:
+            if domain in TRAIN | GOIAS | MORE:
                 np.save(folder(domain) / "d.npy", labels(domain))
             print(domain, "pronto", flush=True)
         elif a.stage == "prep_s2":
             np.save(folder(domain) / "s2.npy", imagery(domain))
         else:
-            predict(domain, a.name, a.s2)
+            predict(domain, a.name, a.s2, a.models)
 
 
 if __name__ == "__main__":

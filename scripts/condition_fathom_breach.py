@@ -53,6 +53,13 @@ AREAS |= {
     "treino_go_sul": {"epsg": 32722, "fathom": OUT / "treino_go_sul/fathom_30m_4326.tif"},
     "treino_go_leste": {"epsg": 32723, "fathom": OUT / "treino_go_leste/fathom_30m_4326.tif"},
 }
+# Relevos variados para o terceiro treino.
+AREAS |= {
+    "treino_rj_norte": {"epsg": 32724, "fathom": OUT / "treino_rj_norte/fathom_30m_4326.tif"},
+    "treino_rj_serra": {"epsg": 32723, "fathom": OUT / "treino_rj_serra/fathom_30m_4326.tif"},
+    "treino_go_centro": {"epsg": 32722, "fathom": OUT / "treino_go_centro/fathom_30m_4326.tif"},
+    "treino_go_norte": {"epsg": 32723, "fathom": OUT / "treino_go_norte/fathom_30m_4326.tif"},
+}
 # Reservadas para a confirmacao final: nao olhar resultado nelas antes de congelar o metodo.
 AREAS |= {
     "reserva_rj": {"epsg": 32723, "fathom": OUT / "reserva_rj/fathom_30m_4326.tif"},
@@ -78,6 +85,10 @@ DOMAINS |= {
     "treino_go_oeste": (543000, 8187000, 596000, 8242000),
     "treino_go_sul": (452000, 8048000, 500000, 8104000),
     "treino_go_leste": (206000, 8124000, 255000, 8180000),
+    "treino_rj_norte": (195000, 7570000, 246000, 7620000),
+    "treino_rj_serra": (732000, 7515000, 783000, 7565000),
+    "treino_go_centro": (654000, 8054000, 702000, 8103000),
+    "treino_go_norte": (220000, 8385000, 268000, 8440000),
     "reserva_rj": (539000, 7499000, 590000, 7552000),
     "reserva_go": (595000, 8301000, 647000, 8354000),
 }
