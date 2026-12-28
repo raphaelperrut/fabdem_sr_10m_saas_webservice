@@ -246,7 +246,7 @@ def final(zone):
     # Os tiles originais do Fathom valem mais que o mosaico reamostrado.
     domain = f"{domain}_n" if f"{domain}_n" in c.DOMAINS else domain
     box = c.use(domain)
-    folder = c.OUT / "entrega_v2" / zone
+    folder = c.OUT / "entrega_v3" / zone
     folder.mkdir(parents=True, exist_ok=True)
     cells, dest, _, z = stream_cells(domain, f["arm"], f["area_minima_ha"], tau=f["tau"])
     dem, cut = descend(c.parent("gauss1.5", box), cells, dest, z)
