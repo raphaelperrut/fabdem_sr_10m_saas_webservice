@@ -75,9 +75,7 @@ def main():
         count = np.zeros(shape, "u1")
         for item in found:
             with ThreadPoolExecutor(5) as pool:
-                jobs = [
-                    pool.submit(band, item["assets"][b]["href"], b, box, epsg) for b in BANDS
-                ]
+                jobs = [pool.submit(band, item["assets"][b]["href"], b, box, epsg) for b in BANDS]
                 got = [j.result() for j in jobs]
             g, r, n, s = (x.astype("f4") for x in got[:4])
             ok = ~np.isin(got[4], BAD) & (g > 0) & (r > 0) & (n > 0) & (s > 0)

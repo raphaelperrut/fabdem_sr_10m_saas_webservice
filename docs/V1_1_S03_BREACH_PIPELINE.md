@@ -72,32 +72,46 @@ Em 10 ha a rede sai densa demais para este relevo suave (7.121 km), com linhas p
 
 ## Drenagem sem rede de apoio: canais aprendidos no relevo
 
-Objetivo: melhorar onde não há rede vetorial. Uma U-Net pequena (`scripts/channel_net.py`) vê só derivadas do Fathom e estima a probabilidade de canal. Treino com BC25 em SC e BC100 em GO; aplicação sem nenhuma linha vetorial.
+Objetivo: melhorar onde não há rede vetorial. Uma U-Net pequena (`scripts/channel_net.py`) vê só derivadas do Fathom e estima a probabilidade de canal. Treino com BC25 em SC e RJ e BC100 em GO; aplicação sem nenhuma linha vetorial.
 
-Produto congelado (`FINAL` em `scripts/condition_fathom_breach.py`): braço `GAU_CALHA20`, que rebaixa o `GAU_BREACH` em 20 m vezes a probabilidade e só preenche; poda das ramificações com `tau` 0,4; área mínima de 2 ha; afluentes colados ao rio maior são unidos a ele. Rebaixamento e `tau` foram escolhidos em SC leste e Goiás sul, fora das áreas abaixo.
+Produto congelado (`FINAL` e `CANAL` em `scripts/condition_fathom_breach.py`): braço `ROTM2`. `scripts/route_channels.py` escoa cada célula por inundação a partir das saídas, sobre o relevo suavizado menos 20 m vezes a probabilidade de canal; a probabilidade é a média de dois modelos (`canal_v2` e `canal_v4`). Poda com `tau` 0,45 e área mínima de 2 ha. Tudo foi escolhido em SC leste e Goiás sul.
 
-F1 a 25 m / 50 m:
+### Confirmação em folhas reservadas
 
-| Área | Régua | Bicúbica, corte fixo | Produto novo |
-|---|---|---:|---:|
-| Pirenópolis | BC100 | 0,583 / 0,774 (10 ha) | 0,613 / 0,803 |
-| Jataí | BC100 | 0,469 / 0,645 (10 ha) | 0,551 / 0,758 |
-| Planície completa | BC25 | 0,418 / 0,607 (5 ha) | 0,508 / 0,686 |
-| Folha Blumenau | BC25 | 0,539 / 0,727 (5 ha) | 0,603 / 0,767 |
-| Folha Gaspar | BC25 | 0,441 / 0,628 (5 ha) | 0,527 / 0,694 |
-| Folha Timbó | BC25 | 0,517 / 0,696 (5 ha) | 0,600 / 0,757 |
+Duas folhas fora do treino foram medidas uma única vez, depois de congelar o método. F1 a 25 m / 50 m:
 
-- Com o corte da bicúbica escolhido na própria régua, ela empata em Pirenópolis (25 ha: 0,612 / 0,810) e quase empata em Jataí (50 ha: 0,544 / 0,742). O ganho principal é dispensar essa escolha em área nova.
-- Campo Grande, contra o OSM incompleto, a 50 m: 0,492, abaixo do corte de 100 ha (0,516) e acima do de 10 ha (0,265).
+| Folha | Régua | Bicúbica, corte fixo | Bicúbica, melhor de cinco cortes | Produto |
+|---|---|---:|---:|---:|
+| Resende (RJ) | BC25 | 0,658 / 0,793 (5 ha) | 0,658 / 0,793 (5 ha) | 0,737 / 0,830 |
+| Rubiataba (GO) | BC100 | 0,631 / 0,772 (10 ha) | 0,661 / 0,808 (25 ha) | 0,727 / 0,849 |
+
+Cortes testados: 2, 5, 10, 25 e 50 ha.
+
+### Áreas já conhecidas
+
+Medidas antes com versões anteriores, por isso não são confirmação independente:
+
+| Área | Régua | Bicúbica, corte fixo | `GAU_CALHA20` (anterior) | Produto |
+|---|---|---:|---:|---:|
+| Pirenópolis | BC100 | 0,583 / 0,774 (10 ha) | 0,613 / 0,803 | 0,647 / 0,833 |
+| Jataí | BC100 | 0,469 / 0,645 (10 ha) | 0,551 / 0,758 | 0,589 / 0,777 |
+| Planície completa | BC25 | 0,418 / 0,607 (5 ha) | 0,508 / 0,686 | 0,544 / 0,706 |
+| Folha Blumenau | BC25 | 0,539 / 0,727 (5 ha) | 0,603 / 0,767 | 0,635 / 0,780 |
+| Folha Gaspar | BC25 | 0,441 / 0,628 (5 ha) | 0,527 / 0,694 | 0,555 / 0,713 |
+| Folha Timbó | BC25 | 0,517 / 0,696 (5 ha) | 0,600 / 0,757 | 0,620 / 0,765 |
+
+- Com o corte da bicúbica escolhido na própria régua: Pirenópolis 0,612 / 0,810 (25 ha) e Jataí 0,544 / 0,742 (50 ha), abaixo do produto.
+- Campo Grande, contra o OSM incompleto, a 50 m: 0,523, praticamente igual ao corte de 100 ha (0,516).
 - Chapada dos Guimarães só tem 49 km de OSM; não há medida de acerto.
-- A rede aprendeu com BC25 em SC, em faixas fora das áreas medidas. A comparação em SC contra a BC25 favorece o estilo dessa base; contra o BDGEx a Planície vai de 0,377 para 0,447.
-- Na Planície os rios em terreno plano ainda saem retos e às vezes duplicados.
+- Planície contra o BDGEx: 0,456 a 25 m, contra 0,377 da bicúbica.
+- Topologia nas sete áreas: nenhuma linha inválida, cruzamento ou ponta solta.
+- Na validação, o segundo modelo trouxe pouco (F1 a 25 m: 0,748 para 0,751 em SC, 0,569 para 0,579 em GO). A força do canal entre 5 e 80 m quase não altera a nota.
 
-Correção de percurso: a primeira versão (`GAU_CANAL20`) rebaixava o relevo antes do breaching. Os fossos criados fizeram um rio da Chapada atravessar uma crista, com corte de 57 m. Preencher em vez de romper elimina o caso; o maior corte ali caiu para 10 m, com F1 praticamente igual na validação.
+Percurso: a primeira versão (`GAU_CANAL20`) rebaixava o relevo antes do breaching e fez um rio da Chapada atravessar uma crista, com corte de 57 m. A segunda (`GAU_CALHA20`) só preenchia, e deixava rios retos e duplicados em terreno plano. O roteamento pelo fundo do vale elimina os dois problemas.
 
-O MDT ajustado entregue é o Fathom suavizado com o leito rebaixado só para descer sempre. Maior corte por área: 7 a 14 m.
+O MDT ajustado entregue é o Fathom suavizado com o leito rebaixado só para descer sempre. Maior corte por área: 7 a 16,5 m.
 
-Alternativas testadas: início de canal por curvatura com limiar único (350) melhora sobre 10 ha em Jataí, Campo Grande e Planície, mas fica abaixo do produto novo nas réguas do IBGE. Reposicionar rios por NDVI do Sentinel-2 piorou a posição em três janelas e foi descartado.
+Alternativas testadas: início de canal por curvatura com limiar único (350) melhora sobre 10 ha em Jataí, Campo Grande e Planície, mas fica abaixo do produto novo nas réguas do IBGE. Reposicionar rios por NDVI do Sentinel-2 piorou a posição em três janelas e foi descartado. O Sentinel-2 como entrada extra da rede foi preparado, mas não testado.
 
 ## Próximo passo possível: nivelamento de massas d'água
 
