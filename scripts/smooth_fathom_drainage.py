@@ -243,6 +243,8 @@ def final(zone):
     """Pacote de uma area com a configuracao congelada: MDT ajustado, MDT de drenagem e vetor."""
     f = c.FINAL
     domain, zb = c.ZONES[zone]
+    # Os tiles originais do Fathom valem mais que o mosaico reamostrado.
+    domain = f"{domain}_n" if f"{domain}_n" in c.DOMAINS else domain
     box = c.use(domain)
     folder = c.OUT / "entrega_v2" / zone
     folder.mkdir(parents=True, exist_ok=True)
