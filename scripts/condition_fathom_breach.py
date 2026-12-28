@@ -132,10 +132,15 @@ ARMS = {
     "GAU_CANAL10": ("gauss1.5", "canal10"),
     "GAU_CANAL20": ("gauss1.5", "canal20"),
     "GAU_CANAL40": ("gauss1.5", "canal40"),
+    # Rebaixa o GAU_BREACH, ja sem fossos, e so preenche: o preenchimento nunca passa da cota
+    # de partida, entao o rebaixamento nao abre passagem por cristas.
+    "GAU_CALHA10": ("gauss1.5", "calha10"),
+    "GAU_CALHA20": ("gauss1.5", "calha20"),
+    "GAU_CALHA40": ("gauss1.5", "calha40"),
 }
 CANAL = "canal_v2"
 # Congelado em SC leste e Goias sul, antes de medir nas areas de teste.
-FINAL = {"arm": "GAU_CANAL20", "tau": 0.4, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
+FINAL = {"arm": "GAU_CALHA20", "tau": 0.4, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
     "limiar_do_veredito_ha": 5,
@@ -302,6 +307,9 @@ def build(domain, arms, force, burn=None):
                 z1 = z0 - CONFIG["burn_rebaixamento_m"] * bed
             if treat.startswith("canal"):
                 z1 = z0 - float(treat[5:]) * window(folder / f"canal/{CANAL}.tif", box)
+            if treat.startswith("calha"):
+                base = window(folder / "GAU_BREACH.tif", box)
+                z1 = base - float(treat[5:]) * window(folder / f"canal/{CANAL}.tif", box)
             write(source, z1.astype("f4"), tr, force=force)
             raster = env.read_raster(str(source))
             if treat == "leito":
@@ -316,7 +324,7 @@ def build(domain, arms, force, burn=None):
                     z1 = np.where(bed == 1, ds.read(1), z1)
                 write(source, z1.astype("f4"), tr, force=True)
                 raster = env.read_raster(str(source))
-            if treat != "fill":
+            if treat != "fill" and not treat.startswith("calha"):
                 raster = hyd.breach_depressions_least_cost(
                     dem=raster,
                     max_dist=CONFIG["breach"]["max_dist_cells"],

@@ -244,7 +244,7 @@ def final(zone):
     f = c.FINAL
     domain, zb = c.ZONES[zone]
     box = c.use(domain)
-    folder = c.OUT / "entrega_centro_oeste" / zone
+    folder = c.OUT / "entrega_v2" / zone
     folder.mkdir(parents=True, exist_ok=True)
     cells, dest, _, z = stream_cells(domain, f["arm"], f["area_minima_ha"], tau=f["tau"])
     dem, cut = descend(c.parent("gauss1.5", box), cells, dest, z)
