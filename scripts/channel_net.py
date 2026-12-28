@@ -116,20 +116,22 @@ def train(minutes, name, areas, seed=0):
         d = np.load(folder(domain) / "d.npy", mmap_mode="r")
         w = c.DOMAINS[domain][0]
         data.append((x, d, round((west - w) / c.CELL), round((east - w) / c.CELL)))
-    vx = np.load(folder("regiao_n") / "x.npy", mmap_mode="r")
-    vd = np.load(folder("regiao_n") / "d.npy", mmap_mode="r")
     size = 256
-    spots = [(r, k) for r in range(600, 7800, 800) for k in range(4600, 6700, 500)]
-    val = [
-        np.stack([a[..., r : r + size, k : k + size] for r, k in spots]).astype("f4")
-        for a in (vx, vd)
-    ]
+    spots = [("regiao_n", r, k) for r in range(600, 7800, 800) for k in range(4600, 6700, 500)]
+    if "treino_go_sul" in areas:
+        spots += [("treino_go_sul", r, k) for r in range(100, 5300, 300) for k in (3400, 4300)]
+    val = []
+    for file in ("x.npy", "d.npy"):
+        maps = {s: np.load(folder(s) / file, mmap_mode="r") for s in {s for s, _, _ in spots}}
+        crop = [maps[s][..., r : r + size, k : k + size] for s, r, k in spots]
+        val.append(np.stack(crop).astype("f4"))
     prob = np.array([d.shape[0] * (k1 - k0) for _, d, k0, k1 in data], float)
     prob /= prob.sum()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     net = build_net().to(dev)
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-4)
-    scaler = torch.amp.GradScaler(enabled=dev == "cuda")
+    # Precisao simples de proposito: nesta GPU (T1000) a mista ficou cinco vezes mais lenta.
+    torch.backends.cudnn.benchmark = True
     loss_of = torch.nn.functional.binary_cross_entropy_with_logits
 
     def loss(out, d):
@@ -161,16 +163,13 @@ def train(minutes, name, areas, seed=0):
         net.train()
         x = torch.from_numpy(np.stack(xs)).to(dev)
         d = torch.from_numpy(np.stack(ds)).to(dev)
-        with torch.autocast(dev, enabled=dev == "cuda"):
-            out = net(x)
-        value = loss(out.float(), d)
+        value = loss(net(x), d)
         opt.zero_grad()
-        scaler.scale(value).backward()
-        scaler.step(opt)
-        scaler.update()
+        value.backward()
+        opt.step()
         run.append(value.item())
         step += 1
-        if step % 400 == 0:
+        if step % 200 == 0:
             net.eval()
             with torch.no_grad():
                 got = [
@@ -181,7 +180,7 @@ def train(minutes, name, areas, seed=0):
                     for i in range(0, len(spots), 9)
                 ]
             v = float(np.mean(got))
-            print(step, f"{now:.2f} treino {np.mean(run[-400:]):.4f} valid {v:.4f}", flush=True)
+            print(step, f"{now:.2f} treino {np.mean(run[-200:]):.4f} valid {v:.4f}", flush=True)
             if v < best:
                 best = v
                 torch.save(net.state_dict(), c.OUT / f"modelo_canal/{name}.pt")
@@ -204,8 +203,7 @@ def predict(domain, name):
             row = [pad[:, r : r + size, k : k + size] for k in range(0, w, inner)]
             for i in range(0, len(row), 6):
                 t = torch.from_numpy(np.stack(row[i : i + 6]).astype("f4")).to(dev)
-                with torch.autocast(dev, enabled=dev == "cuda"):
-                    p = torch.sigmoid(net(t)).float().cpu().numpy()
+                p = torch.sigmoid(net(t)).cpu().numpy()
                 for j, q in enumerate(p):
                     k = (i + j) * inner
                     part = q[edge:-edge, edge:-edge][: h - r, : w - k]

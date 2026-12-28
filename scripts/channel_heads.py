@@ -14,6 +14,8 @@ from scipy import ndimage as ndi
 import condition_fathom_breach as c
 
 SIGMA = 3.0  # celulas, sobre o MDT ja suavizado em 1,5
+# Limiar de ``curv`` congelado em SC leste e Goias sul, antes de medir nas areas de teste.
+CURV_LIMIAR = 350
 
 
 def main():
