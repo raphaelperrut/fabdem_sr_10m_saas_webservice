@@ -134,6 +134,8 @@ ARMS = {
     "GAU_CANAL40": ("gauss1.5", "canal40"),
 }
 CANAL = "canal_v2"
+# Congelado em SC leste e Goias sul, antes de medir nas areas de teste.
+FINAL = {"arm": "GAU_CANAL20", "tau": 0.4, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
     "limiar_do_veredito_ha": 5,
