@@ -80,13 +80,49 @@ def prune(cells, dest, z, gain):
     return cells[np.array(keep, bool)]
 
 
-def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None, tau=None):
-    """``weight``: raster acumulado que substitui a area no corte (``ha`` vira o limiar dele).
+def merge_parallel(cells, rivers, width, reach=3, run=8, gap=5):
+    """Encurta o afluente que corre colado ao rio maior e o liga onde ele de fato se afasta.
 
-    ``tau``: poda por probabilidade de canal; cada celula vale a probabilidade menos ``tau``.
+    Em vale plano o D8 leva o afluente lado a lado com o rio por varias celulas. ``reach`` e a
+    distancia que conta como colado, ``run`` o trecho minimo e ``gap`` a folga tolerada.
     """
-    box = c.use(domain)
-    width = c.grid(box)[1][1]
+    k = np.arange(-reach, reach + 1)
+    dy, dx = (v.ravel() for v in np.meshgrid(k, k, indexing="ij"))
+    near = np.argsort(dy**2 + dx**2, kind="stable")
+    near = near[(dy**2 + dx**2)[near] <= reach**2]
+    step = dy[near] * width + dx[near]
+    owner = np.full(int(cells.max()) + (reach + 1) * (width + 1), -1, np.int64)
+    alias = {}
+    out = []
+    for toe, path in rivers:
+        toe = alias.get(toe, toe)
+        if toe >= 0:
+            side = cells[path][:, None] % width + dx[near]
+            there = cells[path][:, None] + step
+            # Na borda do raster o indice linear emendaria com o lado oposto.
+            inside = (side >= 0) & (side < width) & (there >= 0)
+            around = np.where(inside, owner[np.maximum(there, 0)], -1)
+            close = np.flatnonzero((around >= 0).any(1))
+            if len(close) and close[0] <= gap:
+                stop = np.flatnonzero(np.diff(close) > gap)
+                last = close[stop[0]] if len(stop) else close[-1]
+                if last >= run:
+                    first = (around >= 0).argmax(1)
+                    ok = close[close <= last]
+                    k = np.searchsorted(ok, np.arange(last + 1), side="right") - 1
+                    pick = ok[np.maximum(k, 0)]
+                    for i, j in enumerate(pick):
+                        alias[int(path[i])] = int(around[j, first[j]])
+                    toe = alias[int(path[last])]
+                    path = path[last + 1 :]
+        if len(path):
+            owner[cells[path]] = path
+            out.append((toe, path))
+    return out
+
+
+def stream_cells(domain, arm, ha, weight=None, tau=None):
+    """Celulas de canal e os vetores do dominio de que o tracado precisa."""
     folder = c.OUT / domain
     with rasterio.open(folder / f"{arm}_d8.tif") as ds:
         dest = c.receivers(ds.read(1))
@@ -104,7 +140,32 @@ def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None, tau=None
         with rasterio.open(folder / f"canal/{c.CANAL}.tif") as ds:
             gain = maximum_filter(ds.read(1), 3).ravel() - tau
         cells = prune(cells, dest, z, gain)
+    return cells, dest, acc, z
+
+
+def descend(ground, cells, dest, z, drop=0.001):
+    """Rebaixa so o necessario para o leito descer sempre; devolve o MDT e o corte por celula."""
+    out = ground.ravel().copy()
+    cells = cells[np.argsort(-z[cells], kind="stable")]
+    bed = dict(zip(cells.tolist(), out[cells].astype(float).tolist(), strict=True))
+    for i, j in zip(cells.tolist(), dest[cells].tolist(), strict=True):
+        if j != i and j in bed:
+            bed[j] = min(bed[j], bed[i] - drop)
+    out[cells] = [bed[i] for i in cells.tolist()]
+    return out.reshape(ground.shape), ground.ravel()[cells] - out[cells]
+
+
+def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None, tau=None):
+    """``weight``: raster acumulado que substitui a area no corte (``ha`` vira o limiar dele).
+
+    ``tau``: poda por probabilidade de canal; cada celula vale a probabilidade menos ``tau``.
+    """
+    box = c.use(domain)
+    width = c.grid(box)[1][1]
+    cells, dest, acc, z = stream_cells(domain, arm, ha, weight, tau)
     cells, rivers = strokes(cells, dest, acc, z)
+    if tau is not None:
+        rivers = merge_parallel(cells, rivers, width)
     xy = np.column_stack(
         [box[0] + (cells % width + 0.5) * c.CELL, box[3] - (cells // width + 0.5) * c.CELL]
     )
@@ -158,11 +219,12 @@ def score(geoms, ref, zone, ref_box):
     return row
 
 
-def export(geoms, area, zone, name, layer):
+def export(geoms, area, zone, name, layer, folder=None):
     keep = sh.intersects(geoms, sh.box(*c.ZONES[zone][1]))
-    folder = c.OUT / "drenagem_final"
+    folder = folder or c.OUT / "drenagem_final"
     folder.mkdir(exist_ok=True)
-    seq = folder / f"_{name}_{layer}.geojsonl"
+    (c.OUT / "drenagem_final").mkdir(exist_ok=True)
+    seq = c.OUT / "drenagem_final" / f"_{zone}_{name}_{layer}.geojsonl"
     with seq.open("w", encoding="utf-8") as f:
         for g, a in zip(geoms[keep], area[keep], strict=True):
             prop = {"area_ha": round(float(a), 1), "comprimento_m": round(g.length, 1)}
@@ -177,11 +239,35 @@ def export(geoms, area, zone, name, layer):
     print(target, layer, int(keep.sum()), flush=True)
 
 
+def final(zone):
+    """Pacote de uma area com a configuracao congelada: MDT ajustado, MDT de drenagem e vetor."""
+    f = c.FINAL
+    domain, zb = c.ZONES[zone]
+    box = c.use(domain)
+    folder = c.OUT / "entrega_sem_rede" / zone
+    folder.mkdir(parents=True, exist_ok=True)
+    cells, dest, _, z = stream_cells(domain, f["arm"], f["area_minima_ha"], tau=f["tau"])
+    dem, cut = descend(c.parent("gauss1.5", box), cells, dest, z)
+    r0, c0 = round((box[3] - zb[3]) / c.CELL), round((zb[0] - box[0]) / c.CELL)
+    tr, (h, w) = c.grid(zb)
+    here = (slice(r0, r0 + h), slice(c0, c0 + w))
+    c.write(folder / "MDT_10m_ajustado.tif", dem[here], tr)
+    c.write(folder / "MDT_10m_para_extrair_drenagem.tif", z.reshape(dem.shape)[here], tr)
+    row, col = np.divmod(cells, dem.shape[1])
+    cut = cut[(row >= r0) & (row < r0 + h) & (col >= c0) & (col < c0 + w)]
+    q = np.percentile(cut, [50, 90, 99, 100]).round(2)
+    print(zone, "corte no leito p50/p90/p99/max (m)", q, flush=True)
+    geoms, area = network(
+        domain, f["arm"], f["area_minima_ha"], f["sigma"], f["min_len_m"], tau=f["tau"]
+    )
+    export(geoms, area, zone, "drenagem", "drenagem", folder)
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("stage", choices=["measure", "export"])
+    ap.add_argument("stage", choices=["measure", "export", "final"])
     ap.add_argument("--domain", default="regiao")
-    ap.add_argument("--arm", required=True)
+    ap.add_argument("--arm")
     ap.add_argument("--ha", type=float, default=10)
     ap.add_argument("--sigma", type=float, nargs="+", default=[3.0], help="em celulas")
     ap.add_argument("--min-len", type=float, nargs="+", default=[150.0], help="metros")
@@ -190,6 +276,10 @@ def main():
     ap.add_argument("--ref-shift")
     ap.add_argument("--ref-box", nargs=4, type=float, default=c.REF_BOX)
     a = ap.parse_args()
+    if a.stage == "final":
+        for zone in a.zones:
+            final(zone)
+        return
     ref = None
     if a.stage == "measure":
         shifts = json.loads(Path(a.ref_shift).read_text(encoding="utf-8")) if a.ref_shift else None

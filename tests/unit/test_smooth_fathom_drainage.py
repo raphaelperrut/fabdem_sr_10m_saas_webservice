@@ -63,3 +63,36 @@ def test_prune_drops_weak_branches_and_stays_connected():
     assert sorted(strong) == [0, 2, 3]
     weak = s.prune(np.arange(4), dest, z, np.array([0.05, -0.2, -0.1, 0.3]))
     assert sorted(weak) == [3]
+
+
+def test_descend_only_lowers_the_bed_until_it_flows():
+    ground = np.array([[5.0, 6.0, 4.0, 4.5]])
+    dest = np.array([1, 2, 3, 3])
+    out, cut = s.descend(ground, np.arange(4), dest, np.array([4.0, 3.0, 2.0, 1.0]), drop=0.1)
+    assert np.allclose(out, [[5.0, 4.9, 4.0, 3.9]])
+    assert np.allclose(sorted(cut), [0, 0, 0.6, 1.1])
+
+
+def test_merge_parallel_moves_the_junction_to_where_the_tributary_leaves():
+    # Rio na linha 5; afluente colado na linha 6 por 20 celulas, depois sobe a coluna 20.
+    width = 60
+    main = 5 * width + np.arange(50)[::-1]
+    side = np.r_[6 * width + np.arange(40, 19, -1), np.arange(7, 30) * width + 20]
+    cells = np.r_[main, side]
+    a, b = np.arange(50), 50 + np.arange(len(side))
+    out = s.merge_parallel(cells, [(-1, a), (8, b)], width)
+    toe, path = out[1]
+    assert cells[toe] // width == 5
+    assert abs(cells[toe] % width - 20) <= 1
+    assert cells[path[0]] // width == 9
+
+
+def test_merge_parallel_does_not_wrap_around_the_raster_edge():
+    # Rio na ultima coluna e afluente na primeira: vizinhos so no indice linear.
+    width = 30
+    main = np.arange(5, 40)[::-1] * width + width - 1
+    side = np.arange(10, 30)[::-1] * width
+    a, b = np.arange(len(main)), len(main) + np.arange(len(side))
+    out = s.merge_parallel(np.r_[main, side], [(-1, a), (3, b)], width)
+    assert out[1][0] == 3
+    assert np.array_equal(out[1][1], b)
