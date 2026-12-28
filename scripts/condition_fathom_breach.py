@@ -49,6 +49,9 @@ AREAS |= {
     "pirenopolis": {"epsg": 32722, "fathom": OUT / "pirenopolis/fathom_30m_4326.tif"},
     "jatai": {"epsg": 32722, "fathom": OUT / "jatai/fathom_30m_4326.tif"},
     "chapada_guimaraes": {"epsg": 32721, "fathom": OUT / "chapada_guimaraes/fathom_30m_4326.tif"},
+    "treino_go_oeste": {"epsg": 32722, "fathom": OUT / "treino_go_oeste/fathom_30m_4326.tif"},
+    "treino_go_sul": {"epsg": 32722, "fathom": OUT / "treino_go_sul/fathom_30m_4326.tif"},
+    "treino_go_leste": {"epsg": 32723, "fathom": OUT / "treino_go_leste/fathom_30m_4326.tif"},
 }
 AREA = {"epsg": 32722, "fathom": F30}
 # (oeste, sul, leste, norte) no fuso da area, alinhados a grade de 10 m.
@@ -67,6 +70,9 @@ DOMAINS |= {
     "pirenopolis": (702000, 8217000, 754000, 8270000),
     "jatai": (381000, 7997000, 433000, 8050000),
     "chapada_guimaraes": (622000, 8273000, 674000, 8326000),
+    "treino_go_oeste": (543000, 8187000, 596000, 8242000),
+    "treino_go_sul": (452000, 8048000, 500000, 8104000),
+    "treino_go_leste": (206000, 8124000, 255000, 8180000),
 }
 ZONES = {
     "rio_do_sul": ("regiao", (631150, 6984700, 645450, 6996440)),
@@ -121,7 +127,13 @@ ARMS = {
     "GAU_BURN": ("gauss1.5", "burn"),
     # GAU_BURN com o leito preenchido antes: sem fossos, o breaching nao corta meandros.
     "GAU_LEITO": ("gauss1.5", "leito"),
+    # Rebaixa o MDT pela probabilidade de canal aprendida no relevo; sem rede vetorial.
+    "GAU_CANAL5": ("gauss1.5", "canal5"),
+    "GAU_CANAL10": ("gauss1.5", "canal10"),
+    "GAU_CANAL20": ("gauss1.5", "canal20"),
+    "GAU_CANAL40": ("gauss1.5", "canal40"),
 }
+CANAL = "canal_v1"
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
     "limiar_do_veredito_ha": 5,
@@ -286,6 +298,8 @@ def build(domain, arms, force, burn=None):
                 net = net[sh.intersects(net, sh.box(*box))]
                 bed = rasterize(net, shape, transform=tr)
                 z1 = z0 - CONFIG["burn_rebaixamento_m"] * bed
+            if treat.startswith("canal"):
+                z1 = z0 - float(treat[5:]) * window(folder / f"canal/{CANAL}.tif", box)
             write(source, z1.astype("f4"), tr, force=force)
             raster = env.read_raster(str(source))
             if treat == "leito":
@@ -300,7 +314,7 @@ def build(domain, arms, force, burn=None):
                     z1 = np.where(bed == 1, ds.read(1), z1)
                 write(source, z1.astype("f4"), tr, force=True)
                 raster = env.read_raster(str(source))
-            if treat in ("breach", "burn", "leito"):
+            if treat != "fill":
                 raster = hyd.breach_depressions_least_cost(
                     dem=raster,
                     max_dist=CONFIG["breach"]["max_dist_cells"],

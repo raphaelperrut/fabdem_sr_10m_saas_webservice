@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 import rasterio
 import shapely as sh
-from scipy.ndimage import gaussian_filter1d
+from scipy.ndimage import gaussian_filter1d, maximum_filter
 from scipy.spatial import cKDTree
 
 import condition_fathom_breach as c
@@ -58,8 +58,29 @@ def strokes(cells, dest, acc):
     return cells, out
 
 
-def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None):
-    """``weight``: raster acumulado que substitui a area no corte (``ha`` vira o limiar dele)."""
+def prune(cells, dest, acc, gain):
+    """Mantem as subarvores cuja soma de ganho e positiva; o que fica segue conectado a foz."""
+    cells = cells[np.argsort(acc[cells], kind="stable")]
+    pos = np.full(dest.size, -1, np.int64)
+    pos[cells] = np.arange(len(cells))
+    down = pos[dest[cells]]
+    total = gain[cells].astype(float).tolist()
+    down = np.where(down == np.arange(len(cells)), -1, down).tolist()
+    for i, j in enumerate(down):
+        if j >= 0 and total[i] > 0:
+            total[j] += total[i]
+    keep = [False] * len(cells)
+    for i in range(len(cells) - 1, -1, -1):
+        j = down[i]
+        keep[i] = total[i] > 0 and (j < 0 or keep[j])
+    return cells[np.array(keep, bool)]
+
+
+def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None, tau=None):
+    """``weight``: raster acumulado que substitui a area no corte (``ha`` vira o limiar dele).
+
+    ``tau``: poda por probabilidade de canal; cada celula vale a probabilidade menos ``tau``.
+    """
     box = c.use(domain)
     width = c.grid(box)[1][1]
     folder = c.OUT / domain
@@ -72,7 +93,12 @@ def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None):
     else:
         with rasterio.open(weight) as ds:
             stream = ds.read(1).ravel() >= ha
-    cells, rivers = strokes(np.flatnonzero(stream), dest, acc)
+    cells = np.flatnonzero(stream)
+    if tau is not None:
+        with rasterio.open(folder / f"canal/{c.CANAL}.tif") as ds:
+            gain = maximum_filter(ds.read(1), 3).ravel() - tau
+        cells = prune(cells, dest, acc, gain)
+    cells, rivers = strokes(cells, dest, acc)
     xy = np.column_stack(
         [box[0] + (cells % width + 0.5) * c.CELL, box[3] - (cells // width + 0.5) * c.CELL]
     )
