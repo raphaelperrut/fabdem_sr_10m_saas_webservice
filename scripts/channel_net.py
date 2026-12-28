@@ -53,6 +53,26 @@ def features(domain):
     return np.stack(out).astype("f2")
 
 
+def imagery(domain):
+    """NDVI, NDMI e MNDWI da epoca seca, com zero onde falta imagem."""
+    out = []
+    for key in ("ndvi", "ndmi", "mndwi"):
+        with rasterio.open(c.OUT / domain / f"sentinel2/{key}.tif") as ds:
+            v = ds.read(1)
+        out.append(np.where(v == c.NODATA, 0, np.clip(v, -1, 1)))
+    return np.stack(out).astype("f2")
+
+
+def patch(maps, rows, cols):
+    """Recorte com os canais de todas as fontes empilhados."""
+    return np.concatenate([m[:, rows, cols] for m in maps])
+
+
+def sources(domain, s2):
+    names = ("x.npy", "s2.npy") if s2 else ("x.npy",)
+    return [np.load(folder(domain) / n, mmap_mode="r") for n in names]
+
+
 def labels(domain):
     """Distancia em metros ao eixo da BC25."""
     box = c.use(domain)
@@ -70,7 +90,7 @@ def labels(domain):
     return dist.astype("f2")
 
 
-def build_net():
+def build_net(channels=7):
     import torch
     from torch import nn
 
@@ -88,7 +108,8 @@ def build_net():
         def __init__(self):
             super().__init__()
             w = [BASE * k for k in (1, 2, 4, 8, 8)]
-            self.down = nn.ModuleList(block(a, b) for a, b in zip([7, *w[:-1]], w, strict=True))
+            pairs = zip([channels, *w[:-1]], w, strict=True)
+            self.down = nn.ModuleList(block(a, b) for a, b in pairs)
             self.up = nn.ModuleList(block(w[i + 1] + w[i], w[i]) for i in (3, 2, 1, 0))
             self.out = nn.Conv2d(w[0], 1, 1)
 
@@ -105,14 +126,14 @@ def build_net():
     return Net()
 
 
-def train(minutes, name, areas, seed=0):
+def train(minutes, name, areas, seed=0, s2=False):
     import torch
 
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     data = []
     for domain, (west, east) in areas.items():
-        x = np.load(folder(domain) / "x.npy", mmap_mode="r")
+        x = sources(domain, s2)
         d = np.load(folder(domain) / "d.npy", mmap_mode="r")
         w = c.DOMAINS[domain][0]
         data.append((x, d, round((west - w) / c.CELL), round((east - w) / c.CELL)))
@@ -120,15 +141,18 @@ def train(minutes, name, areas, seed=0):
     spots = [("regiao_n", r, k) for r in range(600, 7800, 800) for k in range(4600, 6700, 500)]
     if "treino_go_sul" in areas:
         spots += [("treino_go_sul", r, k) for r in range(100, 5300, 300) for k in (3400, 4300)]
-    val = []
-    for file in ("x.npy", "d.npy"):
-        maps = {s: np.load(folder(s) / file, mmap_mode="r") for s in {s for s, _, _ in spots}}
-        crop = [maps[s][..., r : r + size, k : k + size] for s, r, k in spots]
-        val.append(np.stack(crop).astype("f4"))
+    places = {s for s, _, _ in spots}
+    inputs = {s: sources(s, s2) for s in places}
+    target = {s: [np.load(folder(s) / "d.npy", mmap_mode="r")[None]] for s in places}
+    val = [
+        np.stack([patch(m[s], slice(r, r + size), slice(k, k + size)) for s, r, k in spots])
+        for m in (inputs, target)
+    ]
+    val = [val[0].astype("f4"), val[1][:, 0].astype("f4")]
     prob = np.array([d.shape[0] * (k1 - k0) for _, d, k0, k1 in data], float)
     prob /= prob.sum()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    net = build_net().to(dev)
+    net = build_net(10 if s2 else 7).to(dev)
     opt = torch.optim.AdamW(net.parameters(), 2e-3, weight_decay=1e-4)
     # Precisao simples de proposito: nesta GPU (T1000) a mista ficou cinco vezes mais lenta.
     torch.backends.cudnn.benchmark = True
@@ -150,7 +174,8 @@ def train(minutes, name, areas, seed=0):
             x, d, k0, k1 = data[i]
             r = rng.integers(0, d.shape[0] - size)
             k = rng.integers(k0, k1 - size)
-            a, b = x[:, r : r + size, k : k + size], d[r : r + size, k : k + size]
+            a = patch(x, slice(r, r + size), slice(k, k + size))
+            b = d[r : r + size, k : k + size]
             t = rng.integers(4)
             a, b = np.rot90(a, t, (1, 2)), np.rot90(b, t)
             if rng.random() < 0.5:
@@ -158,6 +183,8 @@ def train(minutes, name, areas, seed=0):
             a = a.astype("f4")
             if rng.random() < 0.3:  # nao depender so do caminho D8
                 a[6] = 0
+            if s2 and rng.random() < 0.2:  # funcionar tambem sem imagem
+                a[7:] = 0
             xs.append(a)
             ds.append(b.astype("f4"))
         net.train()
@@ -186,13 +213,13 @@ def train(minutes, name, areas, seed=0):
                 torch.save(net.state_dict(), c.OUT / f"modelo_canal/{name}.pt")
 
 
-def predict(domain, name):
+def predict(domain, name, s2=False):
     import torch
 
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    net = build_net().to(dev).eval()
+    net = build_net(10 if s2 else 7).to(dev).eval()
     net.load_state_dict(torch.load(c.OUT / f"modelo_canal/{name}.pt", weights_only=True))
-    x = np.load(folder(domain) / "x.npy", mmap_mode="r")
+    x = np.concatenate(sources(domain, s2)) if s2 else sources(domain, s2)[0]
     h, w = x.shape[1:]
     size, edge = 512, 64
     out = np.zeros((h, w), "f4")
@@ -215,16 +242,17 @@ def predict(domain, name):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("stage", choices=["prep", "train", "predict"])
+    ap.add_argument("stage", choices=["prep", "prep_s2", "train", "predict"])
     ap.add_argument("--domains", nargs="+", default=[])
     ap.add_argument("--name", default="canal_v1")
     ap.add_argument("--minutes", type=float, default=20)
     ap.add_argument("--goias", action="store_true")
+    ap.add_argument("--s2", action="store_true")
     ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     (c.OUT / "modelo_canal").mkdir(exist_ok=True)
     if a.stage == "train":
-        train(a.minutes, a.name, TRAIN | GOIAS if a.goias else TRAIN, a.seed)
+        train(a.minutes, a.name, TRAIN | GOIAS if a.goias else TRAIN, a.seed, a.s2)
         return
     for domain in a.domains:
         if a.stage == "prep":
@@ -232,8 +260,10 @@ def main():
             if domain in TRAIN | GOIAS:
                 np.save(folder(domain) / "d.npy", labels(domain))
             print(domain, "pronto", flush=True)
+        elif a.stage == "prep_s2":
+            np.save(folder(domain) / "s2.npy", imagery(domain))
         else:
-            predict(domain, a.name)
+            predict(domain, a.name, a.s2)
 
 
 if __name__ == "__main__":
