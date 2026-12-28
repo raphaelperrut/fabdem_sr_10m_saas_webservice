@@ -59,7 +59,7 @@ def strokes(cells, dest, acc):
 
 
 def network(domain, arm, ha, sigma, min_len, simplify=1.5):
-    box = c.DOMAINS[domain]
+    box = c.use(domain)
     width = c.grid(box)[1][1]
     folder = c.OUT / domain
     with rasterio.open(folder / f"{arm}_d8.tif") as ds:
@@ -134,7 +134,7 @@ def export(geoms, area, zone, name, layer):
     target = folder / f"{name}.gpkg"
     cmd = [os.environ["OGR2OGR"], "-f", "GPKG"]
     cmd += ["-update", "-overwrite"] if target.exists() else []
-    cmd += ["-a_srs", "EPSG:32722", "-nln", layer, str(target), str(seq)]
+    cmd += ["-a_srs", f"EPSG:{c.AREA['epsg']}", "-nln", layer, str(target), str(seq)]
     subprocess.run(cmd, check=True)
     print(target, layer, int(keep.sum()), flush=True)
 

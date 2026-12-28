@@ -34,11 +34,17 @@ F30 = BASE / "insumos/mosaico_fathom_30m_3857.tif"
 B0 = BASE / "S02-I17-FATHOM-HYDRO-FLATTENING/B0.tif"
 I19 = BASE / "S02-I19-PRACTICAL-HYDRO-DEM-CONSOLIDATION/I19.tif"
 CELL = 10.0
-# (oeste, sul, leste, norte) em EPSG:32722, alinhados a grade do B0.
+# Area nova: fuso e mosaico proprios. As demais usam EPSG:32722 e o mosaico de SC.
+AREAS = {
+    "campo_grande": {"epsg": 32721, "fathom": OUT / "campo_grande/fathom_30m_4326.tif"},
+}
+AREA = {"epsg": 32722, "fathom": F30}
+# (oeste, sul, leste, norte) no fuso da area, alinhados a grade de 10 m.
 DOMAINS = {
     "regiao": (605000, 6934000, 676000, 7020000),
     "planicie": (690000, 7006000, 722000, 7035000),
     "itajai": (648000, 6980000, 728000, 7072000),
+    "campo_grande": (693000, 7687000, 801000, 7775000),
 }
 ZONES = {
     "rio_do_sul": ("regiao", (631150, 6984700, 645450, 6996440)),
@@ -61,6 +67,8 @@ ZONES = {
     "folha_rio_do_sul": ("regiao", (624530, 6985760, 648000, 7012180)),
     "folha_ituporanga": ("regiao", (624250, 6958070, 647660, 6984480)),
     "folha_taio": ("regiao", (610500, 6985980, 623240, 7012450)),
+    # Seis folhas 1:50.000 de Campo Grande (MS): 2551-3, 2551-4, 2552-3, 2587-1, 2587-2, 2588-1.
+    "campo_grande_6_cartas": ("campo_grande", (708200, 7703000, 787300, 7759600)),
 }
 REF_BOX = (610500, 6940500, 669500, 7009500)
 THRESHOLDS_HA = (1, 5, 10)
@@ -115,6 +123,12 @@ POINTER = {
 }
 
 
+def use(domain):
+    """Fuso e mosaico do dominio valem para toda leitura e escrita seguinte."""
+    AREA.update({"epsg": 32722, "fathom": F30, **AREAS.get(domain, {})})
+    return DOMAINS[domain]
+
+
 def grid(box):
     w, s, e, n = box
     return from_origin(w, n, CELL, CELL), (round((n - s) / CELL), round((e - w) / CELL))
@@ -132,7 +146,7 @@ def write(path, data, transform, nodata=NODATA, force=False):
         width=data.shape[1],
         count=1,
         dtype=data.dtype,
-        crs="EPSG:32722",
+        crs=f"EPSG:{AREA['epsg']}",
         transform=transform,
         nodata=nodata,
         compress="deflate",
@@ -143,8 +157,8 @@ def write(path, data, transform, nodata=NODATA, force=False):
 
 def fathom(box):
     """Janela do Fathom bruto em metros: mascara, divide por 100 e arredonda uma unica vez."""
-    with rasterio.open(F30) as ds:
-        b = warp.transform_bounds(32722, ds.crs, *box, densify_pts=101)
+    with rasterio.open(AREA["fathom"]) as ds:
+        b = warp.transform_bounds(AREA["epsg"], ds.crs, *box, densify_pts=101)
         win = from_bounds(*b, transform=ds.transform)
         win = Window(
             int(win.col_off) - 8, int(win.row_off) - 8, int(win.width) + 18, int(win.height) + 18
@@ -168,7 +182,7 @@ def bicubic(box):
         src_crs=crs,
         src_nodata=np.nan,
         dst_transform=tr,
-        dst_crs="EPSG:32722",
+        dst_crs=f"EPSG:{AREA['epsg']}",
         dst_nodata=np.nan,
         resampling=warp.Resampling.cubic,
     )
@@ -223,7 +237,7 @@ def receivers(pointer):
 def build(domain, arms, force, burn=None):
     env = whitebox()
     hyd = env.hydrology
-    box = DOMAINS[domain]
+    box = use(domain)
     tr, shape = grid(box)
     folder = OUT / domain
     folder.mkdir(parents=True, exist_ok=True)
@@ -322,6 +336,9 @@ def reference(path, shifts=None):
     with sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True) as conn:
         cols = dict(conn.execute("SELECT table_name, column_name FROM gpkg_geometry_columns"))
         for table in ("hid_trecho_drenagem_l", "hid_massa_dagua_a"):
+            if table not in cols:
+                out.append(np.array([], object))
+                continue
             sheet = "folha" if shifts else "NULL"
             query = f'SELECT "{cols[table]}", {sheet} FROM {table}'  # noqa: S608
             rows = conn.execute(query).fetchall()
@@ -494,7 +511,7 @@ def show(out):
 
 def vectors(zone, arm, thresholds):
     domain, zb = ZONES[zone]
-    box = DOMAINS[domain]
+    box = use(domain)
     width = grid(box)[1][1]
     folder = OUT / domain
     with rasterio.open(folder / f"{arm}_d8.tif") as ds:
@@ -538,7 +555,7 @@ def vectors(zone, arm, thresholds):
         gpkg = target / f"{zone}_{arm}.gpkg"
         cmd = [os.environ["OGR2OGR"], "-f", "GPKG"]
         cmd += ["-update", "-overwrite"] if gpkg.exists() else []
-        cmd += ["-a_srs", "EPSG:32722", "-nln", f"drenagem_{ha}ha", str(gpkg), str(seq)]
+        cmd += ["-a_srs", f"EPSG:{AREA['epsg']}", "-nln", f"drenagem_{ha}ha", str(gpkg), str(seq)]
         subprocess.run(cmd, check=True)
         print(gpkg, ha, flush=True)
 
@@ -581,6 +598,7 @@ def main():
                     vectors(zone, arm, a.ha)
                 else:
                     domain, zb = ZONES[zone]
+                    use(domain)
                     folder = OUT / "recortes"
                     folder.mkdir(exist_ok=True)
                     data = window(OUT / domain / f"{arm}.tif", zb)

@@ -60,6 +60,16 @@ F1 a 25 m, bicúbica com preenchimento (linha bruta) contra produto final:
 - Os vetores finais não têm geometria inválida, autointerseção, cruzamento fora de confluência nem ponta solta a jusante dentro da área.
 - O MDT `GAU_LEITO` tem canais artificiais de 10 m e corte máximo de 145,5 m no domínio regional. Serve para extrair drenagem, não para altimetria.
 
+## Área nova: seis cartas de Campo Grande (MS)
+
+Configuração congelada, Fathom nativo em EPSG:4326 e saída em EPSG:32721. O IBGE não publica BC25 nem BC100 para MS. A rede de apoio possível é o OpenStreetMap (1.144 km nas seis cartas, esparso).
+
+Contra o OSM a 25 m, limiar de 10 ha, a completude da bicúbica com preenchimento é 0,671 e a do `GAU_BREACH` bruto é 0,670; suavizado, 0,654. **Só com o relevo, o candidato empata com a bicúbica preenchida: o ganho de SC não se repetiu.** A 50 m são 0,876 e 0,865.
+
+Em 10 ha a rede sai densa demais para este relevo suave (7.121 km), com linhas paralelas falsas nas encostas. Em 100 ha são 2.396 km e o F1 a 50 m contra o OSM passa de 0,265 para 0,516, com completude de 0,805. Esse limiar foi escolhido olhando a própria área, e o OSM é incompleto: acerto baixo não significa necessariamente erro.
+
+`GAU_LEITO` com OSM tem completude de 0,932 a 25 m em 100 ha, valor circular. Não há régua independente para medir a versão com rede.
+
 ## Próximo passo possível: nivelamento de massas d'água
 
 Nivelar rios de margem dupla e lagos de montante para jusante, abaixo da menor cota das margens. Os polígonos do BDGEx e da BC25 suprem a falta que limitou o I17. O I17 mostrou que o achatamento simples piora o D8, então é preciso impor convergência ao eixo e medir na mesma régua.
