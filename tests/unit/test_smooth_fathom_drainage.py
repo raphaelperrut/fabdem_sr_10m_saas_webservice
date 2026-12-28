@@ -39,6 +39,7 @@ def basin(tmp_path, monkeypatch):
     tr, _ = c.grid((0, 0, 300, 100))
     c.write(tmp_path / "d/A_d8.tif", p, tr, nodata=-1)
     c.write(tmp_path / "d/A_acc.tif", acc, tr)
+    c.write(tmp_path / "d/A.tif", -acc, tr)
 
 
 def test_network_prunes_short_and_stays_connected(basin):
@@ -52,3 +53,13 @@ def test_network_prunes_short_and_stays_connected(basin):
 
 def test_network_keeps_short_when_not_pruning(basin):
     assert len(s.network("d", "A", 10, 0, 0, simplify=0)[0]) == 5
+
+
+def test_prune_drops_weak_branches_and_stays_connected():
+    # Y: 0 e 1 desaguam em 2, que desagua em 3 (foz).
+    dest = np.array([2, 2, 3, 3])
+    z = np.array([9.0, 8.0, 5.0, 1.0])
+    strong = s.prune(np.arange(4), dest, z, np.array([0.5, -0.2, -0.1, 0.3]))
+    assert sorted(strong) == [0, 2, 3]
+    weak = s.prune(np.arange(4), dest, z, np.array([0.05, -0.2, -0.1, 0.3]))
+    assert sorted(weak) == [3]

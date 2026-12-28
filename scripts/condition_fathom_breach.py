@@ -133,7 +133,7 @@ ARMS = {
     "GAU_CANAL20": ("gauss1.5", "canal20"),
     "GAU_CANAL40": ("gauss1.5", "canal40"),
 }
-CANAL = "canal_v1"
+CANAL = "canal_v2"
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
     "limiar_do_veredito_ha": 5,

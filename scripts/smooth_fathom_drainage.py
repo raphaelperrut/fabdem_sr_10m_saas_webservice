@@ -32,9 +32,9 @@ def smooth(xy, sigma):
     return out
 
 
-def strokes(cells, dest, acc):
+def strokes(cells, dest, acc, z):
     """Rios da foz para a cabeceira, do maior para o menor; todos os indices sao posicoes."""
-    order = np.argsort(-acc[cells], kind="stable")
+    order = np.lexsort((z[cells], -acc[cells]))
     cells = cells[order]
     pos = np.full(dest.size, -1, np.int64)
     pos[cells] = np.arange(len(cells))
@@ -58,9 +58,13 @@ def strokes(cells, dest, acc):
     return cells, out
 
 
-def prune(cells, dest, acc, gain):
-    """Mantem as subarvores cuja soma de ganho e positiva; o que fica segue conectado a foz."""
-    cells = cells[np.argsort(acc[cells], kind="stable")]
+def prune(cells, dest, z, gain):
+    """Mantem as subarvores cuja soma de ganho e positiva; o que fica segue conectado a foz.
+
+    A ordem vem da cota do MDT condicionado, sempre decrescente no fluxo: a area em float32
+    empata acima de 2^24 celulas.
+    """
+    cells = cells[np.argsort(-z[cells], kind="stable")]
     pos = np.full(dest.size, -1, np.int64)
     pos[cells] = np.arange(len(cells))
     down = pos[dest[cells]]
@@ -88,6 +92,8 @@ def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None, tau=None
         dest = c.receivers(ds.read(1))
     with rasterio.open(folder / f"{arm}_acc.tif") as ds:
         acc = np.nan_to_num(ds.read(1)).ravel()
+    with rasterio.open(folder / f"{arm}.tif") as ds:
+        z = ds.read(1).ravel()
     if weight is None:
         stream = acc >= ha * 1e4 / c.CELL**2
     else:
@@ -97,8 +103,8 @@ def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None, tau=None
     if tau is not None:
         with rasterio.open(folder / f"canal/{c.CANAL}.tif") as ds:
             gain = maximum_filter(ds.read(1), 3).ravel() - tau
-        cells = prune(cells, dest, acc, gain)
-    cells, rivers = strokes(cells, dest, acc)
+        cells = prune(cells, dest, z, gain)
+    cells, rivers = strokes(cells, dest, acc, z)
     xy = np.column_stack(
         [box[0] + (cells % width + 0.5) * c.CELL, box[3] - (cells // width + 0.5) * c.CELL]
     )
