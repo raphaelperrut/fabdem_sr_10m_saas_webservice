@@ -1,0 +1,180 @@
+"""Vetor final de drenagem: linhas suavizadas, conectadas e sem cabeceiras curtas espurias.
+
+Cada rio e tratado como uma linha continua da foz a cabeceira (doador de maior area), suavizada
+com as pontas fixas. Afluentes terminam no vertice ja suavizado do rio principal, o que preserva
+as confluencias. ``measure`` compara com a mesma regua de condition_fathom_breach.
+"""
+
+import argparse
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import numpy as np
+import rasterio
+import shapely as sh
+from scipy.ndimage import gaussian_filter1d
+from scipy.spatial import cKDTree
+
+import condition_fathom_breach as c
+
+
+def smooth(xy, sigma):
+    """Gaussiana ao longo da linha; a reflexao pontual mantem as duas pontas no lugar."""
+    n = min(len(xy) - 1, int(4 * sigma) + 1)
+    if sigma <= 0 or n < 2:
+        return xy
+    head = 2 * xy[0] - xy[n:0:-1]
+    tail = 2 * xy[-1] - xy[-2 : -n - 2 : -1]
+    out = gaussian_filter1d(np.vstack([head, xy, tail]), sigma, axis=0, mode="nearest")[n:-n]
+    out[0], out[-1] = xy[0], xy[-1]
+    return out
+
+
+def strokes(cells, dest, acc):
+    """Rios da foz para a cabeceira, do maior para o menor; todos os indices sao posicoes."""
+    order = np.argsort(-acc[cells], kind="stable")
+    cells = cells[order]
+    pos = np.full(dest.size, -1, np.int64)
+    pos[cells] = np.arange(len(cells))
+    down = pos[dest[cells]]
+    down[down == np.arange(len(cells))] = -1
+    main = np.full(len(cells), -1, np.int64)
+    has = np.flatnonzero(down >= 0)[::-1]
+    main[down[has]] = has  # ordem decrescente de area: o ultimo gravado e o maior doador
+    seen = np.zeros(len(cells), bool)
+    out = []
+    for i in range(len(cells)):
+        if seen[i]:
+            continue
+        path = []
+        j = i
+        while j >= 0:
+            path.append(j)
+            seen[j] = True
+            j = main[j]
+        out.append((down[i], np.array(path)))
+    return cells, out
+
+
+def network(domain, arm, ha, sigma, min_len, simplify=1.5):
+    box = c.DOMAINS[domain]
+    width = c.grid(box)[1][1]
+    folder = c.OUT / domain
+    with rasterio.open(folder / f"{arm}_d8.tif") as ds:
+        dest = c.receivers(ds.read(1))
+    with rasterio.open(folder / f"{arm}_acc.tif") as ds:
+        acc = np.nan_to_num(ds.read(1)).ravel()
+    cells, rivers = strokes(np.flatnonzero(acc >= ha * 1e4 / c.CELL**2), dest, acc)
+    xy = np.column_stack(
+        [box[0] + (cells % width + 0.5) * c.CELL, box[3] - (cells // width + 0.5) * c.CELL]
+    )
+    fed = np.zeros(len(cells), bool)
+    kept = []
+    # Do menor para o maior: um rio curto so sai se nada desagua nele.
+    for toe, path in reversed(rivers):
+        line = xy[np.r_[toe, path]] if toe >= 0 else xy[path]
+        size = np.hypot(*np.diff(line, axis=0).T).sum()
+        if toe >= 0 and size < min_len and not fed[path].any():
+            continue
+        if toe >= 0:
+            fed[toe] = True
+        kept.append((toe, path))
+    new = xy.copy()
+    geoms, area = [], []
+    for toe, path in reversed(kept):
+        line = np.vstack([new[toe], xy[path]]) if toe >= 0 else xy[path]
+        if len(line) < 2:
+            continue
+        line = smooth(line, sigma)
+        k = int(toe >= 0)
+        new[path] = line[k:]
+        # Corta nas confluencias, da foz para montante, e grava no sentido do fluxo.
+        cuts = np.flatnonzero(fed[path]) + k
+        cuts = np.unique(np.r_[0, cuts, len(line) - 1])
+        for a, b in zip(cuts[:-1], cuts[1:], strict=True):
+            geoms.append(sh.LineString(line[a : b + 1][::-1]))
+            q = path[min(max(a + 1 - k, 0), len(path) - 1)]
+            area.append(acc[cells[q]] * c.CELL**2 / 1e4)
+    geoms = np.array(geoms)
+    if simplify:
+        geoms = sh.simplify(geoms, simplify, preserve_topology=True)
+    return geoms, np.array(area)
+
+
+def score(geoms, ref, zone, ref_box):
+    zb = c.ZONES[zone][1]
+    zb = tuple(f(p, q) for f, p, q in zip((max, max, min, min), zb, ref_box, strict=True))
+    near = sh.box(*zb).buffer(300)
+    a, wa = c.densify(geoms[sh.intersects(geoms, near)], 5.0)
+    b, wb = c.densify(ref[sh.intersects(ref, near)], 5.0)
+    i, j = c.inside(a, zb), c.inside(b, zb)
+    da = cKDTree(b).query(a[i])[0]
+    db = cKDTree(a).query(b[j])[0]
+    row = {"km": wa[i].sum() / 1e3, "ref_km": wb[j].sum() / 1e3}
+    for t in (12.5, 25, 50):
+        ac = wa[i][da <= t].sum() / wa[i].sum()
+        m = wb[j][db <= t].sum() / wb[j].sum()
+        row[f"{t:g}m"] = {"acerto": ac, "completude": m, "f1": c.f1(ac, m)}
+    return row
+
+
+def export(geoms, area, zone, name, layer):
+    keep = sh.intersects(geoms, sh.box(*c.ZONES[zone][1]))
+    folder = c.OUT / "drenagem_final"
+    folder.mkdir(exist_ok=True)
+    seq = folder / f"_{name}_{layer}.geojsonl"
+    with seq.open("w", encoding="utf-8") as f:
+        for g, a in zip(geoms[keep], area[keep], strict=True):
+            prop = {"area_ha": round(float(a), 1), "comprimento_m": round(g.length, 1)}
+            geometry = json.loads(sh.to_geojson(g))
+            f.write(json.dumps({"type": "Feature", "properties": prop, "geometry": geometry}))
+            f.write("\n")
+    target = folder / f"{name}.gpkg"
+    cmd = [os.environ["OGR2OGR"], "-f", "GPKG"]
+    cmd += ["-update", "-overwrite"] if target.exists() else []
+    cmd += ["-a_srs", "EPSG:32722", "-nln", layer, str(target), str(seq)]
+    subprocess.run(cmd, check=True)
+    print(target, layer, int(keep.sum()), flush=True)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("stage", choices=["measure", "export"])
+    ap.add_argument("--domain", default="regiao")
+    ap.add_argument("--arm", required=True)
+    ap.add_argument("--ha", type=float, default=10)
+    ap.add_argument("--sigma", type=float, nargs="+", default=[3.0], help="em celulas")
+    ap.add_argument("--min-len", type=float, nargs="+", default=[150.0], help="metros")
+    ap.add_argument("--zones", nargs="+", required=True)
+    ap.add_argument("--ref")
+    ap.add_argument("--ref-shift")
+    ap.add_argument("--ref-box", nargs=4, type=float, default=c.REF_BOX)
+    a = ap.parse_args()
+    ref = None
+    if a.stage == "measure":
+        shifts = json.loads(Path(a.ref_shift).read_text(encoding="utf-8")) if a.ref_shift else None
+        ref = sh.get_parts(c.reference(a.ref, shifts)[0])
+    for sigma in a.sigma:
+        for size in a.min_len:
+            geoms, area = network(a.domain, a.arm, a.ha, sigma, size)
+            for zone in a.zones:
+                if a.stage == "export":
+                    export(geoms, area, zone, f"{zone}_{a.arm}", f"drenagem_{a.ha:g}ha")
+                    continue
+                r = score(geoms, ref, zone, a.ref_box)
+                text = " | ".join(
+                    f"{k} ac={v['acerto']:.3f} comp={v['completude']:.3f} f1={v['f1']:.3f}"
+                    for k, v in r.items()
+                    if isinstance(v, dict)
+                )
+                print(
+                    f"{a.arm} {a.ha:g}ha sigma={sigma:g} min={size:g} {zone:16} "
+                    f"km={r['km']:.0f}/{r['ref_km']:.0f} {text}",
+                    flush=True,
+                )
+
+
+if __name__ == "__main__":
+    main()

@@ -1,7 +1,7 @@
 """MDT 10 m condicionado com Whitebox e regua unica contra hidrografia vetorial.
 
 Etapas: ``dems`` (reamostra e condiciona), ``metrics`` (mede contra a referencia) e
-``vectors`` (drenagem em GPKG). So o braco BIC_BURN usa rede vetorial; os demais mantem a
+``vectors`` (drenagem em GPKG). So _BURN e GAU_LEITO usam rede vetorial; os demais mantem a
 regua independente do MDT. Entradas em D: sao abertas somente para leitura e
 nenhum arquivo de saida existente e sobrescrito sem ``--force``.
 """
@@ -38,6 +38,7 @@ CELL = 10.0
 DOMAINS = {
     "regiao": (605000, 6934000, 676000, 7020000),
     "planicie": (690000, 7006000, 722000, 7035000),
+    "itajai": (648000, 6980000, 728000, 7072000),
 }
 ZONES = {
     "rio_do_sul": ("regiao", (631150, 6984700, 645450, 6996440)),
@@ -48,6 +49,18 @@ ZONES = {
     "regiao_oeste": ("regiao", (610500, 6940500, 640000, 7009500)),
     "regiao_leste": ("regiao", (640000, 6940500, 669500, 7009500)),
     "planicie": ("planicie", (697810, 7013670, 714440, 7027420)),
+    "vale_completo": ("itajai", (653370, 7001660, 666860, 7016960)),
+    "planicie_completa": ("itajai", (697810, 7013670, 714440, 7027420)),
+    # Folhas 1:50.000 do BDGEx, 500 m para dentro da moldura.
+    "folha_blumenau": ("itajai", (674530, 7012870, 697950, 7039190)),
+    "folha_gaspar": ("itajai", (699400, 7012500, 722760, 7038770)),
+    "folha_timbo": ("itajai", (649670, 7013190, 673140, 7039550)),
+    "folha_pomerode": ("itajai", (674910, 7040560, 698390, 7066880)),
+    "folha_rio_dos_cedros": ("itajai", (649990, 7040880, 673520, 7067250)),
+    "folha_apiuna": ("itajai", (649340, 6985490, 672750, 7011860)),
+    "folha_rio_do_sul": ("regiao", (624530, 6985760, 648000, 7012180)),
+    "folha_ituporanga": ("regiao", (624250, 6958070, 647660, 6984480)),
+    "folha_taio": ("regiao", (610500, 6985980, 623240, 7012450)),
 }
 REF_BOX = (610500, 6940500, 669500, 7009500)
 THRESHOLDS_HA = (1, 5, 10)
@@ -72,6 +85,9 @@ ARMS = {
     "G35_FILL": ("gauss3.5", "fill"),
     # Usa rede vetorial (--burn): a fonte queimada nunca pode ser a regua.
     "BIC_BURN": ("cubic", "burn"),
+    "GAU_BURN": ("gauss1.5", "burn"),
+    # GAU_BURN com o leito preenchido antes: sem fossos, o breaching nao corta meandros.
+    "GAU_LEITO": ("gauss1.5", "leito"),
 }
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
@@ -84,7 +100,7 @@ CONFIG = {
     "gauss": "sigma em celulas no nome do braco; escolha em regiao_oeste, prova em regiao_leste",
     "tolerancias": "PEC-PCD classe B: 0,5 mm na escala",
     "burn_rebaixamento_m": 10.0,
-    "independencia": "so BIC_BURN usa rede vetorial; medir contra fonte diferente da queimada",
+    "independencia": "so os bracos _BURN e GAU_LEITO usam rede; medir contra fonte diferente",
 }
 # Ponteiro D8 do Whitebox: valor -> (dlinha, dcoluna)
 POINTER = {
@@ -226,13 +242,26 @@ def build(domain, arms, force, burn=None):
         else:
             source = folder / f"_{arm}_entrada.tif"
             z1 = z0
-            if treat == "burn":
+            if treat in ("burn", "leito"):
                 net = reference(burn)[0]
                 net = net[sh.intersects(net, sh.box(*box))]
-                z1 = z0 - CONFIG["burn_rebaixamento_m"] * rasterize(net, shape, transform=tr)
+                bed = rasterize(net, shape, transform=tr)
+                z1 = z0 - CONFIG["burn_rebaixamento_m"] * bed
             write(source, z1.astype("f4"), tr, force=force)
             raster = env.read_raster(str(source))
-            if treat in ("breach", "burn"):
+            if treat == "leito":
+                full = folder / f"_{arm}_cheio.tif"
+                env.write_raster(
+                    hyd.fill_depressions_wang_and_liu(
+                        dem=raster, fix_flats=True, flat_increment=INCREMENT
+                    ),
+                    str(full),
+                )
+                with rasterio.open(full) as ds:
+                    z1 = np.where(bed == 1, ds.read(1), z1)
+                write(source, z1.astype("f4"), tr, force=True)
+                raster = env.read_raster(str(source))
+            if treat in ("breach", "burn", "leito"):
                 raster = hyd.breach_depressions_least_cost(
                     dem=raster,
                     max_dist=CONFIG["breach"]["max_dist_cells"],
@@ -287,11 +316,23 @@ def gpkg_wkb(blob):
     return blob[8 + [0, 32, 48, 48, 64][(blob[3] >> 1) & 7] :]
 
 
-def reference(path):
+def reference(path, shifts=None):
+    """Trechos e massas d'agua; ``shifts`` desloca cada folha (metros leste, norte)."""
+    out = []
     with sqlite3.connect(f"{Path(path).as_uri()}?mode=ro", uri=True) as conn:
-        lines = conn.execute("SELECT geom FROM hid_trecho_drenagem_l").fetchall()
-        water = conn.execute("SELECT geom FROM hid_massa_dagua_a").fetchall()
-    return [sh.from_wkb([gpkg_wkb(r[0]) for r in rows]) for rows in (lines, water)]
+        cols = dict(conn.execute("SELECT table_name, column_name FROM gpkg_geometry_columns"))
+        for table in ("hid_trecho_drenagem_l", "hid_massa_dagua_a"):
+            sheet = "folha" if shifts else "NULL"
+            query = f'SELECT "{cols[table]}", {sheet} FROM {table}'  # noqa: S608
+            rows = conn.execute(query).fetchall()
+            geoms = sh.from_wkb([gpkg_wkb(r[0]) for r in rows])
+            if shifts:
+                move = np.array([shifts[r[1]] for r in rows], float)
+                n = sh.get_num_coordinates(geoms)
+                xy = sh.get_coordinates(geoms) + np.repeat(move, n, axis=0)
+                geoms = sh.set_coordinates(geoms, xy)
+            out.append(geoms)
+    return out
 
 
 def densify(lines, step):
@@ -323,14 +364,14 @@ def f1(c, m):
     return 2 * c * m / (c + m) if c + m else 0.0
 
 
-def evaluate(domain, arms, ref_path, tag, ref_box):
+def evaluate(domain, arms, ref_path, tag, ref_box, shifts=None):
     box = DOMAINS[domain]
     tr, shape = grid(box)
     width = shape[1]
     folder = OUT / domain
     out = {}
     if ref_path:
-        lines, water = reference(ref_path)
+        lines, water = reference(ref_path, shifts)
         rxy, rw = densify(lines[sh.intersects(lines, sh.box(*box))], 5.0)
         water = water[sh.intersects(water, sh.box(*box))]
         wet = rasterize(water, shape, transform=tr).astype(bool) if len(water) else None
@@ -508,6 +549,7 @@ def main():
     ap.add_argument("--domain", choices=list(DOMAINS), default="regiao")
     ap.add_argument("--arms", nargs="+", choices=list(ARMS), default=list(ARMS))
     ap.add_argument("--ref")
+    ap.add_argument("--ref-shift", help="JSON folha -> [dx, dy] aplicado a referencia")
     ap.add_argument("--burn", help="GPKG com hid_trecho_drenagem_l e hid_massa_dagua_a")
     ap.add_argument("--ref-box", nargs=4, type=float, default=REF_BOX)
     ap.add_argument("--tag", default="bc25")
@@ -520,7 +562,8 @@ def main():
     if a.stage == "dems":
         build(a.domain, a.arms, a.force, a.burn)
     elif a.stage == "metrics":
-        evaluate(a.domain, a.arms, a.ref, a.tag, a.ref_box)
+        shifts = json.loads(Path(a.ref_shift).read_text(encoding="utf-8")) if a.ref_shift else None
+        evaluate(a.domain, a.arms, a.ref, a.tag, a.ref_box, shifts)
     elif a.stage == "report":
         # Junta medicoes feitas por braco em processos separados.
         merged = {}

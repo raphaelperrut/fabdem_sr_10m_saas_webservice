@@ -35,7 +35,34 @@ O candidato passa de 90% dentro de 50 m na região, no Oeste (98,4%) e no Vale (
 
 ## Rede auxiliar
 
-`BIC_BURN` rebaixa 10 m a rede do IBGE antes do breaching. Medido contra o próprio IBGE dá F1 0,844, valor **circular** que não prova acurácia. 1.371 dos 1.451 riachos OSM locais de Rio do Sul, Oeste e Sul têm `source=IBGE`, logo OSM também não é independente. É preciso outra régua, como o BDGEx.
+`BIC_BURN` rebaixa 10 m a rede do IBGE antes do breaching. Medido contra o próprio IBGE dá F1 0,844, valor **circular** que não prova acurácia. 1.371 dos 1.451 riachos OSM locais de Rio do Sul, Oeste e Sul têm `source=IBGE`, logo OSM também não é independente. Por isso a régua do produto final é o BDGEx.
+
+## Produto final em 1:50.000: rede do IBGE no leito e linhas suavizadas
+
+`GAU_LEITO` rebaixa 10 m a rede BC25 do IBGE no MDT suavizado, preenche o leito, aplica o breaching e o Wang & Liu. O vetor é suavizado ao longo de cada rio, com confluências presas ao rio receptor e cabeceiras sem afluente menores que 150 m removidas.
+
+Régua independente da rede usada: BDGEx 1:50.000. Só a folha SG-22-Z-B-IV-4 (Blumenau) é atual; as outras oito são da década de 1960, segundo Raphael. As antigas estão deslocadas cerca de 40 a 60 m para norte em relação ao relevo. O deslocamento por folha é compensado apenas na medição (`ajuste_folhas.json`), sem alterar os arquivos recebidos.
+
+F1 a 25 m, bicúbica com preenchimento (linha bruta) contra produto final:
+
+| Área | 5 ha | 10 ha | Regra fixada (5 ha) |
+|---|---:|---:|---|
+| Rio do Sul | 0,394 → 0,445 | 0,417 → 0,485 | folga |
+| Sul | 0,442 → 0,488 | 0,491 → 0,536 | por pouco |
+| Oeste | 0,483 → 0,629 | 0,453 → 0,622 | folga |
+| Vale completo | 0,566 → 0,645 | 0,547 → 0,627 | folga |
+| Planície completa | 0,377 → 0,424 | 0,374 → 0,424 | por pouco |
+| Folha Blumenau (atual) | 0,455 → 0,600 | 0,482 → 0,650 | folga |
+
+- Em 10 ha, a fração da rede a até 50 m do BDGEx vai de 55,7% (Planície) a 86,9% (Vale). Parte do resto é drenagem que a carta não representa, parte é erro.
+- Boa parte do ganho vem da rede do IBGE, não do relevo. Sem ela, usar `GAU_BREACH`.
+- A primeira versão (`GAU_BURN`) cortava meandros: em Rio do Sul, 9,2 de 36,2 km do eixo do IBGE nos rios largos ficavam a mais de 30 m do rio extraído. Com o leito preenchido antes do breaching são 1,4 km. No Vale ainda são 4,4 de 34,6 km.
+- Os vetores finais não têm geometria inválida, autointerseção, cruzamento fora de confluência nem ponta solta a jusante dentro da área.
+- O MDT `GAU_LEITO` tem canais artificiais de 10 m e corte máximo de 145,5 m no domínio regional. Serve para extrair drenagem, não para altimetria.
+
+## Próximo passo possível: nivelamento de massas d'água
+
+Nivelar rios de margem dupla e lagos de montante para jusante, abaixo da menor cota das margens. Os polígonos do BDGEx e da BC25 suprem a falta que limitou o I17. O I17 mostrou que o achatamento simples piora o D8, então é preciso impor convergência ao eixo e medir na mesma régua.
 
 ## Falhas e limites
 
@@ -47,4 +74,4 @@ O candidato passa de 90% dentro de 50 m na região, no Oeste (98,4%) e no Vale (
 
 ## Reprodução
 
-`scripts/condition_fathom_breach.py` com as etapas `dems`, `metrics`, `report`, `vectors` e `crops`. Saídas em `D:/teste_fathom_SR/S03-BREACH-PIPELINE/`: `recortes/`, `drenagem/`, `tabela_bc25.txt`, `metricas_regiao_bc25.json`.
+`scripts/condition_fathom_breach.py` com as etapas `dems`, `metrics`, `report`, `vectors` e `crops`. Saídas em `D:/teste_fathom_SR/S03-BREACH-PIPELINE/`: `recortes/`, `drenagem/`, `drenagem_final/` (produto), `tabela_bc25.txt`, `metricas_regiao_bc25.json`, `final_*.txt`. Vetores finais: `scripts/smooth_fathom_drainage.py export --arm GAU_LEITO`.
