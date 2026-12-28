@@ -53,6 +53,11 @@ AREAS |= {
     "treino_go_sul": {"epsg": 32722, "fathom": OUT / "treino_go_sul/fathom_30m_4326.tif"},
     "treino_go_leste": {"epsg": 32723, "fathom": OUT / "treino_go_leste/fathom_30m_4326.tif"},
 }
+# Reservadas para a confirmacao final: nao olhar resultado nelas antes de congelar o metodo.
+AREAS |= {
+    "reserva_rj": {"epsg": 32723, "fathom": OUT / "reserva_rj/fathom_30m_4326.tif"},
+    "reserva_go": {"epsg": 32722, "fathom": OUT / "reserva_go/fathom_30m_4326.tif"},
+}
 AREA = {"epsg": 32722, "fathom": F30}
 # (oeste, sul, leste, norte) no fuso da area, alinhados a grade de 10 m.
 DOMAINS = {
@@ -73,6 +78,8 @@ DOMAINS |= {
     "treino_go_oeste": (543000, 8187000, 596000, 8242000),
     "treino_go_sul": (452000, 8048000, 500000, 8104000),
     "treino_go_leste": (206000, 8124000, 255000, 8180000),
+    "reserva_rj": (539000, 7499000, 590000, 7552000),
+    "reserva_go": (595000, 8301000, 647000, 8354000),
 }
 ZONES = {
     "rio_do_sul": ("regiao", (631150, 6984700, 645450, 6996440)),
@@ -99,6 +106,8 @@ ZONES = {
     "pirenopolis_1_carta": ("pirenopolis", (714000, 8229700, 741100, 8257800)),
     "jatai_1_carta": ("jatai", (393900, 8009500, 420700, 8037400)),
     "chapada_guimaraes_1_carta": ("chapada_guimaraes", (634000, 8285800, 661100, 8313700)),
+    "reserva_rj_1_carta": ("reserva_rj", (551400, 7511600, 577300, 7539500)),
+    "reserva_go_1_carta": ("reserva_go", (607300, 8313600, 634400, 8341500)),
     "campo_grande_6_cartas": ("campo_grande", (708200, 7703000, 787300, 7759600)),
 }
 REF_BOX = (610500, 6940500, 669500, 7009500)
@@ -140,7 +149,7 @@ ARMS = {
 }
 CANAL = "canal_v2"
 # Congelado em SC leste e Goias sul, antes de medir nas areas de teste.
-FINAL = {"arm": "GAU_CALHA20", "tau": 0.4, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
+FINAL = {"arm": "ROTA20", "tau": 0.4, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
     "limiar_do_veredito_ha": 5,
