@@ -70,6 +70,35 @@ Em 10 ha a rede sai densa demais para este relevo suave (7.121 km), com linhas p
 
 `GAU_LEITO` com OSM tem completude de 0,932 a 25 m em 100 ha, valor circular. Não há régua independente para medir a versão com rede.
 
+## Drenagem sem rede de apoio: canais aprendidos no relevo
+
+Objetivo: melhorar onde não há rede vetorial. Uma U-Net pequena (`scripts/channel_net.py`) vê só derivadas do Fathom e estima a probabilidade de canal. Treino com BC25 em SC e BC100 em GO; aplicação sem nenhuma linha vetorial.
+
+Produto congelado (`FINAL` em `scripts/condition_fathom_breach.py`): braço `GAU_CALHA20`, que rebaixa o `GAU_BREACH` em 20 m vezes a probabilidade e só preenche; poda das ramificações com `tau` 0,4; área mínima de 2 ha; afluentes colados ao rio maior são unidos a ele. Rebaixamento e `tau` foram escolhidos em SC leste e Goiás sul, fora das áreas abaixo.
+
+F1 a 25 m / 50 m:
+
+| Área | Régua | Bicúbica, corte fixo | Produto novo |
+|---|---|---:|---:|
+| Pirenópolis | BC100 | 0,583 / 0,774 (10 ha) | 0,613 / 0,803 |
+| Jataí | BC100 | 0,469 / 0,645 (10 ha) | 0,551 / 0,758 |
+| Planície completa | BC25 | 0,418 / 0,607 (5 ha) | 0,508 / 0,686 |
+| Folha Blumenau | BC25 | 0,539 / 0,727 (5 ha) | 0,603 / 0,767 |
+| Folha Gaspar | BC25 | 0,441 / 0,628 (5 ha) | 0,527 / 0,694 |
+| Folha Timbó | BC25 | 0,517 / 0,696 (5 ha) | 0,600 / 0,757 |
+
+- Com o corte da bicúbica escolhido na própria régua, ela empata em Pirenópolis (25 ha: 0,612 / 0,810) e quase empata em Jataí (50 ha: 0,544 / 0,742). O ganho principal é dispensar essa escolha em área nova.
+- Campo Grande, contra o OSM incompleto, a 50 m: 0,492, abaixo do corte de 100 ha (0,516) e acima do de 10 ha (0,265).
+- Chapada dos Guimarães só tem 49 km de OSM; não há medida de acerto.
+- A rede aprendeu com BC25 em SC, em faixas fora das áreas medidas. A comparação em SC contra a BC25 favorece o estilo dessa base; contra o BDGEx a Planície vai de 0,377 para 0,447.
+- Na Planície os rios em terreno plano ainda saem retos e às vezes duplicados.
+
+Correção de percurso: a primeira versão (`GAU_CANAL20`) rebaixava o relevo antes do breaching. Os fossos criados fizeram um rio da Chapada atravessar uma crista, com corte de 57 m. Preencher em vez de romper elimina o caso; o maior corte ali caiu para 10 m, com F1 praticamente igual na validação.
+
+O MDT ajustado entregue é o Fathom suavizado com o leito rebaixado só para descer sempre. Maior corte por área: 7 a 14 m.
+
+Alternativas testadas: início de canal por curvatura com limiar único (350) melhora sobre 10 ha em Jataí, Campo Grande e Planície, mas fica abaixo do produto novo nas réguas do IBGE. Reposicionar rios por NDVI do Sentinel-2 piorou a posição em três janelas e foi descartado.
+
 ## Próximo passo possível: nivelamento de massas d'água
 
 Nivelar rios de margem dupla e lagos de montante para jusante, abaixo da menor cota das margens. Os polígonos do BDGEx e da BC25 suprem a falta que limitou o I17. O I17 mostrou que o achatamento simples piora o D8, então é preciso impor convergência ao eixo e medir na mesma régua.

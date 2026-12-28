@@ -220,10 +220,11 @@ def main():
     ap.add_argument("--name", default="canal_v1")
     ap.add_argument("--minutes", type=float, default=20)
     ap.add_argument("--goias", action="store_true")
+    ap.add_argument("--seed", type=int, default=0)
     a = ap.parse_args()
     (c.OUT / "modelo_canal").mkdir(exist_ok=True)
     if a.stage == "train":
-        train(a.minutes, a.name, TRAIN | GOIAS if a.goias else TRAIN)
+        train(a.minutes, a.name, TRAIN | GOIAS if a.goias else TRAIN, a.seed)
         return
     for domain in a.domains:
         if a.stage == "prep":

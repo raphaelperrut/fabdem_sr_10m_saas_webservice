@@ -47,8 +47,9 @@ def scenes(bounds, per_tile):
     tiles = defaultdict(list)
     for i in items:
         p = i["properties"]
-        if p.get("s2:nodata_pixel_percentage", 0) < 5:
-            tiles[p["grid:code"]].append((p["eo:cloud_cover"], i["id"], i))
+        # Quadriculas na borda da orbita nunca vem cheias: preferir a cena mais completa.
+        empty = round(p.get("s2:nodata_pixel_percentage", 0) / 10)
+        tiles[p["grid:code"]].append(((empty, p["eo:cloud_cover"]), i["id"], i))
     return [t[2] for v in tiles.values() for t in sorted(v, key=lambda t: t[:2])[:per_tile]]
 
 
