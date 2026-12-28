@@ -58,7 +58,8 @@ def strokes(cells, dest, acc):
     return cells, out
 
 
-def network(domain, arm, ha, sigma, min_len, simplify=1.5):
+def network(domain, arm, ha, sigma, min_len, simplify=1.5, weight=None):
+    """``weight``: raster acumulado que substitui a area no corte (``ha`` vira o limiar dele)."""
     box = c.use(domain)
     width = c.grid(box)[1][1]
     folder = c.OUT / domain
@@ -66,7 +67,12 @@ def network(domain, arm, ha, sigma, min_len, simplify=1.5):
         dest = c.receivers(ds.read(1))
     with rasterio.open(folder / f"{arm}_acc.tif") as ds:
         acc = np.nan_to_num(ds.read(1)).ravel()
-    cells, rivers = strokes(np.flatnonzero(acc >= ha * 1e4 / c.CELL**2), dest, acc)
+    if weight is None:
+        stream = acc >= ha * 1e4 / c.CELL**2
+    else:
+        with rasterio.open(weight) as ds:
+            stream = ds.read(1).ravel() >= ha
+    cells, rivers = strokes(np.flatnonzero(stream), dest, acc)
     xy = np.column_stack(
         [box[0] + (cells % width + 0.5) * c.CELL, box[3] - (cells // width + 0.5) * c.CELL]
     )

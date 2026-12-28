@@ -38,6 +38,18 @@ CELL = 10.0
 AREAS = {
     "campo_grande": {"epsg": 32721, "fathom": OUT / "campo_grande/fathom_30m_4326.tif"},
 }
+# Mesmo recorte de SC, a partir dos tiles originais em vez do mosaico reamostrado para 3857.
+NATIVO = OUT / "fathom_nativo/sc_4326.tif"
+AREAS |= {
+    k: {"fathom": NATIVO}
+    for k in ("regiao_n", "itajai_n", "treino_planalto", "treino_norte", "treino_sul")
+}
+# Centro-Oeste: uma folha 1:50.000 por area, escolhidas antes de qualquer resultado nelas.
+AREAS |= {
+    "pirenopolis": {"epsg": 32722, "fathom": OUT / "pirenopolis/fathom_30m_4326.tif"},
+    "jatai": {"epsg": 32722, "fathom": OUT / "jatai/fathom_30m_4326.tif"},
+    "chapada_guimaraes": {"epsg": 32721, "fathom": OUT / "chapada_guimaraes/fathom_30m_4326.tif"},
+}
 AREA = {"epsg": 32722, "fathom": F30}
 # (oeste, sul, leste, norte) no fuso da area, alinhados a grade de 10 m.
 DOMAINS = {
@@ -45,6 +57,16 @@ DOMAINS = {
     "planicie": (690000, 7006000, 722000, 7035000),
     "itajai": (648000, 6980000, 728000, 7072000),
     "campo_grande": (693000, 7687000, 801000, 7775000),
+}
+DOMAINS |= {
+    "regiao_n": DOMAINS["regiao"],
+    "itajai_n": DOMAINS["itajai"],
+    "treino_planalto": (470000, 6900000, 560000, 6975000),
+    "treino_norte": (690000, 7074000, 738000, 7112000),
+    "treino_sul": (660000, 6803000, 715000, 6855000),
+    "pirenopolis": (702000, 8217000, 754000, 8270000),
+    "jatai": (381000, 7997000, 433000, 8050000),
+    "chapada_guimaraes": (622000, 8273000, 674000, 8326000),
 }
 ZONES = {
     "rio_do_sul": ("regiao", (631150, 6984700, 645450, 6996440)),
@@ -68,6 +90,9 @@ ZONES = {
     "folha_ituporanga": ("regiao", (624250, 6958070, 647660, 6984480)),
     "folha_taio": ("regiao", (610500, 6985980, 623240, 7012450)),
     # Seis folhas 1:50.000 de Campo Grande (MS): 2551-3, 2551-4, 2552-3, 2587-1, 2587-2, 2588-1.
+    "pirenopolis_1_carta": ("pirenopolis", (714000, 8229700, 741100, 8257800)),
+    "jatai_1_carta": ("jatai", (393900, 8009500, 420700, 8037400)),
+    "chapada_guimaraes_1_carta": ("chapada_guimaraes", (634000, 8285800, 661100, 8313700)),
     "campo_grande_6_cartas": ("campo_grande", (708200, 7703000, 787300, 7759600)),
 }
 REF_BOX = (610500, 6940500, 669500, 7009500)
