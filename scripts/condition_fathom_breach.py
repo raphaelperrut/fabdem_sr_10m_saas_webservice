@@ -158,9 +158,9 @@ ARMS = {
     "GAU_CALHA20": ("gauss1.5", "calha20"),
     "GAU_CALHA40": ("gauss1.5", "calha40"),
 }
-CANAL = "canal_v2"
+CANAL = "canal_m2"
 # Congelado em SC leste e Goias sul, antes de medir nas areas de teste.
-FINAL = {"arm": "ROTA20", "tau": 0.4, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
+FINAL = {"arm": "ROTM2", "tau": 0.45, "area_minima_ha": 2, "sigma": 3, "min_len_m": 150}
 CONFIG = {
     "baseline_do_veredito": "BIC_FILL",
     "limiar_do_veredito_ha": 5,
