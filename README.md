@@ -47,8 +47,15 @@ Fontes: relevo FathomDEM (CC BY-NC-SA 4.0); IBGE, BC100 de Goiás (2022) e BC25 
 ## Instalação
 
 1. Instale o [Python](https://www.python.org/downloads/). No Windows, marque **Add python.exe to PATH**.
-2. Baixe este repositório: botão **Code > Download ZIP** no GitHub, ou `git clone`.
-3. Abra o terminal (no Windows, o PowerShell) na pasta do repositório e rode:
+2. Abra o terminal (no Windows, o PowerShell) e baixe o repositório:
+
+   ```bash
+   git clone https://github.com/raphaelperrut/mdt_sr_10m_hydro.git
+   cd mdt_sr_10m_hydro
+   ```
+
+   Sem o Git, use [o arquivo ZIP](https://github.com/raphaelperrut/mdt_sr_10m_hydro/archive/refs/heads/main.zip), extraia e abra o terminal na pasta extraída.
+3. Na pasta do repositório, rode:
 
 Windows:
 
