@@ -163,7 +163,8 @@ jobs:
 
   frontend-e2e:
     name: frontend-e2e
-    runs-on: ubuntu-latest
+    # O Playwright ainda nao oferece Chromium para o Ubuntu 26.04 do ubuntu-latest.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:

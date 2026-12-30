@@ -1,0 +1,4 @@
+# Falsos positivos: um SHA-256 de recibo e o nome do conjunto de dados GEOSAMPA_LIDAR_2017.
+a513a8d9c050aa55cc128156506b6c4644a6e7b6:docs/V1_1_S02_M3_GEOSAMPA_LAZ_REAL_GROUP_CONTINUATION.md:generic-api-key:26
+abaa89b723c01ad2019a5afeb30e03d556c76cfb:scripts/requalify_sr_m3_target_sources.py:generic-api-key:289
+abaa89b723c01ad2019a5afeb30e03d556c76cfb:scripts/requalify_sr_m3_target_sources.py:generic-api-key:414
