@@ -280,11 +280,16 @@ def parent(kind, box):
 
 
 def whitebox():
-    lib = os.environ.get("WBW_LIB") or str(
-        Path(os.environ["APPDATA"]) / "QGIS/QGIS3/profiles/default/python/whitebox_workflows_lib"
-    )
-    sys.path.append(lib)
-    import whitebox_workflows as wbw
+    """Pacote instalado por pip ou, na falta dele, a copia do plugin do QGIS."""
+    try:
+        import whitebox_workflows as wbw
+    except ModuleNotFoundError:
+        lib = os.environ.get("WBW_LIB") or str(
+            Path(os.environ["APPDATA"])
+            / "QGIS/QGIS3/profiles/default/python/whitebox_workflows_lib"
+        )
+        sys.path.append(lib)
+        import whitebox_workflows as wbw
 
     return wbw.WbEnvironment()
 

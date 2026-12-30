@@ -7,11 +7,10 @@ as confluencias. ``measure`` compara com a mesma regua de condition_fathom_breac
 
 import argparse
 import json
-import os
-import subprocess
 from pathlib import Path
 
 import numpy as np
+import pyogrio
 import rasterio
 import shapely as sh
 from scipy.ndimage import gaussian_filter1d, maximum_filter
@@ -223,30 +222,29 @@ def export(geoms, area, zone, name, layer, folder=None):
     keep = sh.intersects(geoms, sh.box(*c.ZONES[zone][1]))
     folder = folder or c.OUT / "drenagem_final"
     folder.mkdir(exist_ok=True)
-    (c.OUT / "drenagem_final").mkdir(exist_ok=True)
-    seq = c.OUT / "drenagem_final" / f"_{zone}_{name}_{layer}.geojsonl"
-    with seq.open("w", encoding="utf-8") as f:
-        for g, a in zip(geoms[keep], area[keep], strict=True):
-            prop = {"area_ha": round(float(a), 1), "comprimento_m": round(g.length, 1)}
-            geometry = json.loads(sh.to_geojson(g))
-            f.write(json.dumps({"type": "Feature", "properties": prop, "geometry": geometry}))
-            f.write("\n")
     target = folder / f"{name}.gpkg"
-    cmd = [os.environ["OGR2OGR"], "-f", "GPKG"]
-    cmd += ["-update", "-overwrite"] if target.exists() else []
-    cmd += ["-a_srs", f"EPSG:{c.AREA['epsg']}", "-nln", layer, str(target), str(seq)]
-    subprocess.run(cmd, check=True)
+    pyogrio.raw.write(
+        target,
+        sh.to_wkb(geoms[keep]),
+        [area[keep].round(1), sh.length(geoms[keep]).round(1)],
+        ["area_ha", "comprimento_m"],
+        geometry_type="LineString",
+        crs=f"EPSG:{c.AREA['epsg']}",
+        layer=layer,
+        driver="GPKG",
+        append=False,
+    )
     print(target, layer, int(keep.sum()), flush=True)
 
 
-def final(zone):
+def final(zone, folder=None):
     """Pacote de uma area com a configuracao congelada: MDT ajustado, MDT de drenagem e vetor."""
     f = c.FINAL
     domain, zb = c.ZONES[zone]
     # Os tiles originais do Fathom valem mais que o mosaico reamostrado.
     domain = f"{domain}_n" if f"{domain}_n" in c.DOMAINS else domain
     box = c.use(domain)
-    folder = c.OUT / "entrega_v3" / zone
+    folder = folder or c.OUT / "entrega_v3" / zone
     folder.mkdir(parents=True, exist_ok=True)
     cells, dest, _, z = stream_cells(domain, f["arm"], f["area_minima_ha"], tau=f["tau"])
     dem, cut = descend(c.parent("gauss1.5", box), cells, dest, z)
