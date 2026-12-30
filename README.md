@@ -13,6 +13,30 @@ Ferramenta que recebe um modelo digital de terreno (MDT) de 30 m e gera, no seu 
 
 O único dado de entrada é o MDT: não é preciso imagem de satélite nem rede de drenagem existente.
 
+## Veja o resultado
+
+![Drenagem extraída sobre o relevo do MDT final em Rubiataba-GO](docs/img/destaque_relevo_rubiataba.jpg)
+
+*Rubiataba-GO: a drenagem sobre o relevo do MDT final de 10 m, como a ferramenta entrega, sem nenhuma edição. A espessura da linha cresce com a área de contribuição.*
+
+### Encontra até as drenagens secas
+
+As linhas saem só do relevo; a imagem serve apenas para conferir. Compare os dois lados: a drenagem acompanha os fundos de vale e a mata ciliar, inclusive onde não há água visível.
+
+![Rubiataba-GO, dois trechos: só a imagem e a imagem com a drenagem extraída](docs/img/drenagens_secas_rubiataba.jpg)
+
+![Pirenópolis-GO e Jataí-GO: só a imagem e a imagem com a drenagem extraída](docs/img/drenagens_secas_pirenopolis_jatai.jpg)
+
+*Trechos escolhidos entre os melhores. Imagens: CBERS-4A/WPM, INPE, de 1º de junho de 2025 (Rubiataba), 19 de julho de 2026 (Pirenópolis) e 23 de agosto de 2025 (Jataí).*
+
+### Coincide com a hidrografia do IBGE
+
+![Trechos de Rubiataba, Pirenópolis, Jataí e Planície com boa concordância com o IBGE](docs/img/bons_trechos.jpg)
+
+*Preto: drenagem extraída a até 25 m do IBGE. Laranja: a mais de 25 m. Azul: IBGE. Trechos escolhidos entre os de maior nota. As notas das áreas inteiras estão em [Resultados](#resultados).*
+
+Fontes: relevo FathomDEM (CC BY-NC-SA 4.0); IBGE, BC100 de Goiás (2022) e BC25 de Santa Catarina (2020).
+
 ## O que você precisa
 
 - Windows, Linux ou macOS de 64 bits, com Python 3.11, 3.12 ou 3.13. Não precisa de placa de vídeo; se houver uma NVIDIA configurada no PyTorch, ela é usada.
@@ -166,36 +190,22 @@ F1 a até 25 m da hidrografia do IBGE. O F1 junta, de 0 a 1, as linhas certas e 
 
 *F1 a até 25 m do IBGE, por tipo de relevo. Quanto mais à direita, melhor. O asterisco marca as áreas reservadas.*
 
-### Onde funciona bem
-
-Nos mapas, o preto é a drenagem extraída a até 25 m da referência, o laranja é a extraída a mais de 25 m e o azul é a referência do IBGE.
-
-![Trechos de Rubiataba, Pirenópolis, Jataí e Planície com boa concordância com o IBGE](docs/img/bons_trechos.jpg)
-
-*Trechos de Rubiataba-GO, Pirenópolis-GO, Jataí-GO e da encosta da Planície-SC. Foram escolhidos entre os de maior nota: mostram o potencial da ferramenta, não a média. Quase todos os rios principais coincidem com a referência.*
-
 ![Drenagem extraída na folha inteira de Rubiataba, comparada com o IBGE](docs/img/rubiataba_folha.jpg)
 
-*Rubiataba-GO, folha 1:50.000 inteira, reservada para a confirmação. Aqui não houve escolha de trecho: os rios principais acertam, e a maior parte do laranja está nas cabeceiras.*
-
-Fontes dos mapas: relevo FathomDEM (CC BY-NC-SA 4.0) e hidrografia do IBGE, BC100 de Goiás (2022) e BC25 de Santa Catarina (2020).
+*Rubiataba-GO, folha 1:50.000 inteira, reservada para a confirmação, sem escolha de trecho. Preto: drenagem extraída a até 25 m do IBGE. Laranja: a mais de 25 m. Azul: IBGE, BC100 de 2022.*
 
 ## Limitações
 
 - **A drenagem ainda precisa de edição.** Em rios estreitos e sinuosos, a linha segue o fundo do vale mas corta os meandros, que o MDT de 30 m não registra.
-
-  ![Drenagem extraída cortando os meandros do rio Anhanduí](docs/img/limite_meandros_campo_grande.jpg)
-
-  *Dois trechos do rio Anhanduí, Campo Grande-MS. A linha extraída (azul) fica no vale certo, mas corta as curvas do leito (rosa). Imagem: CBERS-4A/WPM de 8 de julho de 2025, INPE. Leito: © colaboradores do OpenStreetMap, ODbL.*
-
 - **Várzea plana é o ponto fraco.** Na Planície-SC, o F1 foi de só 0,24 onde a declividade é menor que 3%.
-
-  ![Planície-SC, com os canais da várzea que a ferramenta não encontrou](docs/img/limite_varzea_planicie.jpg)
-
-  *Planície-SC. O rio principal e as encostas saem bem (preto), mas falta a maioria dos canais da várzea (azul sem preto por cima). Fontes: relevo FathomDEM; IBGE, BC25 de 2020.*
-
 - **Relevo suave tem ganho pequeno ou nenhum.** Em Campo Grande-MS houve empate com um corte fixo bem escolhido.
 - **O MDT final não é MDT oficial nem substitui um MDT altimétrico.** A informação de origem continua sendo a de 30 m, a suavização muda as cotas e a exatidão altimétrica não foi avaliada. Confira cortes profundos no leito: podem ser barragens ou aterros.
+
+| Meandros cortados, Campo Grande-MS | Canais que faltam na várzea, Planície-SC |
+|---|---|
+| <img src="docs/img/limite_meandros_campo_grande.jpg" width="380" alt="Drenagem extraída, em azul, cortando os meandros do rio Anhanduí"> | <img src="docs/img/limite_varzea_planicie.jpg" width="380" alt="Planície-SC, com canais do IBGE, em azul, que a ferramenta não encontrou"> |
+
+*Meandros: imagem CBERS-4A/WPM de 8 de julho de 2025, INPE; leito, em rosa, © colaboradores do OpenStreetMap, ODbL. Várzea: relevo FathomDEM; IBGE, BC25 de 2020.*
 
 ## Licenças
 
