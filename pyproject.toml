@@ -137,6 +137,11 @@ module = [
   "segmentation_models_pytorch.*",
   "psycopg",
   "psycopg.*",
+  "shapely",
+  "condition_fathom_breach",
+  "gerar_mdt_hidro",
+  "route_channels",
+  "smooth_fathom_drainage",
 ]
 ignore_missing_imports = true
 

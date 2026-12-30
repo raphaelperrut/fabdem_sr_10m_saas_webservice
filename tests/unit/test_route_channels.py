@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -9,13 +10,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import route_channels as t
 
 
-def run(z):
+def run(z: Any) -> tuple[Any, Any, Any]:
     way, order = t.route(z.astype("f4"), t.DR, t.DC)
     acc, low = t.accumulate(z.astype("f4"), way, order, t.DR, t.DC, 0.001)
     return way, acc, low
 
 
-def test_every_cell_drains_to_the_border_and_the_surface_descends():
+def test_every_cell_drains_to_the_border_and_the_surface_descends() -> None:
     z = np.random.default_rng(0).random((40, 50)) * 5
     way, acc, low = run(z)
     assert (way[1:-1, 1:-1] >= 0).all()
@@ -25,7 +26,7 @@ def test_every_cell_drains_to_the_border_and_the_surface_descends():
     assert (low[r + t.DR[d], k + t.DC[d]] < low[r, k]).all()
 
 
-def test_pit_drains_through_the_low_path_and_not_through_the_ridge():
+def test_pit_drains_through_the_low_path_and_not_through_the_ridge() -> None:
     # Fosso no centro; saida por um sulco em L, crista alta em volta.
     z = np.full((21, 21), 50.0)
     z[10, 4:11] = 10.0

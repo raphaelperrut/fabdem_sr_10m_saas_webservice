@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import condition_fathom_breach as c
 
 
-def test_receivers_follow_whitebox_pointer():
+def test_receivers_follow_whitebox_pointer() -> None:
     p = np.zeros((3, 3), int)
     p[1, 1] = 1
     p[0, 2] = 8
@@ -21,7 +21,7 @@ def test_receivers_follow_whitebox_pointer():
     assert d[0] == 0
 
 
-def test_links_preserve_length_and_position():
+def test_links_preserve_length_and_position() -> None:
     dest = np.array([1, 2, 2])
     xy, w = c.links(dest, np.array([[True, True, True]]), (0, 0, 30, 10), 3)
     assert w.sum() == pytest.approx(20)
@@ -30,21 +30,21 @@ def test_links_preserve_length_and_position():
     assert xy[:, 0].max() == 22.5
 
 
-def test_densify_keeps_total_length():
+def test_densify_keeps_total_length() -> None:
     line = sh.LineString([(0, 0), (103, 0)])
     xy, w = c.densify(np.array([line]), 5)
     assert w.sum() == pytest.approx(103)
     assert len(xy) == 21
 
 
-def test_verdict_rule():
+def test_verdict_rule() -> None:
     base = {"f1": 0.50, "acerto": 0.5, "completude": 0.5}
     assert c.verdict(base, {"f1": 0.56, "acerto": 0.56, "completude": 0.56}) == "ganha com folga"
     assert c.verdict(base, {"f1": 0.56, "acerto": 0.70, "completude": 0.46}) == "ganha por pouco"
     assert c.verdict(base, {"f1": 0.505, "acerto": 0.505, "completude": 0.505}) == "nao ganha"
 
 
-def test_write_refuses_overwrite_and_keeps_float32(tmp_path):
+def test_write_refuses_overwrite_and_keeps_float32(tmp_path: Path) -> None:
     f = tmp_path / "z.tif"
     z = np.array([[1.234567, 2.0], [3.0, 4.0]], "f4")
     tr, _ = c.grid((0, 0, 20, 20))
@@ -57,13 +57,13 @@ def test_write_refuses_overwrite_and_keeps_float32(tmp_path):
         c.write(f, z, tr)
 
 
-def test_domains_align_with_b0_grid():
+def test_domains_align_with_b0_grid() -> None:
     for box in c.DOMAINS.values():
         assert (box[0] - 499980) % 10 == 0
         assert (7124340 - box[3]) % 10 == 0
 
 
-def test_vectors_split_at_confluence(tmp_path, monkeypatch):
+def test_vectors_split_at_confluence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # Dois afluentes diagonais e um canal: tres trechos.
     monkeypatch.setattr(c, "OUT", tmp_path)
     monkeypatch.setattr(c, "DOMAINS", {"d": (0, 0, 30, 40)})

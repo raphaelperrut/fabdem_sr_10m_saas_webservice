@@ -1,5 +1,6 @@
 import sys
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -12,12 +13,12 @@ import gerar_mdt_hidro as g  # noqa: E402
 X0, Y0, N = 700000.0, 8250000.0, 260
 
 
-def plano(x, y):
+def plano(x: Any, y: Any) -> Any:
     """Em rampa suave a bicubica e exata, entao qualquer deslocamento aparece."""
     return 500 + 0.01 * (x - X0) + 0.02 * (Y0 - y)
 
 
-def gravar(path, unidade, cols=slice(None)):
+def gravar(path: Path, unidade: str, cols: slice = slice(None)) -> str:
     k = np.arange(N) * 30 + 15
     z = plano(X0 + k[None, :], Y0 - k[:, None])[:, cols]
     data = np.round(z * 100).astype("i4") if unidade == "cm" else z.astype("f4")
@@ -38,7 +39,7 @@ def gravar(path, unidade, cols=slice(None)):
     return str(path)
 
 
-def rodar(monkeypatch, tmp_path, *args):
+def rodar(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *args: str) -> tuple[Path, str]:
     vazio = tmp_path / "sem_pesos"
     vazio.mkdir(exist_ok=True)
     saida = tmp_path / "saida"
@@ -50,7 +51,9 @@ def rodar(monkeypatch, tmp_path, *args):
 
 
 @pytest.mark.parametrize("caso", ["cm", "m", "quadriculas"])
-def test_missing_weights_still_deliver_an_aligned_bicubic(monkeypatch, tmp_path, caso):
+def test_missing_weights_still_deliver_an_aligned_bicubic(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caso: str
+) -> None:
     if caso == "quadriculas":
         partes = (slice(0, 130), slice(130, N))
         mdt = [gravar(tmp_path / f"{s.start}.tif", "cm", s) for s in partes]
@@ -68,7 +71,9 @@ def test_missing_weights_still_deliver_an_aligned_bicubic(monkeypatch, tmp_path,
     np.testing.assert_allclose(z, plano(x[None, :], y[:, None]), atol=0.02)
 
 
-def test_existing_results_are_never_overwritten(monkeypatch, tmp_path):
+def test_existing_results_are_never_overwritten(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     (tmp_path / "saida").mkdir()
     (tmp_path / "saida/drenagem.gpkg").write_text("edicao do usuario")
     mdt = gravar(tmp_path / "mdt.tif", "cm")
@@ -77,7 +82,7 @@ def test_existing_results_are_never_overwritten(monkeypatch, tmp_path):
     assert (saida / "drenagem.gpkg").read_text() == "edicao do usuario"
 
 
-def test_margin_is_clipped_to_the_input_and_bbox_must_fit():
+def test_margin_is_clipped_to_the_input_and_bbox_must_fit() -> None:
     box = (700000, 8240000, 720000, 8260000)
     dentro = g.transform_bounds("EPSG:32722", "EPSG:4326", 706000, 8246000, 712000, 8252000)
     zona, calc = g.recorte(box, dentro, 32722, 12)
@@ -87,5 +92,5 @@ def test_margin_is_clipped_to_the_input_and_bbox_must_fit():
         g.recorte(box, (dentro[0] - 1, *dentro[1:]), 32722, 12)
 
 
-def test_output_zone_follows_longitude_and_hemisphere(tmp_path):
+def test_output_zone_follows_longitude_and_hemisphere(tmp_path: Path) -> None:
     assert g.fuso(gravar(tmp_path / "mdt.tif", "cm")) == 32722

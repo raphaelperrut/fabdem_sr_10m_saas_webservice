@@ -9,7 +9,9 @@ Ferramenta que recebe um modelo digital de terreno (MDT) de 30 m e gera, no seu 
 | `drenagem.gpkg` | **Drenagem.** Linhas suavizadas, conectadas e desenhadas no sentido do fluxo, com a área de contribuição (`area_ha`) e o comprimento (`comprimento_m`) |
 | `MDT_10m_para_extrair_drenagem.tif` | Superfície auxiliar, já sem depressões, para quem quiser extrair outra drenagem no QGIS. As cotas são alteradas; não use para altimetria |
 
-O alvo é a escala 1:50.000. O único dado de entrada é o MDT: não é preciso imagem de satélite nem rede de drenagem existente.
+**Objetivo:** produzir uma drenagem o mais compatível possível com a escala 1:50.000, e só com ela. É um objetivo, não uma conformidade comprovada: veja [Resultados](#resultados) e [Limitações](#limitações).
+
+O único dado de entrada é o MDT: não é preciso imagem de satélite nem rede de drenagem existente.
 
 ## O que você precisa
 
@@ -165,7 +167,7 @@ F1 a até 25 m da hidrografia do IBGE. O F1 junta, de 0 a 1, as linhas certas e 
 - **A drenagem ainda precisa de edição.** Em rios estreitos e sinuosos, a linha segue o fundo do vale mas corta os meandros, que o MDT de 30 m não registra.
 - **Várzea plana é o ponto fraco.** Na Planície-SC, o F1 foi de só 0,24 onde a declividade é menor que 3%.
 - **Relevo suave tem ganho pequeno ou nenhum.** Em Campo Grande-MS houve empate com um corte fixo bem escolhido.
-- **O MDT final não substitui um MDT altimétrico.** A informação de origem continua sendo a de 30 m, a suavização muda as cotas e a exatidão altimétrica não foi avaliada. Confira cortes profundos no leito: podem ser barragens ou aterros.
+- **O MDT final não é MDT oficial nem substitui um MDT altimétrico.** A informação de origem continua sendo a de 30 m, a suavização muda as cotas e a exatidão altimétrica não foi avaliada. Confira cortes profundos no leito: podem ser barragens ou aterros.
 
 ## Licenças
 

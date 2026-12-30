@@ -19,6 +19,7 @@ O formato segue a ideia de `Keep a Changelog`, com versionamento separado para p
 
 - README reescrito para quem usa a ferramenta; a documentação do serviço web passou para `docs/SAAS_WEB_SERVICE.md`.
 - A drenagem é gravada com `pyogrio`, sem depender do `ogr2ogr`.
+- Os experimentos S01 e S02 da V1.1 não entram na `main`: dependem de dados locais e seguem na branch `feature/hydrology-sr-v1.1`.
 - README passa a apontar para guias operacionais, governança e limitações antes de comandos de produção.
 
 ### Security
