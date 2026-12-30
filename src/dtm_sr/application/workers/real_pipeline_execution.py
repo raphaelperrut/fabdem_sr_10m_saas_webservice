@@ -27,6 +27,11 @@ from dtm_sr.application.processing import (
     TiledInferenceResult,
     TiledSuperResolutionRunner,
 )
+from dtm_sr.application.processing.residual_acceptance import (
+    DEFAULT_MAX_ABS_RESIDUAL_M,
+    accepts_residual_contribution,
+    is_absolute_dem_output,
+)
 from dtm_sr.application.qa import GeneratedQAReports, QAReportBuilder, QAReportRequest
 from dtm_sr.application.validation import (
     OutputValidationReport,
@@ -122,7 +127,7 @@ class RealPipelineExecutionConfig:
     dem_vertical_scale: float = 1.0
     dem_zero_is_nodata: bool = False
     output_precision_decimals: int = 2
-    max_abs_residual_m: float = 50.0
+    max_abs_residual_m: float = DEFAULT_MAX_ABS_RESIDUAL_M
 
     def __post_init__(self) -> None:
         if self.temporal_start > self.temporal_end:
@@ -178,6 +183,7 @@ class RealPipelineExecutionResult:
 RealPipelineStepCallback = Callable[[ProcessingStep, Mapping[str, Any]], None]
 RealPipelineProgressCallback = Callable[[ProcessingStep, int, int, Mapping[str, Any]], None]
 CancellationCheck = Callable[[], bool]
+RealPipelineDiagnosticObserver = Callable[[str, Mapping[str, Any]], None]
 
 
 class RealPipelineExecutor:
@@ -199,6 +205,7 @@ class RealPipelineExecutor:
         input_stack_exporter: InputStackExporter | None = None,
         aoi_transformer: AoiToWgs84Transformer | None = None,
         config: RealPipelineExecutionConfig,
+        diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
     ) -> None:
         self._imagery_provider = imagery_provider
         self._input_stack_builder = input_stack_builder
@@ -208,6 +215,7 @@ class RealPipelineExecutor:
         self._input_stack_exporter = input_stack_exporter
         self._aoi_transformer = aoi_transformer or _RequireWgs84AoiTransformer()
         self._config = config
+        self._diagnostic_observer = diagnostic_observer
 
     def execute(
         self,
@@ -269,6 +277,11 @@ class RealPipelineExecutor:
             sentinel2=sentinel2,
         )
         stack = stack_from_result(stack_result)
+        if self._diagnostic_observer is not None:
+            self._diagnostic_observer(
+                "input_stack",
+                {"request": request, "scene": scene, "stack_result": stack_result},
+            )
         input_stack_export = self._export_input_stack_if_requested(stack, execution_config)
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
@@ -283,6 +296,7 @@ class RealPipelineExecutor:
 
         tiled_result = self._tiled_runner.predict(
             ModelInput.from_stack(stack),
+            max_abs_residual_m=execution_config.max_abs_residual_m,
             job_id=request.job_id,
             correlation_id=request.correlation_id,
             on_tile_completed=(
@@ -307,7 +321,10 @@ class RealPipelineExecutor:
             raw_output=raw_model_output,
             output_precision_decimals=execution_config.output_precision_decimals,
             max_abs_residual_m=execution_config.max_abs_residual_m,
+            diagnostic_observer=self._diagnostic_observer,
         )
+        if self._diagnostic_observer is not None:
+            self._diagnostic_observer("tiled_result", {"result": tiled_result})
         self._notify(
             on_step_completed,
             ProcessingStep.INFERENCING,
@@ -340,6 +357,10 @@ class RealPipelineExecutor:
             model_output,
             filename=request.output_filename,
         )
+        if self._diagnostic_observer is not None:
+            self._diagnostic_observer(
+                "local_export", {"output": model_output, "export": output_export}
+            )
         _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
         self._notify(
             on_step_completed,
@@ -444,7 +465,8 @@ def finalize_residual_model_output(
     stack: InputStack,
     raw_output: ModelOutput,
     output_precision_decimals: int = 2,
-    max_abs_residual_m: float = 50.0,
+    max_abs_residual_m: float = DEFAULT_MAX_ABS_RESIDUAL_M,
+    diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
 ) -> ModelOutput:
     """Convert model residual output into a final DEM in meters.
 
@@ -462,22 +484,66 @@ def finalize_residual_model_output(
     rejected_residual_count = 0
     nodata_count = 0
     rows: list[tuple[float, ...]] = []
+    applied_rows: list[tuple[float, ...]] = []
+    unrounded_rows: list[tuple[float, ...]] = []
+    accepted_rows: list[tuple[bool, ...]] = []
+    rejected_rows: list[tuple[bool, ...]] = []
     for row_index, (base_row, residual_row) in enumerate(zip(dem_base, residual, strict=True)):
         output_row: list[float] = []
+        applied_row: list[float] = []
+        unrounded_row: list[float] = []
+        accepted_row: list[bool] = []
+        rejected_row: list[bool] = []
         for col_index, (base_value, residual_value) in enumerate(
             zip(base_row, residual_row, strict=True)
         ):
             if stack.invalid_mask[row_index][col_index]:
                 output_row.append(-9999.0)
                 nodata_count += 1
+                if diagnostic_observer is not None:
+                    applied_row.append(0.0)
+                    unrounded_row.append(float("nan"))
+                    accepted_row.append(False)
+                    rejected_row.append(False)
                 continue
             correction = float(residual_value)
-            if not math.isfinite(correction) or abs(correction) > max_abs_residual_m:
+            rejected = False
+            if not accepts_residual_contribution(correction, max_abs_residual_m):
                 correction = 0.0
                 rejected_residual_count += 1
-            output_row.append(round(float(base_value) + correction, output_precision_decimals))
+                rejected = True
+            composed = float(base_value) + correction
+            output_row.append(round(composed, output_precision_decimals))
+            if diagnostic_observer is not None:
+                applied_row.append(correction)
+                unrounded_row.append(composed)
+                accepted_row.append(not rejected)
+                rejected_row.append(rejected)
         rows.append(tuple(output_row))
+        if diagnostic_observer is not None:
+            applied_rows.append(tuple(applied_row))
+            unrounded_rows.append(tuple(unrounded_row))
+            accepted_rows.append(tuple(accepted_row))
+            rejected_rows.append(tuple(rejected_row))
     values = tuple(rows)
+    if diagnostic_observer is not None:
+        diagnostic_observer(
+            "local_composition",
+            {
+                "grid": stack.target_grid,
+                "B_current": dem_base,
+                "P_candidate": residual,
+                "A_local": tuple(applied_rows),
+                "U": tuple(unrounded_rows),
+                "C_rounded": values,
+                "accepted": tuple(accepted_rows),
+                "rejected": tuple(rejected_rows),
+                "source_invalid": stack.invalid_mask,
+                "threshold_m": max_abs_residual_m,
+                "rounding_decimals": output_precision_decimals,
+                "rounding_dtype": "Python float",
+            },
+        )
     raw_stats = _grid_statistics(residual)
     final_stats = _grid_statistics(values)
     metadata = {
@@ -510,10 +576,7 @@ def finalize_residual_model_output(
 
 
 def _is_absolute_dem_output(output: ModelOutput) -> bool:
-    explicit_semantics = str(output.metadata.get("output_semantics", "")).lower()
-    if explicit_semantics in {"absolute_dem_meters", "dem_meters", "absolute_dem"}:
-        return True
-    return output.model_id.startswith("fake-")
+    return is_absolute_dem_output(output)
 
 
 def _stack_channel_values(stack: InputStack, channel_name: str) -> tuple[tuple[float, ...], ...]:

@@ -3,6 +3,7 @@
 ## Leitura essencial
 
 1. [README](../README.md)
+   - [Serviço web DTM-SR (v1.0)](SAAS_WEB_SERVICE.md)
 2. [Sumário executivo](00_SUMARIO_EXECUTIVO.md)
 3. [Premissas críticas, escopo e antissuposições](01_PREMISSAS_CRITICAS_E_ESCOPO.md)
 4. [Arquitetura DDD, Clean Architecture e desenho modular](02_ARQUITETURA_DDD_CLEAN.md)

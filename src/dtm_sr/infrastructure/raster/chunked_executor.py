@@ -26,6 +26,7 @@ from dtm_sr.application.processing import (
 from dtm_sr.application.workers.real_pipeline_execution import (
     CancellationCheck,
     RealPipelineCostEstimate,
+    RealPipelineDiagnosticObserver,
     RealPipelineExecutionRequest,
     RealPipelineExecutionResult,
     RealPipelineExecutor,
@@ -50,6 +51,23 @@ DEFAULT_SCIENTIFIC_QA_DELTA_THRESHOLD_METERS = 0.5
 SCIENTIFIC_QA_SCHEMA_VERSION = "sr-scientific-validation.v1"
 
 
+def _observe_array_stage(
+    observer: RealPipelineDiagnosticObserver | None,
+    event: str,
+    **payload: Any,
+) -> None:
+    """Snapshot arrays only for opt-in observation, protecting production buffers."""
+    if observer is None:
+        return
+    snapshots = {}
+    for key, value in payload.items():
+        if hasattr(value, "setflags"):
+            value = value.copy()
+            value.setflags(write=False)
+        snapshots[key] = value
+    observer(event, snapshots)
+
+
 class RasterioChunkedRealPipelineExecutor:
     """Run the real pipeline one WGS84 AOI chunk at a time and mosaic final chunks."""
 
@@ -59,10 +77,12 @@ class RasterioChunkedRealPipelineExecutor:
         *,
         planner_config: SpatialChunkPlannerConfig | None = None,
         cache_root: Path | None = None,
+        diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
     ) -> None:
         self._delegate = delegate
         self._planner = SpatialChunkPlanner(planner_config)
         self._cache_root = cache_root
+        self._diagnostic_observer = diagnostic_observer
 
     def execute(
         self,
@@ -105,6 +125,8 @@ class RasterioChunkedRealPipelineExecutor:
             all_chunks_cached = all(_valid_cached_chunk(path) for path in cached_paths)
             for chunk in chunks:
                 _raise_if_canceled(should_cancel, request.job_id, request.correlation_id)
+                if self._diagnostic_observer is not None:
+                    self._diagnostic_observer("chunk_begin", {"chunk": chunk})
                 chunk_path = temp_root / f"chunk_{chunk.index:05d}.tif"
                 use_cached = _valid_cached_chunk(chunk_path) and not (
                     all_chunks_cached and first_result is None
@@ -166,6 +188,8 @@ class RasterioChunkedRealPipelineExecutor:
                         )
                     continue
                 first_result = first_result or result
+                if self._diagnostic_observer is not None:
+                    self._diagnostic_observer("chunk_result", {"chunk": chunk, "result": result})
                 _write_chunk_atomically(chunk_path, result.output_export.content)
                 chunk_paths.append(chunk_path)
                 if on_progress is not None:
@@ -210,11 +234,16 @@ class RasterioChunkedRealPipelineExecutor:
                     if request.execution_config_override is not None
                     else 2
                 ),
+                diagnostic_observer=self._diagnostic_observer,
             )
             output_export = CogExporter().export(
                 model_output,
                 filename=request.output_filename,
             )
+            if self._diagnostic_observer is not None:
+                self._diagnostic_observer(
+                    "mosaic_export", {"output": model_output, "export": output_export}
+                )
             return replace(
                 first_result,
                 model_output=model_output,
@@ -524,6 +553,7 @@ def _mosaic_outputs(
     dem_vertical_scale: float = 1.0,
     dem_zero_is_nodata: bool = False,
     output_precision_decimals: int = 2,
+    diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
 ) -> ModelOutput:
     if len(paths) != len(chunks):
         raise _chunk_error(
@@ -540,6 +570,8 @@ def _mosaic_outputs(
         (target_grid.height, target_grid.width),
         dtype="float32",
     )
+    if diagnostic_observer is not None:
+        diagnostic_observer("mosaic_begin", {"grid": target_grid, "chunks": chunks})
 
     datasets = [rasterio.open(path) for path in paths]
     try:
@@ -552,7 +584,16 @@ def _mosaic_outputs(
                 filled=filled,
                 weight_sums=weight_sums,
                 nodata=nodata,
+                diagnostic_observer=diagnostic_observer,
             )
+
+        _observe_array_stage(
+            diagnostic_observer,
+            "mosaic_blended",
+            mosaic=mosaic,
+            filled=filled,
+            sum_weights=weight_sums,
+        )
 
         repair_stats = (
             _repair_mosaic_with_reference_dem(
@@ -563,6 +604,7 @@ def _mosaic_outputs(
                 nodata=nodata,
                 vertical_scale=dem_vertical_scale,
                 zero_is_nodata=dem_zero_is_nodata,
+                diagnostic_observer=diagnostic_observer,
             )
             if reference_dem_path is not None
             else _empty_reference_repair_stats()
@@ -598,6 +640,18 @@ def _mosaic_outputs(
             input_dem_zero_is_nodata=dem_zero_is_nodata,
         )
         valid_mosaic = np.isfinite(mosaic) & (mosaic != nodata)
+        _observe_array_stage(
+            diagnostic_observer,
+            "mosaic_pre_round",
+            grid=target_grid,
+            U=mosaic,
+            output_valid=valid_mosaic,
+            filled=filled,
+            sum_weights=weight_sums,
+            repair_stats=repair_stats,
+            rounding_decimals=output_precision_decimals,
+            rounding_dtype="float32 numpy.round",
+        )
         mosaic[valid_mosaic] = np.round(mosaic[valid_mosaic], output_precision_decimals)
         mosaic.setflags(write=False)
     finally:
@@ -645,6 +699,7 @@ def _blend_chunk_with_feather(
     filled: Any,
     weight_sums: Any,
     nodata: float,
+    diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
 ) -> None:
     """Blend one expanded chunk using distance-to-edge feather weights."""
     np = _numpy()
@@ -774,6 +829,27 @@ def _blend_chunk_with_feather(
         & np.isfinite(destination_weight)
         & (destination_weight > 0.0)
     )
+    _observe_array_stage(
+        diagnostic_observer,
+        "chunk_blend",
+        path=str(dataset.name),
+        source_grid={
+            "crs": str(dataset.crs),
+            "transform": tuple(dataset.transform)[:6],
+            "width": dataset.width,
+            "height": dataset.height,
+        },
+        window=window,
+        target_transform=target_transform,
+        target_crs=target_grid.crs,
+        source_valid=source_valid,
+        source_weight=source_weight,
+        near_zero_artifact=near_zero_artifact,
+        near_zero_threshold=near_zero_threshold,
+        destination=destination,
+        destination_weight=destination_weight,
+        valid=valid,
+    )
 
     if not bool(valid.any()):
         return
@@ -840,6 +916,7 @@ def _repair_mosaic_with_reference_dem(
     nodata: float,
     vertical_scale: float = 1.0,
     zero_is_nodata: bool = False,
+    diagnostic_observer: RealPipelineDiagnosticObserver | None = None,
 ) -> dict[str, int]:
     np = _numpy()
     rasterio = _rasterio()
@@ -960,6 +1037,16 @@ def _repair_mosaic_with_reference_dem(
 
                         if not bool(repair_mask.any()):
                             continue
+
+                        _observe_array_stage(
+                            diagnostic_observer,
+                            "mosaic_repair",
+                            window=window,
+                            reference=reference,
+                            repair_mask=repair_mask,
+                            target_unfilled=target_unfilled,
+                            target_near_zero=target_near_zero,
+                        )
 
                         repaired_unfilled_pixels += int(
                             np.count_nonzero(repair_mask & target_unfilled)
